@@ -39,6 +39,16 @@ def near(a, b, tol=1e-9):
 FIX_DATE = "2026-10-30"
 FIX_COMPACT = "20261030"
 FIX_PREV = "2026-10-29"
+FIX_PREV_COMPACT = "20261029"
+
+# build_body 的四段标题；正文末尾恒有一行「口径」，所以「正文非空」是恒真断言，
+# 判别力必须落在段标是否齐全 / 是否缺席上。
+_SECTION_MARKERS = (
+    "**① 43f G2 纸面主臂**",
+    "**② 21f 影子臂（B21 k1500）**",
+    "**③ 出场规则前向验证**",
+    "**④ 纸面自动降级闸**",
+)
 
 
 class _Clock(object):
@@ -153,11 +163,8 @@ def _run_isolated(argv, files, calendar, today, clock=None, send_ok=True):
         with contextlib.redirect_stdout(buf):
             rc = R.main()
     finally:
-        for name in os.listdir(sched):
-            path = os.path.join(sched, name)
-            if os.path.isfile(path):
-                with open(path, "r", encoding="utf-8", errors="replace") as f:
-                    sched_files[name] = f.read()
+        # 先还原全局，再做快照/清理：快照要读目录，若目录不可读（被外部清理等），
+        # 还原绝不能因此被跳过，否则桩会泄漏到后续用例。
         R.REAL, R.SCHED, R.CAL = saved_real, saved_sched, saved_cal
         R._today, R.time = saved_today, saved_time
         R.QC.send_lark_card = saved_send
@@ -166,6 +173,14 @@ def _run_isolated(argv, files, calendar, today, clock=None, send_ok=True):
             os.environ.pop("LARK_SRC_TAG", None)
         else:
             os.environ["LARK_SRC_TAG"] = saved_src_tag
+        try:
+            for name in os.listdir(sched):
+                path = os.path.join(sched, name)
+                if os.path.isfile(path):
+                    with open(path, "r", encoding="utf-8", errors="replace") as f:
+                        sched_files[name] = f.read()
+        except Exception:
+            pass
         shutil.rmtree(root, ignore_errors=True)
     return rc, buf.getvalue(), pushed, sched_files
 
@@ -257,6 +272,9 @@ def main():
     # ---------------------------------------------------------------- rc=2 fail-loud
     orig = (R.REAL, R.SCHED, R.CAL)
     orig_send = R.QC.send_lark_card
+    orig_today, orig_time = R._today, R.time
+    orig_argv = list(sys.argv)
+    orig_src_tag = os.environ.get("LARK_SRC_TAG")
 
     # 对照组：夹具全绿 → rc=0、推 1 张、正文无降级提示（防「什么都报 2」的假绿）
     rc, out, pushed, sched_files = _run_isolated(
@@ -264,7 +282,9 @@ def main():
     ok("rc2.control_rc0", rc == 0, "rc=%s" % rc)
     ok("rc2.control_pushed_once", len(pushed) == 1, "pushed=%d" % len(pushed))
     ok("rc2.control_body_clean", "⚠" not in _card_body(pushed))
-    ok("rc2.control_body_nonempty", len(_card_body(pushed).strip()) > 0)
+    ok("rc2.control_all_sections",
+       all(m in _card_body(pushed) for m in _SECTION_MARKERS),
+       str([m for m in _SECTION_MARKERS if m not in _card_body(pushed)]))
     ok("rc2.control_body_dumped",
        "p16_paper_forward_%s.md" % FIX_COMPACT in sched_files, str(sorted(sched_files)))
 
@@ -278,9 +298,14 @@ def main():
     ok("rc2.fs_broken_rc", rc == 2, "rc=%s" % rc)
     ok("rc2.fs_broken_pushed", len(pushed) == 1, "pushed=%d" % len(pushed))
     ok("rc2.fs_broken_hint", "forward_stats 字段解析失败" in body)
-    ok("rc2.fs_broken_body_nonempty", len(body.strip()) > 0, "len=%d" % len(body))
-    ok("rc2.fs_broken_body_dumped",
-       len(sched_files.get("p16_paper_forward_%s.md" % FIX_COMPACT, "")) > 0)
+    # 坏的是 ① 臂：其余三段必须仍在、① 的统计行必须缺席（「正文非空」恒真，不能用）
+    ok("rc2.fs_broken_sections_kept",
+       all(m in body for m in _SECTION_MARKERS[1:]),
+       str([m for m in _SECTION_MARKERS[1:] if m not in body]))
+    ok("rc2.fs_broken_all_row_gone", "- 全部：" not in body)
+    ok("rc2.fs_broken_dumped_body",
+       "forward_stats 字段解析失败" in sched_files.get(
+           "p16_paper_forward_%s.md" % FIX_COMPACT, ""))
 
     # ② 出场规则报告只剩标题（必需小节被删）→ rc=2
     files = _valid_files()
@@ -326,15 +351,52 @@ def main():
     ok("rc2.exit_fallback_hint", "出场规则前向用 2026-10-29 的报告（当日缺失）" in body)
 
     # ⑤b 候选断更（warnings 分支，L471）→ 仍推卡且 rc=2
+    # 日历故意多放一个晚于 expected 的交易日（11-02）：实现若漏掉 upto 上界，
+    # 会把 10-30/11-02 也算进滞后天数，断言「滞后 1」才有判别力。
     files = _valid_files()
     files["paper_forward_live.csv"] = "date,source\n2026-10-23,forward\n"
     rc, out, pushed, _ = _run_isolated(
-        ["--date", FIX_COMPACT], files, [FIX_PREV, FIX_DATE], datetime.date(2026, 10, 30))
+        ["--date", FIX_COMPACT], files,
+        [FIX_PREV, FIX_DATE, "2026-11-02"], datetime.date(2026, 10, 30))
     body = _card_body(pushed)
     ok("rc2.cand_lag_rc", rc == 2, "rc=%s" % rc)
     ok("rc2.cand_lag_pushed", len(pushed) == 1, "pushed=%d" % len(pushed))
     ok("rc2.cand_lag_hint", "纸面前向候选停在 2026-10-23" in body)
     ok("rc2.cand_lag_sessions", "滞后 1 个交易日" in body)
+
+    # ⑤c 出场报告整份缺失（无任何历史可回退，impl:477）→ rc=2 且仍推卡
+    files = _valid_files()
+    del files["paper_forward_exit_%s.md" % FIX_DATE]
+    rc, out, pushed, _ = _run_isolated(
+        ["--date", FIX_COMPACT], files, [FIX_PREV, FIX_DATE], datetime.date(2026, 10, 30))
+    body = _card_body(pushed)
+    ok("rc2.exit_missing_rc", rc == 2, "rc=%s" % rc)
+    ok("rc2.exit_missing_pushed", len(pushed) == 1, "pushed=%d" % len(pushed))
+    ok("rc2.exit_missing_hint", "出场规则前向报告缺失" in body)
+    # 与 ⑤（回退）区分：这里不能出现「用 X 的报告（当日缺失）」
+    ok("rc2.exit_missing_not_fallback", "（当日缺失）" not in body)
+
+    # ⑤d 影子臂整份缺失（impl:486）→ rc=2 且仍推卡
+    files = _valid_files()
+    del files["paper_shadow_b21_%s.md" % FIX_COMPACT]
+    rc, out, pushed, _ = _run_isolated(
+        ["--date", FIX_COMPACT], files, [FIX_PREV, FIX_DATE], datetime.date(2026, 10, 30))
+    body = _card_body(pushed)
+    ok("rc2.shadow_missing_rc", rc == 2, "rc=%s" % rc)
+    ok("rc2.shadow_missing_pushed", len(pushed) == 1, "pushed=%d" % len(pushed))
+    ok("rc2.shadow_missing_hint", "21f 影子臂报告缺失" in body)
+
+    # ⑤e 影子臂当日缺失 → 回退上一份（impl:488）
+    files = _valid_files()
+    del files["paper_shadow_b21_%s.md" % FIX_COMPACT]
+    files["paper_shadow_b21_%s.md" % FIX_PREV_COMPACT] = _fx_shadow()
+    rc, out, pushed, _ = _run_isolated(
+        ["--date", FIX_COMPACT], files, [FIX_PREV, FIX_DATE], datetime.date(2026, 10, 30))
+    body = _card_body(pushed)
+    ok("rc2.shadow_fallback_rc", rc == 2, "rc=%s" % rc)
+    ok("rc2.shadow_fallback_pushed", len(pushed) == 1, "pushed=%d" % len(pushed))
+    ok("rc2.shadow_fallback_hint",
+       "21f 影子臂用 %s 的报告（当日缺失）" % FIX_PREV_COMPACT in body, body[:120])
 
     # ⑥ --no-send 下 rc=2：不推卡，但正文与卡片 JSON 仍要打印出来
     files = _valid_files()
@@ -377,9 +439,12 @@ def main():
     ok("rc3.send_fail_rc", rc == 3, "rc=%s" % rc)
     ok("rc3.send_fail_attempted", len(pushed) == 1, "pushed=%d" % len(pushed))
 
-    # ⑩ 隔离收尾：模块级常量与推送函数必须还原，不得污染后续用例
+    # ⑩ 隔离收尾：模块级常量、时钟、argv、推送函数、环境变量必须全部还原
     ok("isolation.restored", (R.REAL, R.SCHED, R.CAL) == orig)
     ok("isolation.send_restored", R.QC.send_lark_card is orig_send)
+    ok("isolation.clock_restored", (R._today, R.time) == (orig_today, orig_time))
+    ok("isolation.argv_restored", sys.argv == orig_argv)
+    ok("isolation.env_restored", os.environ.get("LARK_SRC_TAG") == orig_src_tag)
 
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     return 1 if FAIL else 0
