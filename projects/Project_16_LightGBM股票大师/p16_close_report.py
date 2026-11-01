@@ -216,19 +216,23 @@ def main():
     lines.append("")
 
     # ★ 运行态 TAG（2026-10-30 立）：盘上产物 ≠ 正在跑的代码时，「已部署」这个结论不成立。
-    #   --no-restart 落盘会把新产物写进 python\ 但不加载，必须靠日志 INIT 行判运行态。
+    #   --no-restart 落盘会把新产物写进 python\ 但不加载，必须靠日志 BUILD_TAG 行判运行态。
+    #   2026-11-01 扩充：TARGETS 从 3 个补到 5 个（新增 SELFCONTAINED / P16_V13_RISK）。
+    #   注意 P16_V13_RISK 盘上是 QMT 加密形态（读不到 TAG），判 ENCRYPTED —— 只核对
+    #   「有没有在跑」，**不进 problems**（否则主号唯一风控策略每天误报）。
     lines.append("【运行态 TAG】")
     try:
         import check_running_tag as TC
-        for model, qmt_dir in TC.TARGETS:
-            r = TC.check_one(model, qmt_dir, D)
-            lines.append("  [%s] %s 盘上 %s / 运行 %s" % (
-                r["status"], model, r.get("disk") or "-", r.get("running") or "-"))
+        for r in TC.inventory(D):
+            lines.append("  [%s] %s(%s) 盘上 %s / 运行 %s 模式 %s" % (
+                r["status"], r["model"], r["client"], r.get("disk") or "-",
+                r.get("running") or "-", r.get("mode_tag") or "-"))
             if r["status"] == "STALE":
                 problems.append("%s 盘上 %s ≠ 运行 %s（--no-restart 落盘后未加载）" % (
-                    model, r.get("disk"), r.get("running")))
-            elif r["status"] in ("NOT_RUNNING", "NO_DISK"):
-                problems.append("%s %s" % (model, r.get("note") or r["status"]))
+                    r["model"], r.get("disk"), r.get("running")))
+            elif r["status"] in ("NOT_RUNNING", "NO_DISK", "UNLISTED"):
+                problems.append("%s %s" % (r["model"], r.get("note") or r["status"]))
+            # ENCRYPTED 不进 problems：盘上为 QMT 加密形态，无法比对属正常
     except Exception as e:
         lines.append("  [WARN] 运行态核对失败：%s" % (str(e)[:80],))
     lines.append("")

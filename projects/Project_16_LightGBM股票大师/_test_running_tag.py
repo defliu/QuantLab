@@ -26,11 +26,11 @@ fails = []
 D30 = "20261030"
 
 
-def check(name, cond):
+def check(name, cond, detail=""):
     if cond:
         print("  OK   " + name)
     else:
-        print("  FAIL " + name)
+        print("  FAIL " + name + ((" | " + detail) if detail else ""))
         fails.append(name)
 
 
@@ -110,14 +110,39 @@ check("T7 交易版路径 => FORBIDDEN", res["status"] == "FORBIDDEN")
 check("T7 交易版不产生 disk/running 读取",
       res.get("disk") is None and res.get("running") is None)
 
-# --- T8 盘上密文（无 BUILD_TAG 字面量）=> NO_DISK 且不误判 OK ---
+# --- T8 盘上加密形态 => ENCRYPTED（2026-11-01 语义变更，见下）---
+# ★ 2026-11-01 变更：QMT 会把「人工在策略编辑器粘贴过的模型」存成 base64 密文
+#   （P16_V13_RISK.py 实测即此形态），盘上根本没有 BUILD_TAG 字面量。旧实现一律判
+#   NO_DISK ⇒ 主号唯一风控策略每天挂在「不一致」里。现改为 ENCRYPTED：
+#   只核对「有没有在跑」，不与盘上比对，**不算不一致**。但若连运行态也取不到，
+#   仍必须是 NOT_RUNNING（绝不因为读不到盘上就把结论放空）。
 r8 = tempfile.mkdtemp()
 os.makedirs(os.path.join(r8, "python"))
 os.makedirs(os.path.join(r8, "userdata", "log"))
 with open(os.path.join(r8, "python", "STRATEGY_P16_G2_EXEC.py"), "wb") as f:
-    f.write(b"\x00\x01\x02encrypted-blob")
+    f.write(b"MiFBOecYoHXUplIeaO0x9mOQAbc2h99ZyZt19De1sIzJq6_o5pDLHTf10YE2HH1Cj9x9xKL8_CGqfg")
+# 8a：密文 + 日志里有运行 TAG => ENCRYPTED，且报出运行 TAG
+with open(os.path.join(r8, "userdata", "log", "XtClient_FormulaOutput_%s.log" % D30), "w",
+          encoding="utf-8") as f:
+    f.write(init_line("STRATEGY_P16_G2_EXEC", "20261030-140212"))
 res = T.check_one("STRATEGY_P16_G2_EXEC", r8, D30)
-check("T8 密文无 TAG => NO_DISK（不伪造结论）", res["status"] == "NO_DISK")
+check("T8a 盘上密文 + 运行中 => ENCRYPTED（不报 NO_DISK）", res["status"] == "ENCRYPTED")
+check("T8a ENCRYPTED 仍报出运行 TAG", res["running"] == "20261030-140212")
+# 8b：密文 + 日志里没有该模型 => 仍必须 NOT_RUNNING（不能因为读不到盘上就放过）
+with open(os.path.join(r8, "userdata", "log", "XtClient_FormulaOutput_%s.log" % D30), "w",
+          encoding="utf-8") as f:
+    f.write("")
+res = T.check_one("STRATEGY_P16_G2_EXEC", r8, D30)
+check("T8b 盘上密文 + 未运行 => NOT_RUNNING（不伪造 OK）", res["status"] == "NOT_RUNNING")
+# 8c：明文但缺 BUILD_TAG 字面量 => 仍是 NO_DISK（真缺陷，要报）
+r8c = tempfile.mkdtemp()
+os.makedirs(os.path.join(r8c, "python"))
+os.makedirs(os.path.join(r8c, "userdata", "log"))
+with open(os.path.join(r8c, "python", "STRATEGY_P16_G2_EXEC.py"), "wb") as f:
+    f.write(b"# coding=gbk\ndef init(C):\n    pass\n")
+res = T.check_one("STRATEGY_P16_G2_EXEC", r8c, D30)
+check("T8c 明文缺 TAG => NO_DISK（真缺陷要报）", res["status"] == "NO_DISK")
+
 
 # --- T9 INIT 打印成多行（TAG 在续行）=> 必须仍能取到 ---
 # 审计 §2.5.5：旧实现用 `模型名.py in line` 只能命中首行，INIT 一旦多行就会误判 NOT_RUNNING。
@@ -138,6 +163,64 @@ r10 = make_client(tempfile.mkdtemp(), "STRATEGY_P16_G2_EXEC", "20261030-140212",
 ])
 res = T.check_one("STRATEGY_P16_G2_EXEC", r10, D30)
 check("T10 V13 的续行 INIT 不算 G2 的", res["status"] == "NOT_RUNNING")
+
+# ============================================================
+# 2026-11-01 扩充：覆盖全量在跑模型 + [BUILD] 续行形态
+# ============================================================
+# 背景：旧版 TARGETS 只有 3 个，漏了 SELFCONTAINED（沙箱在跑）与 P16_V13_RISK（主号在跑），
+# 于是「全部一致」对它们根本没检查 —— 2026-11-01 据此把沙箱新产物误判成孤儿。
+# 且这两个模型打印的是 `[P16G2I][BUILD] BUILD_TAG=` 续行，不是 `INIT BUILD_TAG=`，
+# 只加 TARGETS 不改判据会天天误报 NOT_RUNNING。
+
+# --- T11 TARGETS 必须覆盖全部在跑模型 ---
+required = {"STRATEGY_P16_G2_EXEC", "STRATEGY_P16_V13_EXEC", "P16_V13_RISK",
+            "STRATEGY_P16_G2_SELFCONTAINED", "STRATEGY_P16_G2_EXEC_SBX"}
+listed = set(m for m, _ in T.TARGETS)
+check("T11 TARGETS 覆盖 5 个在跑模型", required <= listed,
+      "缺: %s" % sorted(required - listed))
+check("T11 每个 TARGETS 模型都有 MODEL_META 登记",
+      all(m in T.MODEL_META for m, _ in T.TARGETS),
+      "缺: %s" % [m for m, _ in T.TARGETS if m not in T.MODEL_META])
+
+# --- T12 [BUILD] 续行形态（自闭环/风控实际打印形状）---
+# 真实形状：上一行是 reqid 行 + `[P16G2I][WARN] ...`，下一行裸写 `[P16G2I][BUILD] BUILD_TAG=...`
+r12 = make_client(tempfile.mkdtemp(), "STRATEGY_P16_G2_SELFCONTAINED", "20261101-211006", [
+    "2026-11-01 20:53:52,658 [INFO] [0x000031d4] reqid = 0D:\\QMT交易端模拟\\python\\"
+    "STRATEGY_P16_G2_SELFCONTAINED.py_0003007, output = [P16G2I][WARN] G2_CODES 白名单为空",
+    "[P16G2I][BUILD] BUILD_TAG=20261101-211006 account=67014907 mode=自闭环信号内产(零文件)",
+    "[P16G2I][INIT] date=20261101 passive=True last_seq=0 pending=0 positions=0",
+], date_str="20261101")
+res = T.check_one("STRATEGY_P16_G2_SELFCONTAINED", r12, "20261101")
+check("T12 [BUILD] 续行形态能取到 TAG（不误判 NOT_RUNNING）",
+      res["status"] == "OK" and res["running"] == "20261101-211006")
+
+# --- T13 running_mode 能读到 passive / dry_run ---
+mode = T.running_mode(r12, "STRATEGY_P16_G2_SELFCONTAINED", "20261101")
+check("T13 读到 passive=True", mode["passive"] is True)
+r13b = make_client(tempfile.mkdtemp(), "STRATEGY_P16_G2_EXEC_SBX", "20261030-180616", [
+    "2026-11-01 20:53:52,658 [INFO] [0x000031d4] reqid = 0D:\\QMT交易端模拟\\python\\"
+    "STRATEGY_P16_G2_EXEC_SBX.py_0003008, output = [P16SIG][EXEC] INIT BUILD_TAG=20261030-180616 "
+    "account=70180771 dry_run=True url=http://127.0.0.1:58610/signal/g2sbx capital=20000",
+    "[P16SIG][EXEC] MODE=DRY_RUN 只打日志不下单",
+], date_str="20261101")
+check("T13 读到 dry_run=True", T.running_mode(r13b, "STRATEGY_P16_G2_EXEC_SBX", "20261101")["dry_run"] is True)
+
+# --- T14 反向扫描：日志里出现但未登记的模型必须能被识别（防漏检复发）---
+# inventory() 只扫 TARGETS 里的真实目录，这里直接测 UNLISTED 逻辑用的正则
+check("T14 未登记模型能被 MODEL_RE 识别",
+      bool(T.MODEL_RE.search("reqid = 0D:\\QMT\\python\\STRATEGY_NEW_THING.py_0003009, output = x")))
+# 反向扫描的核心保证：MODEL_RE 抽出的模型名与 TARGETS 做差集即可发现漏登记
+probe_log = [
+    "reqid = 0D:\\QMT\\python\\STRATEGY_P16_G2_EXEC.py_0003007, output = x",
+    "reqid = 0D:\\QMT\\python\\STRATEGY_NEW_THING.py_0003009, output = x",
+]
+found = set()
+for ln in probe_log:
+    m = T.MODEL_RE.search(ln)
+    if m:
+        found.add(m.group(1))
+unlisted = found - set(m for m, _ in T.TARGETS)
+check("T14 差集能揪出未登记模型", unlisted == {"STRATEGY_NEW_THING"}, str(unlisted))
 
 print("")
 if fails:

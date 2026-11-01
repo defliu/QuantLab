@@ -1,21 +1,32 @@
 # coding: utf-8
-"""执行壳「运行态 TAG 核对」——盘上产物 vs 日志里正在跑的那份（2026-10-30 立）。
+"""执行壳「运行态 TAG 核对」+ 在跑策略清单（2026-10-30 立，2026-11-01 扩到全量）。
 
 **为什么需要**：`--no-restart` 落盘会把新产物写进 `<QMT>\\python\\` 但**不加载**，
 于是出现「盘上 TAG = 新、运行中 TAG = 旧」的失真态。此时任何「盘上产物已部署」的
 结论都不成立——2026-10-30 审计就是把盘上 TAG（20261030-101114）当成了运行证据，
 而日志 INIT 行实际是 20261029-195335 / 20261030-094150，策略当天根本没加载新版。
 
-**判据（只认日志 INIT 行，不认文件 mtime、不认 BUILD_TAG 出现在文件里）**：
+**判据（只认日志里的 BUILD_TAG 行，不认文件 mtime、不认 BUILD_TAG 出现在文件里）**：
   1. 读 `<QMT>\\python\\<模型>.py` 的 BUILD_TAG（盘上）；
-  2. 读当天 FormulaOutput 里**属于该模型**的最后一条 `INIT BUILD_TAG=`（运行中）；
-  3. 两者不一致 ⇒ `STALE`（盘上比运行中新）；运行中没有 INIT ⇒ `NOT_RUNNING`。
+  2. 读当天 FormulaOutput 里**属于该模型**的最后一条 BUILD_TAG（运行中）；
+  3. 两者不一致 ⇒ `STALE`（盘上比运行中新）；日志里没有 ⇒ `NOT_RUNNING`。
+
+**★ 2026-11-01 扩量（本脚本曾是误判源）**：旧版 TARGETS 只有 3 个模型，漏了
+`STRATEGY_P16_G2_SELFCONTAINED`（沙箱在跑）与 `P16_V13_RISK`（主号在跑），
+于是「全部一致」的结论对这两个模型**根本没检查**——2026-11-01 就据此把沙箱
+盘上的新产物误判成「构建了没部署的孤儿」。现补全 5 个在跑模型。
+
+**★ 两种 BUILD_TAG 打印形态都要认（2026-11-01 实测）**：
+  - 执行壳：`[P16SIG][EXEC] INIT BUILD_TAG=20261030-180615`（同行）
+  - 自闭环/风控：`[P16G2I][BUILD] BUILD_TAG=20261101-211006`（**续行**，挂在上一行
+    `...WARN...` 之后，靠归属态继承）。旧版只匹配 `INIT BUILD_TAG=` ⇒ 这两个模型
+    永远判 `NOT_RUNNING`，加进 TARGETS 也会误报。
 
 **为什么要按模型名过滤**：FormulaOutput 是各策略混写的一个文件，
 `STRATEGY_P16_G2_EXEC` 的 INIT 行和 `STRATEGY_P16_G2_EXEC_SBX` 的会长得像，
 必须用「模型名.py」精确匹配（`.py` 收尾防父串吃掉子串）。
 
-退出码：0 全部一致 / 1 存在 STALE 或 NOT_RUNNING / 3 路径被拒（交易版）。
+退出码：0 全部一致 / 1 存在 STALE 或 NOT_RUNNING 或 NO_DISK / 3 路径被拒（交易版）。
 """
 from __future__ import print_function
 
@@ -32,19 +43,33 @@ except Exception:
 
 FORBIDDEN_DIR = r"D:\国金证券QMT交易端"
 
-# 模型名 -> 客户端目录
+# 模型名 -> 客户端目录（保持 (model, qmt_dir) 二元组，兼容 p16_close_report 与既有回归）
 TARGETS = [
     ("STRATEGY_P16_G2_EXEC", r"D:\国金QMT交易端模拟"),
     ("STRATEGY_P16_V13_EXEC", r"D:\国金QMT交易端模拟"),
+    ("P16_V13_RISK", r"D:\国金QMT交易端模拟"),
+    ("STRATEGY_P16_G2_SELFCONTAINED", r"D:\QMT交易端模拟"),
     ("STRATEGY_P16_G2_EXEC_SBX", r"D:\QMT交易端模拟"),
 ]
 
+# 模型 -> (客户端简称, 账号, 角色, 期望模式)。仅用于人读清单，不参与 OK/STALE 判定。
+MODEL_META = {
+    "STRATEGY_P16_G2_EXEC": ("主号", "67014907", "G2 执行壳（hub /signal/g2）", "live"),
+    "STRATEGY_P16_V13_EXEC": ("主号", "67014907", "V13 执行壳（hub /signal/v13）", "live"),
+    "P16_V13_RISK": ("主号", "67014907", "V13 纯风控（自闭环零文件）", "risk"),
+    "STRATEGY_P16_G2_SELFCONTAINED": ("沙箱", "67014907", "G2 信号内产自闭环（被动）", "passive"),
+    "STRATEGY_P16_G2_EXEC_SBX": ("沙箱", "70180771", "G2 执行壳灰度（DRY_RUN）", "dry_run"),
+}
+
 TAG_RE = re.compile(r'BUILD_TAG\s*=\s*"([0-9A-Za-z._\-]+)"')          # 盘上源码形态（带引号）
 BARE_TAG_RE = re.compile(r"BUILD_TAG\s*=\s*([0-9A-Za-z._\-]+)")         # 日志形态（不带引号）
-INIT_TAG_RE = re.compile(r"INIT BUILD_TAG=([0-9A-Za-z._\-]+)")
 # 归属标记：reqid 行里的 `...\python\<模型>.py_NNN`。取模型名做等值比较，不用子串
 # （子串匹配会让 `_G2_EXEC` 吃掉 `_G2_EXEC_SBX`，且漏掉裸写的续行）。
 MODEL_RE = re.compile(r"\\python\\([A-Za-z0-9_]+)\.py_\d+")
+PASSIVE_RE = re.compile(r"passive=(True|False)", re.I)
+DRYRUN_RE = re.compile(r"dry_run=(True|False)", re.I)
+MODETAG_RE = re.compile(r"MODE=(\w+)")
+
 
 
 def _norm(p):
@@ -56,7 +81,14 @@ def _is_forbidden(path):
 
 
 def disk_tag(qmt_dir, model):
-    """盘上产物的 BUILD_TAG；文件缺失/读不到返回 (None, 原因)。"""
+    """盘上产物的 BUILD_TAG；文件缺失/读不到返回 (None, 原因)。
+
+    ★ 2026-11-01：QMT 会把**人工在策略编辑器里粘贴过的模型**存成加密形态
+    （`MiFBOecYoHXUplIe...` 之类 base64 密文，`P16_V13_RISK.py` 即此形态），
+    读不到 BUILD_TAG 字面量属正常。调用方据此判 `ENCRYPTED`（只核对运行态，
+    不与盘上比对），**不得**当成 NO_DISK 报警——那会让主号唯一的风控策略
+    每天都挂在「不一致」里。
+    """
     p = os.path.join(qmt_dir, "python", "%s.py" % model)
     if not os.path.exists(p):
         return None, "盘上产物不存在: %s" % p
@@ -67,7 +99,13 @@ def disk_tag(qmt_dir, model):
     txt = raw.decode("gbk", "replace")
     m = TAG_RE.search(txt)
     if not m:
-        return None, "盘上产物无 BUILD_TAG 字面量（可能是加密形态）"
+        # 加密形态识别：无 python 语法特征、整段像 base64
+        head = raw[:64].decode("ascii", "ignore")
+        looks_b64 = bool(head) and all(
+            c.isalnum() or c in "+/=_-" for c in head)
+        if looks_b64 or "def init" not in txt:
+            return None, "ENCRYPTED:盘上为 QMT 加密形态，无 BUILD_TAG 字面量（正常，仅核对运行态）"
+        return None, "盘上产物无 BUILD_TAG 字面量（明文但缺标记，需查构建）"
     return m.group(1), ""
 
 
@@ -94,10 +132,13 @@ def _model_lines(txt, model):
 
 
 def running_tag(qmt_dir, model, date_str=None):
-    """当天日志里该模型最后一条 INIT 的 BUILD_TAG。返回 (tag, 原因)。
+    """当天日志里该模型最后一条 BUILD_TAG。返回 (tag, 原因)。
 
-    ★ 支持 INIT 打印成多行：首行 `... INIT`、次行 `  BUILD_TAG=xxxx`（续行）。
-      旧实现只在单行里找 `INIT BUILD_TAG=`，多行时取不到 → 误判 NOT_RUNNING。
+    ★ 两种打印形态都认（2026-11-01 实测）：
+      · 执行壳同行形态：`[P16SIG][EXEC] INIT BUILD_TAG=20261030-180615`
+      · 自闭环/风控续行形态：上一行是 `... WARN ...`，下一行裸写
+        `[P16G2I][BUILD] BUILD_TAG=20261101-211006`（靠归属态继承到本模型）。
+      旧实现只匹配 `INIT BUILD_TAG=` ⇒ 后两个模型永远 NOT_RUNNING（加入 TARGETS 即误报）。
     ★ 取**行序最后一条**，不按时间戳排序：日志是追加写，行序 = 真实最后状态；
       本机 2026-10-30 19:22 发生过时钟前跳 19 小时，按时间戳排序会把老 TAG 当最新。
     """
@@ -110,34 +151,68 @@ def running_tag(qmt_dir, model, date_str=None):
     except Exception as e:
         return None, "日志读取失败: %s" % str(e)[:60]
     tags = []
-    prev_was_init = False
     for ln in _model_lines(txt, model):
-        m = INIT_TAG_RE.search(ln)
+        # 同行 `INIT BUILD_TAG=` 与续行 `[BUILD] BUILD_TAG=` 都走 BARE_TAG_RE：
+        # 该正则只要「BUILD_TAG=<值>」，不关心前缀，两种形态天然覆盖。
+        # 唯一要排除的是**盘上源码形态**（带引号），日志里不会出现，但保险起见跳过含引号的。
+        if '"' in ln:
+            continue
+        m = BARE_TAG_RE.search(ln)
         if m:
             tags.append(m.group(1))
-            prev_was_init = False
-            continue
-        if prev_was_init:
-            # 上一行是 `... INIT`（未带 TAG）⇒ 本续行里找 BUILD_TAG（日志形态不带引号）
-            m2 = BARE_TAG_RE.search(ln)
-            if m2:
-                tags.append(m2.group(1))
-            prev_was_init = False
-            continue
-        if "INIT" in ln:
-            prev_was_init = True
     if not tags:
-        return None, "日志里没有该模型的 INIT（策略未启动/未加载）"
+        return None, "日志里没有该模型的 BUILD_TAG（策略未启动/未加载）"
     return tags[-1], ""
 
 
+def running_mode(qmt_dir, model, date_str=None):
+    """从当天日志里推断该模型的运行模式（供人读清单，不参与判定）。
+
+    返回 dict：passive / dry_run / mode_tag / last_ts（取不到给 None）。
+    """
+    date_str = date_str or time.strftime("%Y%m%d")
+    p = os.path.join(qmt_dir, "userdata", "log", "XtClient_FormulaOutput_%s.log" % date_str)
+    out = {"passive": None, "dry_run": None, "mode_tag": None, "last_ts": None}
+    if not os.path.exists(p):
+        return out
+    try:
+        txt = open(p, "rb").read().decode("utf-8", "replace")
+    except Exception:
+        return out
+    for ln in _model_lines(txt, model):
+        if ln[:4].isdigit():
+            out["last_ts"] = ln[:19]
+        m = PASSIVE_RE.search(ln)
+        if m:
+            out["passive"] = m.group(1).lower() == "true"
+        m = DRYRUN_RE.search(ln)
+        if m:
+            out["dry_run"] = m.group(1).lower() == "true"
+        m = MODETAG_RE.search(ln)
+        if m:
+            out["mode_tag"] = m.group(1)
+    return out
+
+
 def check_one(model, qmt_dir, date_str=None):
-    """返回 dict：status ∈ OK / STALE / NOT_RUNNING / NO_DISK / FORBIDDEN。"""
+    """返回 dict：status ∈ OK / STALE / NOT_RUNNING / ENCRYPTED / NO_DISK / FORBIDDEN。
+
+    ENCRYPTED = 盘上是 QMT 加密形态（无 TAG 可读），只核对「是否在跑」，
+    不与盘上比对 ⇒ 不算不一致（`P16_V13_RISK` 常态）。
+    """
     if _is_forbidden(qmt_dir):
         return {"model": model, "status": "FORBIDDEN", "note": "交易版路径一律不碰"}
     dt, dnote = disk_tag(qmt_dir, model)
     rt, rnote = running_tag(qmt_dir, model, date_str)
     if dt is None:
+        encrypted = dnote.startswith("ENCRYPTED")
+        if encrypted:
+            # 加密形态：无法比对，只能证明「有没有在跑」
+            if rt is None:
+                return {"model": model, "status": "NOT_RUNNING", "disk": None,
+                        "running": None, "note": rnote}
+            return {"model": model, "status": "ENCRYPTED", "disk": None, "running": rt,
+                    "note": "盘上为加密形态（无法比对），运行中 TAG=%s" % rt}
         return {"model": model, "status": "NO_DISK", "disk": None, "running": rt,
                 "note": dnote}
     if rt is None:
@@ -149,6 +224,67 @@ def check_one(model, qmt_dir, date_str=None):
     return {"model": model, "status": "OK", "disk": dt, "running": rt, "note": ""}
 
 
+def inventory(date_str=None):
+    """在跑策略清单（人读）。返回 [dict]，每项含 client/account/role/mode/tag/status。
+
+    只对**当天日志里出现过**的模型出条目；TARGETS 之外的在跑模型也会被列出来
+    （标 `unlisted`），防止再出现「漏检却报全部一致」。
+    """
+    date_str = date_str or time.strftime("%Y%m%d")
+    rows = []
+    for model, qmt_dir in TARGETS:
+        r = check_one(model, qmt_dir, date_str)
+        meta = MODEL_META.get(model, ("?", "?", "未登记", "?"))
+        mode = running_mode(qmt_dir, model, date_str)
+        rows.append({
+            "model": model, "client": meta[0], "account": meta[1], "role": meta[2],
+            "expect": meta[3], "status": r["status"], "disk": r.get("disk"),
+            "running": r.get("running"), "note": r.get("note") or "",
+            "passive": mode["passive"], "dry_run": mode["dry_run"],
+            "mode_tag": mode["mode_tag"], "last_ts": mode["last_ts"],
+        })
+
+    # 反向扫描：当天日志里出现、但不在 TARGETS 里的模型（防漏检）
+    listed = set(m for m, _ in TARGETS)
+    seen = {}
+    for qdir in sorted(set(d for _, d in TARGETS)):
+        if _is_forbidden(qdir):
+            continue
+        p = os.path.join(qdir, "userdata", "log", "XtClient_FormulaOutput_%s.log" % date_str)
+        if not os.path.exists(p):
+            continue
+        try:
+            txt = open(p, "rb").read().decode("utf-8", "replace")
+        except Exception:
+            continue
+        for ln in txt.splitlines():
+            m = MODEL_RE.search(ln)
+            if m and m.group(1) not in listed:
+                seen.setdefault(m.group(1), set()).add(qdir)
+    for model, dirs in sorted(seen.items()):
+        rows.append({
+            "model": model, "client": "?", "account": "?", "role": "未登记（日志里出现）",
+            "expect": "?", "status": "UNLISTED", "disk": None, "running": None,
+            "note": "不在 TARGETS 里，建议登记以免漏检", "passive": None, "dry_run": None,
+            "last_ts": None,
+        })
+    return rows
+
+
+def _fmt_mode(r):
+    """把 passive/dry_run/mode 拼成人读串。"""
+    parts = []
+    if r.get("dry_run") is True:
+        parts.append("DRY_RUN")
+    elif r.get("dry_run") is False:
+        parts.append("live")
+    if r.get("passive") is True:
+        parts.append("passive")
+    elif r.get("passive") is False:
+        parts.append("active")
+    return "/".join(parts) if parts else "-"
+
+
 def main(argv):
     date_str = None
     for a in argv[1:]:
@@ -156,12 +292,28 @@ def main(argv):
             date_str = a.split("=", 1)[1].strip()
     bad = 0
     print("[TAGCHECK] %s" % time.strftime("%Y-%m-%d %H:%M:%S"))
+    print("")
+    print("【在跑策略清单】")
+    print("  %-9s %-32s %-17s %-16s %-10s %s" % (
+        "客户端", "策略", "运行TAG", "盘上TAG", "模式", "状态"))
+    for r in inventory(date_str):
+        tag_disp = r["running"] or "-"
+        disk_disp = r["disk"] or "-"
+        if r["status"] == "UNLISTED":
+            tag_disp = "-"
+        print("  %-9s %-32s %-17s %-16s %-10s %s" % (
+            r["client"], r["model"], tag_disp, disk_disp, _fmt_mode(r), r["status"]))
+        if r["note"]:
+            print("           └ %s" % r["note"])
+    print("")
+
+    print("【逐项核对】")
     for model, qmt_dir in TARGETS:
         r = check_one(model, qmt_dir, date_str)
-        print("  [%-11s] %-26s disk=%-16s running=%-16s %s" % (
+        print("  [%-11s] %-32s disk=%-16s running=%-16s %s" % (
             r["status"], model, r.get("disk") or "-", r.get("running") or "-",
             r.get("note") or ""))
-        if r["status"] in ("STALE", "NOT_RUNNING", "NO_DISK", "FORBIDDEN"):
+        if r["status"] in ("STALE", "NOT_RUNNING", "NO_DISK", "FORBIDDEN"):  # ENCRYPTED 不算不一致
             bad += 1
     if bad:
         print("[TAGCHECK] %d 项不一致：盘上产物不等于正在运行的代码" % bad)
