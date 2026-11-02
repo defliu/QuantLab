@@ -23,7 +23,7 @@
 `qmt_autodeploy.py --product ... --model STRATEGY_P16_G2_EXEC --qmt-dir D:\QMT交易端模拟`。
 **新模型名需先在客户端手工注册一次**（任意内容的同名策略即可）。
 """
-BUILD_TAG = "20261102-084035"
+BUILD_TAG = "20261102-111858"
 
 import time
 
@@ -226,10 +226,17 @@ def _verify_order_visible(C, leg, timeout=12):
     做第二证据，查不到就打一条显式 WARN，避免"以为下了单、实际只在模拟里转"。
     """
     t0 = time.time()
+    # ★ 2026-11-02：委托 remark 里实际落的是 userOrderId（短 uid），完整 remark
+    #   只在第 8 参 strategyName（实测不落）。两种形态都接受，否则会误报
+    #   「委托未出现在账户委托列表 → 疑模拟模式」——11-02 主号那笔即因此误判。
+    _full = leg.get("remark") or ""
+    _uid = leg.get("uid") or ""
     while time.time() - t0 < timeout:
         remarks = _extract_remarks(_tdd(C, "order"))
         for r in remarks:
-            if leg["remark"] and leg["remark"] in r:
+            if _full and _full in r:
+                return True
+            if _uid and _uid in r:
                 return True
         time.sleep(2)
     return False
@@ -348,6 +355,12 @@ def _log_new_fills(C, sid_marker):
             continue
         _g["fills_seen"].add(key)
         mine = bool(sid) and (sid in remark)
+        if not mine and sid:
+            # ★ 2026-11-02：passorder 第 10 参 userOrderId 只放得下**短 uid**
+            #   （`bfa7dfda-1`），成交 remark 里只会有短串。同时接受两种形态：
+            #   完整 sid（若某版本原样保留）或短 uid（当前版本实际形态）。
+            _tok = _short_token(sid)
+            mine = bool(_tok) and (_tok in remark)
         if not mine:
             foreign += 1
             _log("FILL? %s %d@%.3f remark=%s（非本策略，不回写）" % (code, vol, px, remark or "-"))
@@ -506,6 +519,10 @@ def plan_legs(env, today, hhmm, positions, applied_sids, dry_run):
             "vol": vol,
             "price": price,
             "remark": "%s-%d" % (sid, idx + 1),
+            # ★ 2026-11-02：passorder 的**第 10 参 userOrderId**才是能落到成交/委托
+            #   `m_strRemark` 的字段（第 8 参 strategyName 实测不落，见 _place 注释）。
+            #   长度压到 10 字符（8 位 sid 哈希段 + 腿号），避免 userOrderId 长度上限被拒。
+            "uid": "%s-%d" % (_short_token(sid), idx + 1),
             "reason": str(o.get("reason") or ""),
         })
     if buy_notional > CAPITAL_BASE * PRICE_TOLERANCE:
@@ -529,13 +546,33 @@ def _limit_price(leg):
     return round(p * k, 2)
 
 
+def _short_token(sid):
+    """sid 的短标识（最后一个连字符段，8 位哈希），用于 userOrderId。
+
+    sid 形如 `g2-20261102-bfa7dfda` → `bfa7dfda`。
+    """
+    s = str(sid or "")
+    parts = s.split("-")
+    return parts[-1] if parts else s
+
+
 def _place(C, leg):
     op = OP_BUY if leg["action"] == "BUY" else OP_SELL
     px = _limit_price(leg)
     prtype = PRTYPE_LIMIT if px > 0 else PRTYPE_LATEST
+    # ★ 2026-11-02 关键修（remark 归属从未生效）：
+    #   passorder 签名 = (opType, orderType, acct, code, prType, price, volume,
+    #                    strategyName, quickTrade, userOrderId, C)
+    #   旧实现把 remark 放在**第 8 参 strategyName**、第 10 参传 ""。实测（11-02 主号
+    #   客户端日志 `[order][REQ] ... remark:  ` 为空；全历史 FILL 行零条带我方 remark）
+    #   -> strategyName 不落到委托/成交的 `m_strRemark`，于是 `_log_new_fills` 永远判
+    #   「非本策略」不回写账本（10-30 那 3 条账本是人工 exec_shell_backfill 补的）。
+    #   现改为：第 8 参仍传完整 remark（人读/审计），第 10 参 userOrderId 传**短 uid**
+    #   （8 位哈希+腿号，10 字符，避长度上限），让它真正落到 m_strRemark。
+    uid = leg.get("uid") or leg.get("remark") or ""
     try:
         ret = passorder(op, ORDER_TYPE_VOL, ACCOUNT_ID, leg["code"], prtype,
-                        px, leg["vol"], leg["remark"], 2, "", C)
+                        px, leg["vol"], leg["remark"], 2, uid, C)
         return ret, px, prtype
     except Exception as e:
         _log("PASSORDER-ERR %s %s: %s" % (leg["action"], leg["code"], e))
@@ -610,7 +647,10 @@ def handlebar(C):
         remarks = _extract_remarks(_tdd(C, "order"))
         applied = set(_g["placed_sids"])
         sid = str(env.get("signal_id") or "")
-        if sid and already_applied(sid, remarks):
+        # ★ 2026-11-02：userOrderId 只放得下短 uid -> 委托 remark 里可能是短串，
+        #   跨重启去重必须同时认「完整 sid」与「短 uid」两种形态。
+        if sid and (already_applied(sid, remarks)
+                    or already_applied(_short_token(sid), remarks)):
             applied.add(sid)
 
         legs, info = plan_legs(env, today, hhmm, positions, applied, DRY_RUN)

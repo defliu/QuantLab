@@ -346,6 +346,56 @@ check("T15e 空仓指纹为空串", mod._pos_sig({}) == "")
 
 mod._log = mod._log_orig
 
+# ============================================================
+# T16 remark 归属修复（2026-11-02）
+# 实证：passorder 第 8 参 strategyName **不落到** 委托/成交的 m_strRemark
+#   （11-02 主号客户端日志 `[order][REQ] ... remark:  ` 为空；全历史 FILL 行零条带
+#    我方 remark）⇒ 旧实现永远判「非本策略」，账本从来没被自动回写过（10-30 那 3 条
+#    是人工 exec:g2-20261030-23af1b58 补的）。
+# 修法：remark 同时放第 10 参 userOrderId，但压成短 uid（8 位哈希+腿号，10 字符）；
+#   归属/去重/委托回查三处都要接受「完整 sid」与「短 uid」两种形态。
+# ============================================================
+SID = "g2-20261102-bfa7dfda"
+TOK = "bfa7dfda"
+
+# 前面的收尾块已把 _report_fills 还原成真实实现，这里重新装 spy（T16 要断言「上报了什么」）
+mod._report_fills = _spy
+mod._log = _log_spy
+reported[:] = []
+logs[:] = []
+
+check("T16a _short_token 取最后一段哈希", mod._short_token(SID) == TOK, mod._short_token(SID))
+check("T16b leg.uid = 短哈希-腿号（10 字符）",
+      mod._short_token(SID) + "-1" == "bfa7dfda-1")
+
+# 16c 成交 remark 只有短 uid 时，也必须归到本策略并回写
+reported[:] = []
+_reset_fills()
+mod._log_new_fills(_DealC([D("603986.SH", 100, 258.95, TOK + "-1")]), SID)
+check("T16c 短 uid 形态能归属本策略（旧实现会漏记）",
+      len(reported) == 1 and reported[0][0]["code"] == "603986.SH", str(reported))
+
+# 16d 完整 sid 形态仍然认（向后兼容）
+reported[:] = []
+_reset_fills()
+mod._log_new_fills(_DealC([D("603986.SH", 100, 258.95, SID + "-1")]), SID)
+check("T16d 完整 sid 形态仍可归属", len(reported) == 1, str(reported))
+
+# 16e 别的策略的短哈希不能误认
+reported[:] = []
+_reset_fills()
+mod._log_new_fills(_DealC([D("000906.SZ", 5200, 5.2, "deadbeef-1")]), SID)
+check("T16e 他人短哈希不归属（串账防线仍有效）", reported == [], str(reported))
+
+# 16f 跨重启去重：委托 remark 里只有短 uid 也要判「已执行」
+check("T16f already_applied 认短 uid",
+      mod.already_applied(TOK, ["exec:" + TOK + "-1"]))
+check("T16f already_applied 认完整 sid",
+      mod.already_applied(SID, ["x-" + SID + "-1"]))
+check("T16f 无 sid 时恒 False", mod.already_applied("", ["anything"]) is False)
+
+mod._log = mod._log_orig
+
 print("")
 if fails:
     print("FAILED %d: %s" % (len(fails), " | ".join(fails)))
