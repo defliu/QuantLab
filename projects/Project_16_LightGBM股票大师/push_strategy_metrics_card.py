@@ -775,7 +775,10 @@ def _fills_table(strategies):
 
 def _build_card(strategies, date):
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
-    dep = [s for s in strategies if s.get("capital") is not None]
+    # ★ 2026-11-02：已停更的文件桥条目不计入「已部署/合计资金池」，
+    #   否则新版执行壳与旧口径混在一起，总数没有意义。
+    dep = [s for s in strategies
+           if s.get("capital") is not None and not s.get("stale")]
     tot_cap = sum(float(s["capital"]) for s in dep)
     tot_base = CAP_BASE * len(dep)
     tot_cum = ((tot_cap / tot_base - 1) * 100) if tot_base else None
@@ -859,6 +862,7 @@ def main():
                 if (time.time() - _d) > 3 * 86400:
                     s["version_slice"] = ((s.get("version_slice") or "") +
                                           " · 已停更(>3d，文件桥时代，仅供参考)").strip(" ·")
+                    s["stale"] = True
             except Exception:
                 pass
 
