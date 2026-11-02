@@ -73,6 +73,13 @@ def _sha8(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 
 
+# ★ 2026-11-02：/report 是并发入口（ThreadingHTTPServer），append_ledger 的
+#   「读已有 → 判断去重 → 追加」不是原子操作。11-02 11:19 实测同一笔 603986 被
+#   并发写入两次（两行时间戳相同、remark 都是空的 `exec:`），账本虚增 100 股。
+#   加把进程内锁，把「读+判重+写」串行化。
+_LEDGER_LOCK = threading.Lock()
+
+
 def append_ledger(ledger_path, style, account_id, fills, sid, reason="exec_shell"):
     """把执行壳回报的成交追加到账本（去重：同一天 + code + side + vol + price 只记一次）。"""
     if not ledger_path or not fills:
@@ -324,8 +331,9 @@ def make_handler(state):
                 self._send(403, {"ok": False, "reason": "account_mismatch",
                                  "expect": route_acct, "got": acct})
                 return
-            n = append_ledger(ledger, style, acct,
-                              fills, body.get("signal_id"), body.get("reason") or "exec_shell")
+            with _LEDGER_LOCK:
+                n = append_ledger(ledger, style, acct,
+                                  fills, body.get("signal_id"), body.get("reason") or "exec_shell")
             self._send(200, {"ok": True, "appended": n})
 
         def log_message(self, fmt, *args):
