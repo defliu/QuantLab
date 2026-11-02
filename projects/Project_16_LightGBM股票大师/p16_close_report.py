@@ -237,7 +237,32 @@ def main():
         lines.append("  [WARN] 运行态核对失败：%s" % (str(e)[:80],))
     lines.append("")
 
-    lines.append("【持仓】外部无可用持仓源（xtquant 在 2.1.33 不可用）；仓位与遗留仓请以 QMT 客户端为准，本报告不推测。")
+    # ★ 持仓（2026-11-02 新增）：xtquant 在 2.1.33 已死，外部拿不到持仓；
+    #   执行壳内置侧每轮打 `POS <code> vol= can= cost=`，这里解析最后一次快照。
+    #   **查询失败 ≠ 空仓**：found=False 时必须报「查不到」，不能报「0 持仓」。
+    lines.append("【持仓（执行壳自报）】")
+    try:
+        import check_running_tag as TC
+        _pos_seen = False
+        for model, qmt_dir in TC.TARGETS:
+            pos, meta = TC.latest_positions(qmt_dir, D)
+            if not meta["found"]:
+                continue
+            _pos_seen = True
+            if meta["n"] == 0:
+                lines.append("  %s：空仓（自报 %s）" % (model, meta["ts"] or "-"))
+                continue
+            lines.append("  %s：%d 只（自报 %s）" % (model, meta["n"], meta["ts"] or "-"))
+            for code in sorted(pos):
+                v = pos[code]
+                lines.append("    %s vol=%d can=%d cost=%.4f" % (
+                    code, v["vol"], v["can"], v["cost"]))
+        if not _pos_seen:
+            lines.append("  ⚠ 当日日志无 POS 自报行（执行壳 < 20261102-084035 或未启动）；"
+                         "仓位请以 QMT 客户端为准，本报告不推测。")
+    except Exception as e:
+        lines.append("  [WARN] 持仓解析失败：%s" % (str(e)[:80],))
+    lines.append("")
     lines.append("【口径】计划=09:36/09:40 纯脚本任务；成交=客户端 FormulaOutput 的 [P16SIG][EXEC] 行；对账=当天 reconcile 产物。")
     if problems:
         lines.append("")

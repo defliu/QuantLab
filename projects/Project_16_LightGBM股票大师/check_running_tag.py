@@ -300,6 +300,65 @@ def _fmt_mode(r):
     return "/".join(parts) if parts else "-"
 
 
+POS_RE = re.compile(r"POS(?:\s+(\w+))?\s+(\d{6}\.(?:SH|SZ|BJ))\s+vol=(\d+)\s+can=(\d+)\s+cost=([\d.]+)")
+POS_EMPTY_RE = re.compile(r"POS(?:\s+(\w+))?\s+n=0\b")
+
+
+def latest_positions(qmt_dir, date_str=None):
+    """从当天 FormulaOutput 里解析**最后一次** POS 自报，返回账户持仓。
+
+    ★ 为什么需要（2026-11-02）：xtquant 在 QMT 2.1.33 已死，外部 reconcile/sync_deals
+      全部失败 ⇒ 盘后报告只能写「以客户端为准」。执行壳内置侧每轮打 `POS <code> vol=
+      can= cost=`（见 strategy_p16_g2_exec._dump_positions），这里把它解析回来，
+      让报告能给出**真实持仓**而不是「请自行查看客户端」。
+
+    返回 (positions, meta)：
+      positions = {code: {"vol": int, "can": int, "cost": float}}
+      meta      = {"ts": 最后一条 POS 的时间戳, "n": 票数, "found": 是否找到 POS 行,
+                   "err": 最后一条 POS-ERR（若该次查询失败）}
+    **查询失败 ≠ 空仓**：若最后一次是 POS-ERR，`found=False` 且 `err` 非空，
+    调用方必须报「查不到」而不是「0 持仓」。
+    """
+    date_str = date_str or time.strftime("%Y%m%d")
+    p = os.path.join(qmt_dir, "userdata", "log", "XtClient_FormulaOutput_%s.log" % date_str)
+    meta = {"ts": None, "n": 0, "found": False, "err": ""}
+    if not os.path.exists(p):
+        return {}, meta
+    try:
+        txt = open(p, "rb").read().decode("utf-8", "replace")
+    except Exception:
+        return {}, meta
+
+    cur = {}
+    cur_ts = None
+    started = False
+    for ln in txt.splitlines():
+        if "POS-ERR" in ln:
+            meta["err"] = ln.split("output = ")[-1][:120]
+            continue
+        if "POS " not in ln and "POS\tn" not in ln:
+            continue
+        m = POS_EMPTY_RE.search(ln)
+        if m:
+            cur = {}
+            started = True
+            cur_ts = ln[:19] if ln[:4].isdigit() else cur_ts
+            continue
+        m = POS_RE.search(ln)
+        if m:
+            # 带时间戳前缀 = 新一次自报的第一行；无时间戳 = 同一次自报的续行
+            if ln[:4].isdigit():
+                cur = {}
+                cur_ts = ln[:19]
+            started = True
+            cur[m.group(2)] = {"vol": int(m.group(3)), "can": int(m.group(4)),
+                               "cost": float(m.group(5))}
+    meta["found"] = started
+    meta["n"] = len(cur)
+    meta["ts"] = cur_ts
+    return cur, meta
+
+
 def main(argv):
     date_str = None
     for a in argv[1:]:

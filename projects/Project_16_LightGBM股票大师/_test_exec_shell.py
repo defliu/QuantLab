@@ -21,11 +21,11 @@ spec.loader.exec_module(mod)
 fails = []
 
 
-def check(name, cond):
+def check(name, cond, detail=""):
     if cond:
         print("  OK   " + name)
     else:
-        print("  FAIL " + name)
+        print("  FAIL " + name + ((" | " + detail) if detail else ""))
         fails.append(name)
 
 
@@ -265,6 +265,86 @@ if mod._report_fills_orig:
     mod._report_fills = mod._report_fills_orig
 if mod._log_orig:
     mod._log = mod._log_orig
+
+# ============================================================
+# T15 持仓自报（2026-11-02 立）
+# 背景：xtquant 在 QMT 2.1.33 已死（userdata_mini 不存在、rc=-1），外部 reconcile /
+# sync_deals / 持仓对账全部失败 ⇒ 盘后报告只能写「以客户端为准」。执行壳跑在内置 Python 里，
+# get_trade_detail_data(acct,'stock','position') 可用 ⇒ 每轮打 POS 明细，外部 grep 日志即可
+# 还原账户真实持仓。本组测试钉住「打印格式」与「绝不冒泡」两条。
+# ============================================================
+
+
+class _Pos(object):
+    """QMT position 对象的最小桩（字段名照真实 m_* 命名）。"""
+
+    def __init__(self, ins, ex, vol, can, cost):
+        self.m_strInstrumentID = ins
+        self.m_strExchangeID = ex
+        self.m_nVolume = vol
+        self.m_nCanUseVolume = can
+        self.m_dOpenPrice = cost
+
+
+class _PosC(object):
+    def __init__(self, positions):
+        self.positions = positions
+
+    def get_trade_detail_data(self, acct, kind1, kind2):
+        return self.positions if kind2 == "position" else []
+
+
+logs[:] = []
+mod._log = _log_spy
+
+# 15a 有持仓：一票一行，含 vol/can/cost
+mod._dump_positions(_PosC([_Pos("603529", "SH", 800, 700, 19.2662),
+                           _Pos("300223", "SZ", 100, 100, 113.83)]))
+lines = [x for x in logs if x.startswith("POS ")]
+check("T15a 两只票打两行", len(lines) == 2, "got %d: %s" % (len(lines), lines))
+check("T15a 代码带交易所后缀", any("603529.SH" in x for x in lines), str(lines))
+check("T15a vol/can/cost 齐全",
+      any("603529.SH vol=800 can=700 cost=19.2662" in x for x in lines), str(lines))
+check("T15a 成本价保留 4 位", any("cost=113.8300" in x for x in lines), str(lines))
+
+# 15b 零持仓：打 n=0 一行（不能什么都不打，否则「没有输出」=「查不到」无法区分）
+logs[:] = []
+mod._dump_positions(_PosC([]))
+check("T15b 零持仓打 n=0", any(x.strip() == "POS n=0 -" for x in logs), str(logs))
+
+# 15c 查询抛异常：必须 POS-ERR 留痕且不冒泡（绝不把异常抛回 QMT 引擎）
+logs[:] = []
+
+
+class _BoomC(object):
+    def get_trade_detail_data(self, acct, kind1, kind2):
+        raise RuntimeError("qmt boom")
+
+
+try:
+    r = mod._dump_positions(_BoomC())
+    ok = True
+except Exception:
+    ok = False
+    r = None
+check("T15c 查询异常不冒泡", ok)
+check("T15c 异常留痕 POS-ERR", any("POS-ERR" in x for x in logs), str(logs))
+check("T15c 异常返回 None（调用方可跳过）", r is None)
+
+# 15d init 时 tag=INIT，便于在日志里定位「启动时快照」
+logs[:] = []
+mod._dump_positions(_PosC([_Pos("603529", "SH", 800, 800, 19.2662)]), "INIT")
+check("T15d INIT 快照带标记", any(x.startswith("POS INIT 603529.SH") for x in logs), str(logs))
+
+# 15e 持仓指纹：vol 变化必须导致指纹变化（否则「变化即自报」失效）
+sig1 = mod._pos_sig({"603529.SH": {"vol": 800, "can_use": 800, "cost": 19.2}})
+sig2 = mod._pos_sig({"603529.SH": {"vol": 700, "can_use": 700, "cost": 19.2}})
+sig3 = mod._pos_sig({"603529.SH": {"vol": 800, "can_use": 800, "cost": 19.2}})
+check("T15e 同持仓指纹稳定", sig1 == sig3, "%s vs %s" % (sig1, sig3))
+check("T15e vol 变化指纹变化", sig1 != sig2, "%s vs %s" % (sig1, sig2))
+check("T15e 空仓指纹为空串", mod._pos_sig({}) == "")
+
+mod._log = mod._log_orig
 
 print("")
 if fails:

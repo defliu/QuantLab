@@ -97,6 +97,17 @@ def build(dry_run=False, account=None, port=None, capital=None, live=False, wind
     src = _inject_vendor(src)
     src = _apply_overrides(src, account, port, capital, live, window, route)
 
+    # ★ 2026-11-02 护栏：源码 SIGNAL_URL 是**基址**（`.../signal`，无路由段），必须靠
+    #   `--route` 补全。漏传时产物会指向 `.../signal`，hub 侧无此路由 ⇒ 每轮 REJECT，
+    #   而构建本身完全静默成功（2026-11-02 实测踩到：G2 主号产物一度变成 `/signal`）。
+    _m = re.search(r'^SIGNAL_URL = "([^"]+)"$', src, re.M)
+    if not _m:
+        raise SystemExit("[SIGNAL-REJECT] 产物里找不到 SIGNAL_URL")
+    _url = _m.group(1)
+    if _url.rstrip("/").endswith("/signal"):
+        raise SystemExit(
+            "[SIGNAL-REJECT] SIGNAL_URL=%s 缺少路由段（必须传 --route g2|g2sbx|v13）" % _url)
+
     tag = time.strftime("%Y%m%d-%H%M%S")
     assign = re.compile(r'BUILD_TAG\s*=\s*"\d{8}-?\d{0,6}"')
     n = len(assign.findall(src))
@@ -169,4 +180,5 @@ if __name__ == "__main__":
     ap.add_argument("--dry-run", action="store_true", help="只校验不落盘")
     _a = ap.parse_args()
     build(dry_run=_a.dry_run, account=_a.account, port=_a.port,
-          capital=_a.capital, live=_a.live, window=_a.window, out_name=_a.out, route=_a.route)
+          capital=_a.capital, live=_a.live, window=_a.window, out_name=_a.out,
+          route=_a.route)

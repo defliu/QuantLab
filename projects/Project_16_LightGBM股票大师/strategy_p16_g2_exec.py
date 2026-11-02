@@ -54,6 +54,10 @@ PRTYPE_LATEST = 5       # 最新价（实测模拟端＝按当时价挂限价，
 PRTYPE_LIMIT = 11       # 指定价（用 price 做限价；执行壳改用这个 + 让价）
 PRICE_SLIP_BPS = 30     # 让价 0.30%：BUY 加价 / SELL 降价，保证能穿价成交
 ORDER_VERIFY_SEC = 12   # 下单后回查账户委托的超时（查不到=>大概率仍在模拟模式）
+# 持仓自报间隔（秒）。2026-11-02：xtquant 在 2.1.33 已死，外部拿不到持仓，
+# 本壳的 POS 行是唯一可信持仓源 -> 默认 30 分钟打一次 + 持仓变化立即打。
+POS_DUMP_SEC = 1800
+POS_QUERY_SEC = 30      # 持仓查询节流（handlebar 每 5s 一轮，别每轮都打 QMT 接口）
 
 _g = {
     "last_poll": 0.0,
@@ -65,6 +69,8 @@ _g = {
     "fill_no_remark_warned": False,
     "legs_side": {},
     "n_legs": 0,
+    "pos_ts": 0.0,        # 上次持仓自报时刻
+    "pos_sig": None,      # 上次持仓指纹（变化即自报）
 }
 
 
@@ -145,7 +151,7 @@ def in_exec_window(hhmm):
 
 
 def _extract_positions(objs):
-    """把 QMT position 对象列表转成 {code: {'vol':x,'can_use':y}}，字段名多版本兜底。"""
+    """把 QMT position 对象列表转成 {code: {'vol','can_use','cost'}}，字段名多版本兜底。"""
     out = {}
     for o in objs or []:
         try:
@@ -156,7 +162,10 @@ def _extract_positions(objs):
             can = _obj_int(o, ("m_nCanUseVolume", "m_nCanUseVol", "m_nAvailableVolume"))
             if can <= 0:
                 can = vol
-            out[code] = {"vol": vol, "can_use": can}
+            # 2026-11-02：成本价一并取出，供持仓自报（外部拿不到时靠这个还原建仓价）
+            cost = _obj_float(o, ("m_dOpenPrice", "m_dAvgPrice", "m_dCostPrice",
+                                  "m_dPositionCost"))
+            out[code] = {"vol": vol, "can_use": can, "cost": cost}
         except Exception:
             continue
     return out
@@ -182,6 +191,17 @@ def _obj_int(o, names):
         except Exception:
             continue
     return 0
+
+
+def _obj_float(o, names):
+    for n in names:
+        try:
+            v = getattr(o, n, None)
+            if v is not None:
+                return float(v)
+        except Exception:
+            continue
+    return 0.0
 
 
 def _extract_remarks(objs):
@@ -354,6 +374,67 @@ def _tdd(C, kind):
     return []
 
 
+def _query_positions(C):
+    """查账户持仓。成功返回 dict（可能为空），**查询失败返回 None**。
+
+    ★ 为什么不能复用 `_tdd`：`_tdd` 把异常吞掉返回 `[]`，于是「查询失败」和「真的空仓」
+    在调用方看来完全一样 —— 正是 AGENTS 红线「账号不可读 ≠ 空仓」的同款陷阱。
+    持仓自报必须能区分两者：失败打 POS-ERR，空仓打 POS n=0，绝不把查不到说成没持仓。
+    """
+    f = globals().get("get_trade_detail_data")
+    try:
+        if f is not None:
+            objs = f(ACCOUNT_ID, "stock", "position")
+        else:
+            g = getattr(C, "get_trade_detail_data", None)
+            if g is None:
+                return None
+            objs = g(ACCOUNT_ID, "stock", "position")
+    except Exception as e:
+        _log("POS-ERR query %s: %s" % (type(e).__name__, e))
+        return None
+    if objs is None:
+        return None
+    return _extract_positions(objs)
+
+
+def _pos_sig(positions):
+    """持仓指纹：用于「变化即自报」，避免只在固定间隔才更新。"""
+    return "|".join("%s:%d" % (c, int(v.get("vol") or 0))
+                    for c, v in sorted(positions.items()))
+
+
+def _dump_positions(C, tag=""):
+    """自报账户持仓明细（2026-11-02 立）。
+
+    **为什么需要**：xtquant 在 QMT 2.1.33 上已死（`userdata_mini` 不存在、`connect rc=-1`），
+    外部 `reconcile` / `sync_deals` / 持仓对账全部失败 -> 盘后报告只能写「以客户端为准」，
+    实际拿不到任何持仓数字。而本壳跑在 QMT 内置 Python 里，`get_trade_detail_data(acct,
+    'stock','position')` 是**可用**的（不依赖外部 xtquant）-> 每轮把它打成一行一票的明细，
+    外部只需 grep `FormulaOutput` 日志即可还原账户真实持仓。
+
+    输出形态（一行一票，便于正则解析）：
+      `POS <code> vol=<总量> can=<可卖> cost=<成本价>`
+    零持仓：`POS n=0 -`；**查询失败：`POS-ERR ...` 且返回 None**（绝不把查不到当空仓）。
+
+    **注意**：返回的是**整个账号**的持仓（G2 与 V13 共用 67014907），不是本策略的账本。
+    归属要靠 remark 成交或外部账本判断，本函数只报账户真相。
+    """
+    positions = _query_positions(C)
+    if positions is None:
+        return None
+    pre = ("POS %s " % tag) if tag else "POS "
+    if not positions:
+        _log(pre + "n=0 -")
+        return positions
+    for code in sorted(positions):
+        v = positions[code]
+        _log("%s%s vol=%d can=%d cost=%.4f" % (
+            pre, code, int(v.get("vol") or 0), int(v.get("can_use") or 0),
+            float(v.get("cost") or 0.0)))
+    return positions
+
+
 # ============================================================
 # 决策（纯函数，离线可测）
 # ============================================================
@@ -469,6 +550,14 @@ def init(C):
          % (BUILD_TAG, ACCOUNT_ID, DRY_RUN, SIGNAL_URL, CAPITAL_BASE))
     if DRY_RUN:
         _log("MODE=DRY_RUN 只打日志不下单（确认后把 DRY_RUN 改 False 重新构建部署）")
+    # 2026-11-02：启动即自报一次账户持仓（外部无 xtquant，这是唯一可信持仓源）
+    try:
+        pos = _dump_positions(C, "INIT")
+        if pos is not None:
+            _g["pos_sig"] = _pos_sig(pos)
+            _g["pos_ts"] = time.time()
+    except Exception as e:
+        _log("POS-ERR init %s: %s" % (type(e).__name__, e))
 
 
 def handlebar(C):
@@ -479,6 +568,24 @@ def handlebar(C):
         _g["last_poll"] = now
 
         today, hhmm, ts = _qmt_now(C)
+
+        # 2026-11-02 持仓自报：**放在非交易时段早退之前**，这样盘后/夜间也能看到持仓。
+        # 查询节流 POS_QUERY_SEC（避免每 5s 都打一次 QMT 接口）；
+        # 打印条件 = 距上次超过 POS_DUMP_SEC，或持仓指纹变化（成交后很快就能反映）。
+        # 查询失败（None）时**不更新指纹**，避免把「查不到」误判成「仓位清空」。
+        try:
+            if now - _g.get("pos_q_ts", 0) > POS_QUERY_SEC:
+                _g["pos_q_ts"] = now
+                _pos = _query_positions(C)
+                if _pos is not None:
+                    _sig = _pos_sig(_pos)
+                    if now - _g.get("pos_ts", 0) > POS_DUMP_SEC or _sig != _g.get("pos_sig"):
+                        _g["pos_ts"] = now
+                        _g["pos_sig"] = _sig
+                        _dump_positions(C, "")
+        except Exception as e:
+            _log("POS-ERR %s: %s" % (type(e).__name__, e))
+
         if not in_session(hhmm) and not DRY_RUN:
             # 非交易时段静默（每 10 分钟最多说一次，避免刷屏）
             if now - _g.get("off_ts", 0) > 600:

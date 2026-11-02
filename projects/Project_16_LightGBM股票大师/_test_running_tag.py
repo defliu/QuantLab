@@ -236,6 +236,67 @@ for ln in ["reqid = 0D:\\QMT\\python\\P16_V13_RISK.py_0003008, output = x",
 unlisted2 = found2 - set(m for m, _ in T.TARGETS) - T.IGNORED_MODELS
 check("T14b IGNORED_MODELS 不报 UNLISTED", unlisted2 == {"STRATEGY_NEW_THING"}, str(unlisted2))
 
+# ============================================================
+# T16 持仓自报解析（2026-11-02 立）
+# 背景：xtquant 在 QMT 2.1.33 已死，外部 reconcile/sync_deals 全失败。执行壳内置侧
+# 每轮打 `POS <code> vol= can= cost=`，盘后报告靠 latest_positions() 解析回来。
+# 关键语义：**查询失败 ≠ 空仓**（AGENTS 红线），故 POS-ERR 与 POS n=0 必须区分。
+# ============================================================
+D02 = "20261102"
+
+
+def make_pos_client(log_lines):
+    root = tempfile.mkdtemp()
+    lg = os.path.join(root, "userdata", "log")
+    os.makedirs(lg)
+    with open(os.path.join(lg, "XtClient_FormulaOutput_%s.log" % D02), "w",
+              encoding="utf-8") as f:
+        f.write("\n".join(log_lines))
+    return root
+
+
+def _pos_line(payload, ts="2026-11-02 09:30:00,000"):
+    """带 reqid 的 POS 首行（真实日志形状）。"""
+    return ("%s [INFO] [0x1] reqid = 0D:\\QMT\\python\\STRATEGY_P16_G2_EXEC.py_0003007, "
+            "output = [P16SIG][EXEC] %s" % (ts, payload))
+
+
+# 16a 多票快照：一票一行，续行无时间戳
+r16 = make_pos_client([
+    _pos_line("POS 603529.SH vol=800 can=800 cost=19.2662"),
+    "[P16SIG][EXEC] POS 300223.SZ vol=100 can=100 cost=113.8300",
+])
+pos, meta = T.latest_positions(r16, D02)
+check("T16a 解析出 2 只", meta["n"] == 2 and meta["found"], str(meta))
+check("T16a 字段正确",
+      pos.get("603529.SH", {}).get("vol") == 800 and pos.get("300223.SZ", {}).get("cost") == 113.83,
+      str(pos))
+
+# 16b 多次自报取最后一次（后面的 n=0 覆盖前面的持仓）
+r16b = make_pos_client([
+    _pos_line("POS 603529.SH vol=800 can=800 cost=19.2662"),
+    _pos_line("POS n=0 -", ts="2026-11-02 15:05:00,000"),
+])
+pos, meta = T.latest_positions(r16b, D02)
+check("T16b 取最后一次快照（清仓后 n=0）", meta["n"] == 0 and pos == {}, str(meta))
+
+# 16c 查询失败：POS-ERR 必须留痕，且不能报成「空仓」
+r16c = make_pos_client([
+    _pos_line("POS-ERR query RuntimeError: qmt boom", ts="2026-11-02 09:30:00,000"),
+])
+pos, meta = T.latest_positions(r16c, D02)
+check("T16c 查询失败留痕", "qmt boom" in meta["err"], str(meta))
+check("T16c 查询失败不当空仓（found=False）", meta["found"] is False, str(meta))
+
+# 16d 无 POS 行（旧版执行壳）：found=False 且 err 空，调用方据此提示「请查客户端」
+r16d = make_pos_client([_pos_line("INIT BUILD_TAG=20261030-180615 account=67014907")])
+pos, meta = T.latest_positions(r16d, D02)
+check("T16d 无 POS 行 => found=False", meta["found"] is False and meta["err"] == "", str(meta))
+
+# 16e 日志文件不存在：不抛异常，返回空 + found=False
+pos, meta = T.latest_positions(tempfile.mkdtemp(), D02)
+check("T16e 日志缺失不抛异常", pos == {} and meta["found"] is False, str(meta))
+
 print("")
 if fails:
     print("FAILED %d: %s" % (len(fails), " | ".join(fails)))
