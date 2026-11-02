@@ -33,6 +33,7 @@ import p16_midday_report as M         # noqa: E402  复用端口/计划/日志�
 
 D = time.strftime("%Y%m%d")
 SCHED = os.path.join(HERE, "data", "schedules")
+REAL = os.path.join(HERE, "data", "real")
 
 RECONCILE = [
     ("G2", os.path.join(HERE, "data", "reconcile_g2", "reconcile_g2_%s.json" % D)),
@@ -241,6 +242,11 @@ def main():
     #   执行壳内置侧每轮打 `POS <code> vol= can= cost=`，这里解析最后一次快照。
     #   **查询失败 ≠ 空仓**：found=False 时必须报「查不到」，不能报「0 持仓」。
     lines.append("【持仓（执行壳自报）】")
+    # ★ 2026-11-02：**落盘存档**。POS 行只打在 FormulaOutput（按日滚动、会被清理），
+    #   持仓是账本核对/次日规划的输入，必须独立留档：
+    #     data/real/positions_qmt_<date>.json —— 当日最后一次快照 + 来源与失败标记。
+    #   解析失败（POS-ERR）时也要落盘并标 err，**不能写成一个空持仓**。
+    _pos_archive = {}
     try:
         import check_running_tag as TC
         _pos_seen = False
@@ -249,6 +255,10 @@ def main():
             if not meta["found"]:
                 continue
             _pos_seen = True
+            _pos_archive[model] = {
+                "client": qmt_dir, "ts": meta["ts"], "n": meta["n"],
+                "positions": pos, "err": meta.get("err") or "",
+            }
             if meta["n"] == 0:
                 lines.append("  %s：空仓（自报 %s）" % (model, meta["ts"] or "-"))
                 continue
@@ -262,6 +272,21 @@ def main():
                          "仓位请以 QMT 客户端为准，本报告不推测。")
     except Exception as e:
         lines.append("  [WARN] 持仓解析失败：%s" % (str(e)[:80],))
+    lines.append("")
+
+    # 持仓存档（原子写）：无 POS 行时写 found=false，**不写空持仓**，避免下游把「查不到」当「空仓」
+    try:
+        import json as _json
+        _pos_path = os.path.join(REAL, "positions_qmt_%s.json" % D)
+        _payload = TC.positions_payload(D, _pos_archive)
+        _tmp = _pos_path + ".tmp"
+        with open(_tmp, "w", encoding="utf-8") as _f:
+            _json.dump(_payload, _f, ensure_ascii=False, indent=2, default=str)
+        os.replace(_tmp, _pos_path)
+        lines.append("【持仓存档】%s（found=%s，%d 个模型）" % (
+            os.path.basename(_pos_path), bool(_pos_archive), len(_pos_archive)))
+    except Exception as e:
+        lines.append("【持仓存档】写入失败：%s" % (str(e)[:80],))
     lines.append("")
     lines.append("【口径】计划=09:36/09:40 纯脚本任务；成交=客户端 FormulaOutput 的 [P16SIG][EXEC] 行；对账=当天 reconcile 产物。")
     if problems:

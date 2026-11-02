@@ -286,6 +286,22 @@ def inventory(date_str=None):
     return rows
 
 
+def positions_payload(date_str, models):
+    """构造持仓存档 payload。
+
+    ★ 语义：`found` 只由「是否解析到任何 POS 自报」决定，**与持仓数无关**。
+      没有 POS 行（旧版执行壳/未启动）时 `found=False` 且 `models={}` ——
+      下游必须据此判「查不到」，绝不能当成「空仓」（AGENTS 红线）。
+    """
+    return {
+        "date": str(date_str),
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "source": "exec_shell POS self-report（FormulaOutput）",
+        "found": bool(models),
+        "models": models or {},
+    }
+
+
 def _fmt_mode(r):
     """把 passive/dry_run/mode 拼成人读串。"""
     parts = []

@@ -57,6 +57,11 @@ FIX_DATE = pd.Timestamp("2026-11-01")
 
 LIVE_CSV = os.path.join(REAL, "paper_forward_live.csv")
 SHADOW_CSV = os.path.join(REAL, "paper_shadow_b21_picks.csv")
+# ★ 2026-11-02：降级闸 V1.3/ENS 的评估源也要打标——否则闸拿污染样本判冻。
+#   ab_v3enh 是 v3_enh(33f) AB 臂（deploy_predict_g2 --ab 写），ens 是融合臂；
+#   两者都走 G2 的 build_g2_daily 快照，同样受 amount 单位缺陷影响（8-28 起）。
+AB_CSV = os.path.join(REAL, "paper_forward_ab_v3enh.csv")
+ENS_CSV = os.path.join(REAL, "paper_forward_ens.csv")
 REPORT_MD = os.path.join(RESULTS, "paper_forward_caliber_report.md")
 
 
@@ -110,6 +115,12 @@ def main():
 
     log("[2/3] 打标 21f 影子臂台账 ...")
     shadow, shadow_stats = _tag_csv(SHADOW_CSV, "date", date_fmt="%Y%m%d")
+
+    log("[2b/3] 打标降级闸评估源（V1.3/ENS）...")
+    ab, ab_stats = _tag_csv(AB_CSV, "date")
+    ens, ens_stats = _tag_csv(ENS_CSV, "date")
+    log("    ab_v3enh: %s" % ab_stats)
+    log("    ens     : %s" % ens_stats)
     log("    %s" % shadow_stats)
 
     # 收益完整性核对（只读，证明收益未被污染）
@@ -135,7 +146,8 @@ def main():
         log("    收益核对: %s" % ret_check)
         return 0
 
-    for path, df in ((LIVE_CSV, live), (SHADOW_CSV, shadow)):
+    for path, df in ((LIVE_CSV, live), (SHADOW_CSV, shadow),
+                     (AB_CSV, ab), (ENS_CSV, ens)):
         if df is None or "caliber" not in df.columns:
             continue
         tmp = path + ".tmp"

@@ -1,6 +1,6 @@
 # 纸面前向台账口径打标报告（2026-11-01）
 
-> 生成：2026-11-01 16:52 | 脚本 `tag_paper_forward_caliber.py`
+> 生成：2026-11-02 15:42 | 脚本 `tag_paper_forward_caliber.py`
 > 打标只新增 `caliber` 列，**不改任何收益数值**。
 
 ## 为什么打标

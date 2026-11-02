@@ -297,6 +297,26 @@ check("T16d 无 POS 行 => found=False", meta["found"] is False and meta["err"] 
 pos, meta = T.latest_positions(tempfile.mkdtemp(), D02)
 check("T16e 日志缺失不抛异常", pos == {} and meta["found"] is False, str(meta))
 
+
+# --- T17 持仓存档 payload 语义（2026-11-02）---
+# 红线：没有 POS 自报时必须 found=False 且 models 为空，**不能写成一个空持仓**，
+# 否则下游会把「查不到」当「空仓」（AGENTS「账号不可读 ≠ 空仓」）。
+_p_empty = T.positions_payload("20261102", {})
+check("T17a 无 POS => found=False", _p_empty["found"] is False)
+check("T17a 无 POS => models 为空字典", _p_empty["models"] == {})
+check("T17a payload 带 date/source/generated_at",
+      _p_empty["date"] == "20261102" and "POS" in _p_empty["source"]
+      and bool(_p_empty["generated_at"]))
+
+_p_ok = T.positions_payload("20261102", {
+    "STRATEGY_P16_G2_EXEC": {"n": 1, "ts": "2026-11-02 14:57:30",
+                             "positions": {"603986.SH": {"vol": 100, "can": 100, "cost": 259.19}}},
+})
+check("T17b 有 POS => found=True", _p_ok["found"] is True)
+check("T17b 持仓原样保留",
+      _p_ok["models"]["STRATEGY_P16_G2_EXEC"]["positions"]["603986.SH"]["vol"] == 100)
+check("T17c None 不崩（默认 {}）", T.positions_payload("20261102", None)["models"] == {})
+
 print("")
 if fails:
     print("FAILED %d: %s" % (len(fails), " | ".join(fails)))
