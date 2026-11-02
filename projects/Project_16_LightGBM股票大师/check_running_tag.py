@@ -44,10 +44,16 @@ except Exception:
 FORBIDDEN_DIR = r"D:\国金证券QMT交易端"
 
 # 模型名 -> 客户端目录（保持 (model, qmt_dir) 二元组，兼容 p16_close_report 与既有回归）
+#
+# ★ 2026-11-01 诚哥拍板：`P16_V13_RISK` **移出巡检**（将从 QMT 撤下）。
+#   理由是它长期 `passive=True`（`V13_CODES 白名单为空且当日无外部买入委托`），
+#   实际上什么都没做；且盘上是 QMT 加密形态、TAG 停在 20261023-110053。
+#   ⚠️ 撤下后 **V13 持仓不再有止损/止盈**：`STRATEGY_P16_V13_EXEC` 只是执行壳，
+#   只按计划腿下 BUY/SELL，没有任何风控判断（已核：全文件无 STOP/TRAIL 逻辑）。
+#   若 V13 要真正持仓，风控得另建（或并入执行壳），见看板 T-20261101-005。
 TARGETS = [
     ("STRATEGY_P16_G2_EXEC", r"D:\国金QMT交易端模拟"),
     ("STRATEGY_P16_V13_EXEC", r"D:\国金QMT交易端模拟"),
-    ("P16_V13_RISK", r"D:\国金QMT交易端模拟"),
     ("STRATEGY_P16_G2_SELFCONTAINED", r"D:\QMT交易端模拟"),
     ("STRATEGY_P16_G2_EXEC_SBX", r"D:\QMT交易端模拟"),
 ]
@@ -55,10 +61,17 @@ TARGETS = [
 # 模型 -> (客户端简称, 账号, 角色, 期望模式)。仅用于人读清单，不参与 OK/STALE 判定。
 MODEL_META = {
     "STRATEGY_P16_G2_EXEC": ("主号", "67014907", "G2 执行壳（hub /signal/g2）", "live"),
-    "STRATEGY_P16_V13_EXEC": ("主号", "67014907", "V13 执行壳（hub /signal/v13）", "live"),
-    "P16_V13_RISK": ("主号", "67014907", "V13 纯风控（自闭环零文件）", "risk"),
-    "STRATEGY_P16_G2_SELFCONTAINED": ("沙箱", "67014907", "G2 信号内产自闭环（被动）", "passive"),
+    "STRATEGY_P16_V13_EXEC": ("主号", "67014907", "V13 执行壳（hub /signal/v13，无风控）", "live"),
+    "STRATEGY_P16_G2_SELFCONTAINED": ("沙箱", "67014907", "G2 全内置信号版（被动）", "passive"),
     "STRATEGY_P16_G2_EXEC_SBX": ("沙箱", "70180771", "G2 执行壳灰度（DRY_RUN）", "dry_run"),
+}
+
+# 已拍板不纳入管理 / 待撤下的模型：反向扫描时跳过，不报 UNLISTED。
+# ★ 2026-11-01 诚哥：「P16_V13_RISK 这个就别管它了，我会从 QMT 撤下来」。
+#   它长期 passive（白名单为空、positions=0），撤下后 V13 持仓将无止损/止盈
+#   （V13 执行壳只是执行壳，无风控逻辑）——见看板 T-20261101-005。
+IGNORED_MODELS = {
+    "P16_V13_RISK",
 }
 
 TAG_RE = re.compile(r'BUILD_TAG\s*=\s*"([0-9A-Za-z._\-]+)"')          # 盘上源码形态（带引号）
@@ -245,6 +258,8 @@ def inventory(date_str=None):
         })
 
     # 反向扫描：当天日志里出现、但不在 TARGETS 里的模型（防漏检）
+    # ★ 2026-11-01：`IGNORED_MODELS` 里的模型跳过（诚哥已拍板撤下/不纳入管理），
+    #   否则每天都会被标 UNLISTED 刷屏。
     listed = set(m for m, _ in TARGETS)
     seen = {}
     for qdir in sorted(set(d for _, d in TARGETS)):
@@ -259,7 +274,7 @@ def inventory(date_str=None):
             continue
         for ln in txt.splitlines():
             m = MODEL_RE.search(ln)
-            if m and m.group(1) not in listed:
+            if m and m.group(1) not in listed and m.group(1) not in IGNORED_MODELS:
                 seen.setdefault(m.group(1), set()).add(qdir)
     for model, dirs in sorted(seen.items()):
         rows.append({

@@ -173,14 +173,19 @@ check("T10 V13 的续行 INIT 不算 G2 的", res["status"] == "NOT_RUNNING")
 # 只加 TARGETS 不改判据会天天误报 NOT_RUNNING。
 
 # --- T11 TARGETS 必须覆盖全部在跑模型 ---
-required = {"STRATEGY_P16_G2_EXEC", "STRATEGY_P16_V13_EXEC", "P16_V13_RISK",
+# ★ 2026-11-01 诚哥拍板：P16_V13_RISK 移出巡检（将从 QMT 撤下），故不在 required 里。
+required = {"STRATEGY_P16_G2_EXEC", "STRATEGY_P16_V13_EXEC",
             "STRATEGY_P16_G2_SELFCONTAINED", "STRATEGY_P16_G2_EXEC_SBX"}
 listed = set(m for m, _ in T.TARGETS)
-check("T11 TARGETS 覆盖 5 个在跑模型", required <= listed,
+check("T11 TARGETS 覆盖 4 个在跑模型", required <= listed,
       "缺: %s" % sorted(required - listed))
 check("T11 每个 TARGETS 模型都有 MODEL_META 登记",
       all(m in T.MODEL_META for m, _ in T.TARGETS),
       "缺: %s" % [m for m, _ in T.TARGETS if m not in T.MODEL_META])
+check("T11 P16_V13_RISK 已移出 TARGETS（已拍板撤下）",
+      "P16_V13_RISK" not in listed)
+check("T11 P16_V13_RISK 在 IGNORED_MODELS 里（反向扫描不刷屏）",
+      "P16_V13_RISK" in T.IGNORED_MODELS)
 
 # --- T12 [BUILD] 续行形态（自闭环/风控实际打印形状）---
 # 真实形状：上一行是 reqid 行 + `[P16G2I][WARN] ...`，下一行裸写 `[P16G2I][BUILD] BUILD_TAG=...`
@@ -221,6 +226,15 @@ for ln in probe_log:
         found.add(m.group(1))
 unlisted = found - set(m for m, _ in T.TARGETS)
 check("T14 差集能揪出未登记模型", unlisted == {"STRATEGY_NEW_THING"}, str(unlisted))
+# T14b：IGNORED_MODELS 里的模型不出现在 unlisted（已拍板撤下的不刷屏）
+found2 = set()
+for ln in ["reqid = 0D:\\QMT\\python\\P16_V13_RISK.py_0003008, output = x",
+           "reqid = 0D:\\QMT\\python\\STRATEGY_NEW_THING.py_0003009, output = x"]:
+    m = T.MODEL_RE.search(ln)
+    if m:
+        found2.add(m.group(1))
+unlisted2 = found2 - set(m for m, _ in T.TARGETS) - T.IGNORED_MODELS
+check("T14b IGNORED_MODELS 不报 UNLISTED", unlisted2 == {"STRATEGY_NEW_THING"}, str(unlisted2))
 
 print("")
 if fails:
