@@ -148,6 +148,11 @@ INPROD_BUILD_PREFIXES = ("20261017-2353", "20261017-235319", "20261017-235317")
 FILE_TAG_MAP = [
     ("STRATEGY_V2", "V2"),
     ("P16_V13_RISK", "V13"),
+    # ★ 2026-11-02：10-29 起真正的执行壳（主号 live）。顺序敏感——
+    #   "STRATEGY_P16_G2_EXEC" 是 "STRATEGY_P16_G2_EXEC_SBX" 的子串，SBX 必须在前。
+    ("STRATEGY_P16_G2_EXEC_SBX", "G2XSBX"),
+    ("STRATEGY_P16_G2_EXEC", "G2X"),
+    ("STRATEGY_P16_V13_EXEC", "V13X"),
     ("p16_g2_bridge", "G2I"),
     ("p16_ens_bridge", "ENSI"),
     ("strategy_atr", "ATR"),
@@ -172,6 +177,13 @@ _LOG_TAG_NORM = {
 _RE_TS = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
 # [HOLD] 行：n=<N> CODE=vol@cost ...（T-20261017-003 新增，自闭环后持仓唯一旁路源）
 _RE_HOLD = re.compile(r"\[HOLD\]\s+\S+\s+\S+\s+n=(\d+)\s*(.*)$")
+# ★ 2026-11-02：执行壳持仓自报（_dump_positions）——`POS <code> vol= can= cost=`，
+#   零持仓是 `POS n=0 -`。xtquant 已死，这是唯一可信持仓源。
+_RE_POS = re.compile(
+    r"POS\s+(\d{6}\.[A-Z]{2})\s+vol=(\d+)\s+can=(\d+)\s+cost=([0-9.]+)")
+_RE_POS_EMPTY = re.compile(r"POS\s+n=0")
+# 成交行：`FILL <code> <side> <vol>@<px> remark=...`（remark 归属修复后才会出现）
+_RE_FILL = re.compile(r"FILL\s+(\d{6}\.[A-Z]{2})\s+(BUY|SELL)\s+(\d+)@([0-9.]+)")
 _RE_HOLD_ITEM = re.compile(r"([0-9]{6}\.[A-Z]{2})=(\d+)@([0-9.]+)")
 
 
@@ -419,7 +431,8 @@ def parse_formula_log(date, log_dir=None):
     path = os.path.join(log_dir or INSTANCES[0]["log_dir"],
                         "XtClient_FormulaOutput_%s.log" % date)
     out = {"path": path, "exists": os.path.exists(path),
-           "builds": {}, "hearts": {}, "forbidden_io": 0}
+           "builds": {}, "hearts": {}, "forbidden_io": 0,
+           "holds": {}, "fills": {}}
     if not out["exists"]:
         return out
     contents = []  # (ts, content, file_tag)
@@ -479,6 +492,30 @@ def parse_formula_log(date, log_dir=None):
                 cash = None
             out["hearts"][tag] = {"ts": ts, "hold": hold, "cash": cash,
                                   "raw": content[:200]}
+        # ---- 执行壳 POS 自报（2026-11-02）：累计成本与票数 ----
+        if tag and ("POS " in content or "POS	" in content):
+            _acc = out["holds"].setdefault(tag, {"ts": ts, "n": 0, "items": []})
+            if _RE_POS_EMPTY.search(content):
+                _acc["items"] = []
+                _acc["n"] = 0
+                _acc["ts"] = ts
+            else:
+                mp = _RE_POS.search(content)
+                if mp:
+                    if _acc["ts"] != ts:
+                        _acc["ts"] = ts
+                    _acc["items"].append({"code": mp.group(1), "vol": int(mp.group(2)),
+                                          "can": int(mp.group(3)),
+                                          "cost": float(mp.group(4))})
+                    _acc["n"] = len(_acc["items"])
+        # ---- 执行壳成交（FILL 行）----
+        if tag and "FILL " in content:
+            mf = _RE_FILL.search(content)
+            if mf:
+                out["fills"].setdefault(tag, []).append({
+                    "ts": ts, "code": mf.group(1), "action": mf.group(2),
+                    "vol": int(mf.group(3)), "price": float(mf.group(4)),
+                })
         mhd = _RE_HOLD.search(content)
         if mhd and tag:
             items = []
@@ -499,7 +536,7 @@ def parse_all_logs(date):
     builds/hearts 以策略标签为键直接合并（两实例策略标签不重叠，无冲突）。
     """
     merged = {"path": "", "exists": False, "builds": {}, "hearts": {},
-              "forbidden_io": 0, "by_instance": {}, "holds": {}}
+              "forbidden_io": 0, "by_instance": {}, "holds": {}, "fills": {}}
     paths = []
     for inst in INSTANCES:
         one = parse_formula_log(date, inst["log_dir"])
@@ -519,6 +556,8 @@ def parse_all_logs(date):
         holds = one.get("holds") or {}
         if holds:
             merged["holds"].update(holds)
+        for _t, _fl in (one.get("fills") or {}).items():
+            merged["fills"].setdefault(_t, []).extend(_fl)
     merged["path"] = " | ".join(paths)
     return merged
 

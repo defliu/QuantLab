@@ -279,6 +279,132 @@ def _sb_heartbeat(m, tag):
 
 # ---------------- 各策略加载 ----------------
 
+def _latest_close(codes):
+    """最新可得收盘价 {code: (close, asof_date)}。读主库 D:/astock（缺失返回空）。"""
+    if not codes:
+        return {}
+    try:
+        import data_config as DC
+        df = DC.read_main_daily(columns=["close"])
+        idx = df.index
+        dates = sorted(set(idx.get_level_values(0)))
+        if not dates:
+            return {}
+        asof = dates[-1]
+        sub = df.xs(asof, level=0)["close"]
+        out = {}
+        for c in codes:
+            try:
+                v = float(sub.loc[c])
+            except Exception:
+                continue
+            if v > 0:
+                out[c] = (v, str(asof)[:10])
+        return out
+    except Exception as e:
+        print("    [WARN] 取收盘价失败（浮动按缺省处理）: %s" % (str(e)[:60],))
+        return {}
+
+
+def _ledger_positions(csv_path):
+    """从账本 CSV（g2_trade_log）按 BUY-SELL 净额推导持仓；FIFO 成本。"""
+    import csv as _csv
+    if not os.path.exists(csv_path):
+        return {}
+    buys, vols = {}, {}
+    try:
+        with open(csv_path, encoding="utf-8-sig", newline="") as f:
+            for r in _csv.DictReader(f):
+                code = (r.get("code") or "").strip()
+                side = (r.get("side") or "").strip().upper()
+                try:
+                    vol = int(float(r.get("vol") or 0))
+                    px = float(r.get("price") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if not code or vol <= 0 or px <= 0 or side not in ("BUY", "SELL"):
+                    continue
+                if side == "BUY":
+                    buys.setdefault(code, []).append([vol, px])
+                    vols[code] = vols.get(code, 0) + vol
+                else:
+                    left = vol
+                    for lot in buys.get(code, []):
+                        if left <= 0:
+                            break
+                        take = min(lot[0], left)
+                        lot[0] -= take
+                        left -= take
+                    vols[code] = max(0, vols.get(code, 0) - vol)
+    except Exception as e:
+        print("    [WARN] 账本读取失败 %s: %s" % (csv_path, str(e)[:60]))
+        return {}
+    out = {}
+    for c, v in vols.items():
+        if v <= 0:
+            continue
+        lots = [l for l in buys.get(c, []) if l[0] > 0]
+        cost = (sum(l[0] * l[1] for l in lots) / sum(l[0] for l in lots)) if lots else 0.0
+        out[c] = {"vol": v, "cost": round(cost, 4)}
+    return out
+
+
+def _load_exec_shell(date, m, tag, name, short, ledger_csv, note=""):
+    """主号执行壳（G2_EXEC / V13_EXEC）：运行版本 + 持仓 + 当日成交。
+
+    ★ 持仓口径：执行壳的 POS 自报是**整个账号**的（G2/V13 共用 67014907），
+      不能按模型直接切分 ⇒ 这里用**各自账本**推导持仓（G2=g2_trade_log；
+      V13 暂无账本，如实报 0），POS 只用来佐证「账号级真相」并计数校验。
+    """
+    log = (m or {}).get("log") or {}
+    builds = log.get("builds") or {}
+    holds = log.get("holds") or {}
+    log_fills = log.get("fills") or {}
+    pos = _ledger_positions(ledger_csv) if ledger_csv else {}
+    codes = list(pos)
+    px = _latest_close(codes) if codes else {}
+    mv = 0.0
+    cost_total = 0.0
+    px_asof = ""
+    miss = []
+    for c, v in pos.items():
+        cost_total += v["vol"] * v["cost"]
+        p = px.get(c)
+        if p is None:
+            miss.append(c)
+            mv += v["vol"] * v["cost"]
+        else:
+            mv += v["vol"] * p[0]
+            px_asof = p[1]
+    float_pnl = (mv - cost_total) if pos else 0.0
+    capital = CAP_BASE + float_pnl
+    fills = [{"action": f.get("action"), "code": f.get("code"), "vol": f.get("vol"),
+              "price": f.get("price"), "status": "FILLED"} for f in (log_fills.get(tag) or [])]
+    n_buy = sum(1 for f in fills if f["action"] == "BUY")
+    n_sell = sum(1 for f in fills if f["action"] == "SELL")
+    acct_pos_n = (holds.get(tag) or {}).get("n")
+    vs = "执行壳 live · 内置 passorder"
+    if acct_pos_n is not None:
+        vs += " · 账号POS自报 %d 只" % acct_pos_n
+    if miss:
+        vs += " · 缺价 %d 只(按成本计)" % len(miss)
+    if px_asof:
+        vs += " · 价格asof %s" % px_asof
+    if note:
+        vs += " · " + note
+    return {
+        "name": name, "short": short,
+        "channel": "主号 67014907 · 内置执行壳",
+        "capital": capital, "realized": 0.0, "float": float_pnl,
+        "hold": len(pos), "mv": mv if pos else None,
+        "buy": n_buy, "sell": n_sell, "fills": fills,
+        "heartbeat": (holds.get(tag) or {}).get("ts") or "",
+        "build": builds.get(tag) or "",
+        "version_slice": vs,
+        "derived": "持仓/浮动由账本反推（账号POS仅作佐证）",
+    }
+
+
 def _load_v13(date, m=None):
     cap = _read_json(V13_CAP) or {}
     heart = _heart(V13_HEART_DIR, "heart_v13_", date)
@@ -710,6 +836,10 @@ def main():
         print("[SANDBOX] 沙箱外数据源不可用，全部退回旧文件源")
 
     strategies = [
+        _load_exec_shell(args.date, m, "G2X", "G2 执行壳", "G2X",
+                         os.path.join(POOL, "g2_bridge", "g2_trade_log.csv")),
+        _load_exec_shell(args.date, m, "V13X", "V1.3 执行壳", "V13X",
+                         None, note="V13 账本未接，持仓按 0 报"),
         _load_v13(args.date, m=m),
         _load_v2(args.date, mets=m),
         _load_bridge(G2_CAP, G2_HEART_DIR, "heart_", G2_RECON_DIR, "reconcile_g2_",
@@ -719,6 +849,19 @@ def main():
                      args.date, "融合内产版", "QMT内置 · 70180771",
                      fills_path=ENS_FILLS, short="ENSI", sb_tag="ENSI", m=m),
     ]
+    # ★ 2026-11-02：文件桥时代的老条目（心跳停在 10 月中）与新版执行壳并列会误导，
+    #   统一标注「已停更」，不删（保留历史资金/收益口径可追溯）。
+    for s in strategies:
+        hb = s.get("heartbeat") or ""
+        if hb[:10]:
+            try:
+                _d = time.mktime(time.strptime(hb[:10], "%Y-%m-%d"))
+                if (time.time() - _d) > 3 * 86400:
+                    s["version_slice"] = ((s.get("version_slice") or "") +
+                                          " · 已停更(>3d，文件桥时代，仅供参考)").strip(" ·")
+            except Exception:
+                pass
+
     for s in strategies:
         cum = _cum_pct(s.get("capital"))
         print("[DATA] %-18s 资金池=%s 累计=%s 已实现=%s 浮动=%s 持仓=%s 成交=%s 心跳=%s build=%s"
