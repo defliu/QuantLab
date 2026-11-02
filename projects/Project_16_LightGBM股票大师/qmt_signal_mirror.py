@@ -22,6 +22,7 @@ import io
 import json
 import os
 import sys
+import time
 
 
 def _scale_legs(orders, ratio):
@@ -76,14 +77,34 @@ def mirror(src_path, dst_dir, account, capital):
     return dst, out
 
 
+def _default_src():
+    """当天 G2 计划路径（优先 .plan.json，回退 live 产物）。
+
+    ★ 2026-11-02：`--src` 原为 required，而计划任务 `Quant_P16_G2Mirror_0942`
+      只注册了脚本路径、没带参数 ⇒ 每天 argparse 直接 exit 2，**沙箱 g2sbx 路由
+      从来没拿到过信号**（灰度壳一直在 404/REJECT，等于没测）。改为可省略：
+      缺省即当天计划，任务无需再传日期。
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    base = os.path.join(here, "data", "rebalance_g2")
+    today = time.strftime("%Y%m%d")
+    p_plan = os.path.join(base, "rebalance_g2_%s.plan.json" % today)
+    if os.path.exists(p_plan):
+        return p_plan
+    return os.path.join(base, "rebalance_g2_%s.json" % today)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--src", required=True)
+    ap.add_argument("--src", default=None,
+                    help="源计划（缺省=当天 data/rebalance_g2/rebalance_g2_<today>.plan.json）")
     ap.add_argument("--dst-dir",
                     default=r"D:\QuantLab\projects\Project_16_LightGBM股票大师\data\rebalance_g2\sbx")
     ap.add_argument("--account", default="70180771")
     ap.add_argument("--capital", type=float, default=20000.0)
     a = ap.parse_args()
+    if not a.src:
+        a.src = _default_src()
     if not os.path.exists(a.src):
         print("[MIRROR] 源计划不存在，跳过：%s" % a.src)
         return 2

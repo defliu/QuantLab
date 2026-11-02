@@ -22,11 +22,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 fails = []
 
 
-def check(name, cond):
+def check(name, cond, detail=""):
     if cond:
         print("  OK   " + name)
     else:
-        print("  FAIL " + name)
+        print("  FAIL " + name + ((" | " + detail) if detail else ""))
         fails.append(name)
 
 
@@ -267,17 +267,30 @@ check("P4h FILL 自带方向优先于 ORDER 推断", _fc[0][3] == "SELL")
 
 
 # --- P5 hub 健康解析：路由不 ok 必须能给出原因 ---
+# ★ 2026-11-02：路由 not-ok 的判定加了时间闸（09:45 前不判，因为计划 09:40/09:42 才生成）。
+#   测试必须显式注入时钟，否则结果随「跑测试的时刻」漂移（09:00 跑会假失败）。
 orig_hh = HB._hub_health
+orig_clock = HB._hhmm
 HB._hub_health = lambda port, timeout=3.0: {"ok": True, "routes": {
     "g2": (True, "", "p"), "g2sbx": (False, "plan_date_not_today:20261029", "p"),
     "v13": (True, "", "p")}}
 try:
+    HB._hhmm = lambda: "0950"
     lvl, msg = HB.check_shell("G2-sbx", tmpd, "STRATEGY_P16_G2_EXEC_SBX", "g2sbx",
                               os.path.join(tmpd, "none"), "x_%s.json", HB._hub_health(58610))
     check("P5 路由无信号判 ALERT", lvl == "ALERT")
     check("P5 路由无信号给出原因", "plan_date_not_today" in msg)
+
+    # ★ 2026-11-02 新增：09:45 之前路由 not-ok 属正常（计划还没生成），不得报警。
+    #   否则每天 09:30 那一轮必推一条「hub 路由无信号」假警。
+    HB._hhmm = lambda: "0930"
+    lvl2, msg2 = HB.check_shell("G2-sbx", tmpd, "STRATEGY_P16_G2_EXEC_SBX", "g2sbx",
+                                os.path.join(tmpd, "none"), "x_%s.json", HB._hub_health(58610))
+    check("P5b 09:30 计划未生成不报警（假警修复）", lvl2 != "ALERT", msg2)
+    check("P5b 09:30 不出现「无信号」文案", "无信号" not in msg2, msg2)
 finally:
     HB._hub_health = orig_hh
+    HB._hhmm = orig_clock
 
 # 午间报告的 hub 解析用同一形状
 # ★ 2026-10-31 CC 复核 R25：原断言 `isinstance(MD._hub_health, type(MD._hub_health))`

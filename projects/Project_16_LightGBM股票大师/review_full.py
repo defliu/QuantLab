@@ -105,6 +105,25 @@ def _valid_main_inflow(s, rdate):
     return v
 
 
+def _prev_trading_day(d):
+    """d 的上一交易日（YYYYMMDD 字符串）；日历不可用/无更早交易日返回 None。
+
+    2026-11-02：用于 F2 新鲜度判据 —— 自然日 lag 在跨周末/节假日后会误判，
+    必须按交易日比较（周五数据在周一就是「上一交易日」，天然新鲜）。
+    """
+    try:
+        import is_trade_day as ITD
+        cal = ITD.load_calendar()
+        if not cal:
+            return None
+        target = pd.Timestamp(d).strftime("%Y-%m-%d")
+        ds = sorted(x for x in cal if x < target)
+        return ds[-1].replace("-", "") if ds else None
+    except Exception as e:
+        print(f"  !! 交易日历读取失败（F2 新鲜度回退自然日判据）: {str(e)[:60]}")
+        return None
+
+
 def _tushare_f2_map(codes):
     """读本地 Tushare moneyflow parquet（每日 19:30 刷新至 T-1，权威四档口径），取候选最新交易日主力净额。
 
@@ -336,17 +355,31 @@ def main():
 
     print(f"[1/3] 候选 {len(cand)} 只 + 复核数据 {rdate} (来源: {set(s.get('source','') for s in stocks.values())})")
 
-    # F2 主源 = Tushare moneyflow 本地快照（T-1 权威口径，每日 19:30 刷新；新鲜 lag<=2 天作为主源）
+    # F2 主源 = Tushare moneyflow 本地快照（T-1 权威口径，每日 19:30 刷新）
+    # ★ 2026-11-02 修（周一必现的周期性 bug）：旧判据用**自然日** `lag <= 2`。
+    #   moneyflow 周五 19:30 刷到周五，周一 09:36 时自然日 lag=3 > 2 ⇒ 主源被误弃，
+    #   F2 全部退化为中性 5 分（实测 11-02：10 只候选 f2_source 全 missing，
+    #   用真实 F2 重算后过线数从 2 只变 4 只）。节后第一天同理必中。
+    #   现改为**按交易日**判断：asof 等于「信号日的上一交易日」即新鲜（跨周末天然成立）。
+    #   日历不可用时保守回退 lag<=4（覆盖周末+1 天假）。
     tsh_map = _tushare_f2_map(list(cand["ts_code"]))
     tsh_fresh = False
     if tsh_map:
-        asof = pd.to_datetime(next(iter(tsh_map.values()))["asof"], format="%Y%m%d")
+        asof_str = str(next(iter(tsh_map.values()))["asof"])
+        asof = pd.to_datetime(asof_str, format="%Y%m%d")
         lag = (pd.Timestamp.now().normalize() - asof).days
-        tsh_fresh = lag <= 2
-        if tsh_fresh:
-            print(f"  [F2主源] Tushare moneyflow 本地快照 {asof.date()}（滞后 {lag} 天 ≤2）→ 权威口径主源")
+        prev_td = _prev_trading_day(rdate)
+        if prev_td is not None:
+            tsh_fresh = (asof_str == prev_td)
+            why = "asof==上一交易日 %s" % prev_td if tsh_fresh else \
+                  "asof!=上一交易日 %s（自然日 lag=%d）" % (prev_td, lag)
         else:
-            print(f"  [F2主源] Tushare 快照滞后 {lag} 天 >2 → 回退实时源")
+            tsh_fresh = lag <= 4
+            why = "交易日历不可用，回退自然日 lag=%d<=4" % lag
+        if tsh_fresh:
+            print(f"  [F2主源] Tushare moneyflow 本地快照 {asof.date()}（{why}）→ 权威口径主源")
+        else:
+            print(f"  [F2主源] Tushare 快照 {asof.date()} 不新鲜（{why}）→ 回退实时源")
 
     # T-20260903 三源补充（全部 fail-safe，失败回退现有逻辑）：
     #   F5 = 申万一级行业信号日自算（本地 sw_l1 成分 + 增量库收盘，asof=候选 trade_date）

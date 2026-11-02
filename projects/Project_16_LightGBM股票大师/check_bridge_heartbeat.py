@@ -169,8 +169,11 @@ def check_shell(name, client_dir, model, route_key, plan_dir, plan_tpl, health):
     else:
         ok, reason, _plan = health["routes"][route_key]
         if not ok:
-            # 路由 not-ok 通常就是「今天没有计划」或「计划日期不是今天」，直接给原因
-            problems.append("hub 路由 %s 无信号（%s）" % (route_key, reason or "原因未给"))
+            # ★ 2026-11-02 修（每天 09:30 必现的假警）：计划由 09:40（G2）/09:42（V13）生成，
+            #   而本巡检从 09:30 起每 30 分钟跑一次 ⇒ 09:30 那一轮必然 `plan_file_missing`，
+            #   每天固定推一条「hub 路由无信号」假警。**09:45 之前不判**（与下方计划文件闸同口径）。
+            if _hhmm() >= "0945":
+                problems.append("hub 路由 %s 无信号（%s）" % (route_key, reason or "原因未给"))
     if not inited:
         problems.append("策略 %s 今天没有 INIT（未启动/未加载）" % model)
 
