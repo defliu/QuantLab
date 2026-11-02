@@ -348,6 +348,38 @@ try:
 finally:
     HB._hub_health = orig_hh2
 
+# --- P7 计划为空（0 腿）在窗口内是合法状态，不得报「未见 PLAN 行」 ---
+# 2026-11-02 实测：V13 降级闸冻结 ⇒ 计划 0 腿 ⇒ 执行壳只打 `SKIP 订单为空`，
+# 没有 PLAN 行。旧实现 10:00 固定推一条「执行窗口内未见 PLAN 行」假警。
+_p7 = tempfile.mkdtemp()
+_p7log = os.path.join(_p7, "userdata", "log")
+os.makedirs(_p7log)
+_P7_DATE = HB._today()
+_p7lines = [
+    "2026-11-02 09:46:00,000 [INFO] [0x1] reqid = 0D:\\QMT\\python\\"
+    "STRATEGY_P16_V13_EXEC.py_0003009, output = [P16SIG][EXEC] INIT "
+    "BUILD_TAG=20261030-180615 account=67014907",
+    "2026-11-02 09:46:00,100 [INFO] [0x1] reqid = 0D:\\QMT\\python\\"
+    "STRATEGY_P16_V13_EXEC.py_0003009, output = [P16SIG][EXEC] SKIP 订单为空",
+]
+with open(os.path.join(_p7log, "XtClient_FormulaOutput_%s.log" % _P7_DATE), "w",
+          encoding="utf-8") as _f:
+    _f.write("\n".join(_p7lines))
+_orig_hh3 = HB._hub_health
+_orig_clock3 = HB._hhmm
+HB._hub_health = lambda port, timeout=3.0: {"ok": True, "routes": {
+    "v13": (True, "", "p")}}
+try:
+    HB._hhmm = lambda: "0955"
+    lvl, msg = HB.check_shell("V13-main", _p7, "STRATEGY_P16_V13_EXEC", "v13",
+                              os.path.join(_p7, "plans"), "x_%s.json",
+                              HB._hub_health(58610))
+    check("P7 计划 0 腿（SKIP 订单为空）不报「未见 PLAN 行」", "未见 PLAN" not in msg, msg)
+    check("P7 空计划在窗口内不判 ALERT", lvl != "ALERT", msg)
+finally:
+    HB._hub_health = _orig_hh3
+    HB._hhmm = _orig_clock3
+
 print("")
 if fails:
     print("FAILED %d: %s" % (len(fails), " | ".join(fails)))

@@ -188,7 +188,11 @@ def check_shell(name, client_dir, model, route_key, plan_dir, plan_tpl, health):
             problems.append("计划未生成 %s（09:40/09:36 任务失败？）" % os.path.basename(plan_path))
 
     # 窗口内应见过 PLAN 行（09:50 起；只在窗口内提示，不当硬故障）
-    if "0950" <= _hhmm() <= "1000" and inited and not planned:
+    # ★ 2026-11-02：**计划为空是合法状态**（降级闸冻结只卖不买 / 红线空仓 / 镜像缩到 0 股），
+    #   此时执行壳打的是 `SKIP 订单为空`，不会产生 PLAN 行。旧实现一律判 ALERT，
+    #   于是 V13 冻结期每天 10:00 固定推一条「窗口内未见 PLAN 行」假警（11-02 实测）。
+    empty_plan = any("订单为空" in ln for ln in lines)
+    if "0950" <= _hhmm() <= "1000" and inited and not planned and not empty_plan:
         problems.append("执行窗口内未见 PLAN 行（hub 无信号或校验被拒）")
 
     if problems:
