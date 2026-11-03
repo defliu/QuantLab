@@ -42,6 +42,15 @@ import subprocess
 import sys
 import time
 
+# 控制台编码兜底（2026-11-03）：日志摘录里可能含控制台编码编不出的字符
+# （如逐行解码残留的 U+FFFD），直接 print 会抛 UnicodeEncodeError，把一次
+# 「已落盘、已重启」的成功部署崩成异常退出。统一改成不可编码即替换。
+try:
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+except (AttributeError, ValueError):
+    pass
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLIENT_EXE_REL = os.path.join("bin.x64", "XtItClient.exe")
 
@@ -57,8 +66,17 @@ SANDBOX_DIR = r"D:\QMT交易端模拟"
 TAG_RE = re.compile(r"""BUILD_TAG\s*=\s*["']([0-9A-Za-z._\-]+)["']""")
 
 
+def _safe(s):
+    """把控制台编码不支持的字符替换掉（3.6 没有 reconfigure，需在打印前兜底）。"""
+    enc = getattr(sys.stdout, "encoding", None) or "ascii"
+    try:
+        return s.encode(enc, "replace").decode(enc, "replace")
+    except Exception:
+        return s.encode("ascii", "replace").decode("ascii")
+
+
 def log(msg):
-    print("[DEPLOY] " + msg)
+    print(_safe("[DEPLOY] " + msg))
     sys.stdout.flush()
 
 
@@ -424,7 +442,7 @@ def main():
     if excerpt:
         log("---- 日志摘录 ----")
         for line in excerpt:
-            print("  " + line)
+            print("  " + _safe(line))
         sys.stdout.flush()
 
     if ok:
