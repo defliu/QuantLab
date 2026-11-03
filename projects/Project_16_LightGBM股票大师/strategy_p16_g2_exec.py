@@ -1,5 +1,5 @@
 # coding=utf-8
-"""STRATEGY_P16_G2_EXEC —— 外部模型信号的 QMT 内执行壳（2026-10-29 立）。
+r"""STRATEGY_P16_G2_EXEC —— 外部模型信号的 QMT 内执行壳（2026-10-29 立）。
 
 定位：**本文件不做任何选股/评分**。组合由外部（Python 3.11 + D:/astock + LightGBM）
 算好后经回环 HTTP 送来，这里只负责「校验 → 过闸 → 下单 → 打日志」。

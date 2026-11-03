@@ -1,5 +1,5 @@
 # coding=gbk
-"""STRATEGY_P16_G2_EXEC —— 外部模型信号的 QMT 内执行壳（2026-10-29 立）。
+r"""STRATEGY_P16_G2_EXEC —— 外部模型信号的 QMT 内执行壳（2026-10-29 立）。
 
 定位：**本文件不做任何选股/评分**。组合由外部（Python 3.11 + D:/astock + LightGBM）
 算好后经回环 HTTP 送来，这里只负责「校验 → 过闸 → 下单 → 打日志」。
@@ -23,7 +23,7 @@
 `qmt_autodeploy.py --product ... --model STRATEGY_P16_G2_EXEC --qmt-dir D:\QMT交易端模拟`。
 **新模型名需先在客户端手工注册一次**（任意内容的同名策略即可）。
 """
-BUILD_TAG = "20261102-111858"
+BUILD_TAG = "20261103-155705"
 
 import time
 
