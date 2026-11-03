@@ -130,6 +130,41 @@ def incr_max_date():
         return None
 
 
+def main_daily_max_date():
+    """主库（D:/astock/daily/stock_daily.parquet）最新交易日；读不到返回 None。
+
+    2026-11-03 A1 换锚（T-20261103-005 A）：增量库链路（xtdata_update.py）自
+    2026-10-26 起连不上行情服务，且 10-31 修复后候选新鲜度基准已是
+    max(主库, 增量库)（build_g2_daily / rebalance_g2 同口径），主库由
+    Quant_Astock_DailyTushare_1740（refresh_daily_tushare.py --apply）
+    每交易日 17:40 稳定补到当日 ⇒ 数据完整性锚改用主库。
+    读法照抄 rebalance_g2._latest_main_date：pyarrow row-group statistics
+    （不加载 1472 万行）；pyarrow/元数据缺失时回退 pandas 单列读。"""
+    path = os.path.join("D:/astock", "daily", "stock_daily.parquet")
+    try:
+        import pyarrow.parquet as pq
+        pf = pq.ParquetFile(path)
+        idx = list(pf.schema_arrow.names).index("trade_date")
+        best = None
+        for i in range(pf.metadata.num_row_groups):
+            st = pf.metadata.row_group(i).column(idx).statistics
+            if st is None or st.max is None:
+                continue
+            v = str(st.max)[:10]
+            if len(v) == 10 and (best is None or v > best):
+                best = v
+        if best:
+            return best
+    except Exception:
+        pass
+    try:
+        import pandas as pd
+        df = pd.read_parquet(path, columns=["trade_date"])
+        return str(df["trade_date"].max())[:10]
+    except Exception:
+        return None
+
+
 def recent_trade_date():
     """最近应出数据的交易日（P0-1 外部锚：交易日历 + 节假日表，不依赖增量库/面板自身）。
     2026-09-15 修复：此前"今天若为交易日则返回今天"，导致盘前/凌晨（未收盘）检查的期望=今日 →
@@ -169,18 +204,30 @@ def _sel_latest(sel_dir):
 def check_a(fix):
     print("\n==== A 数据完整性 ====")
     latest = recent_trade_date()
+    # ★ 2026-11-03 A1 换锚（T-20261103-005 A）：旧口径「增量库 < 最近交易日 ⇒ FAIL
+    #   + 重跑 xtdata_update」自 10-26 起每日必 FAIL——增量链路已死（连不上行情服务），
+    #   且 10-31 修复后候选基准已是 max(主库, 增量库)，增量库滞后不再阻断候选。
+    #   改为：主库（17:40 Tushare 每日补到当日）做完整性锚，FAIL 修复腿改跑
+    #   refresh_daily_tushare.py --apply（与 Quant_Astock_DailyTushare_1740 同入口，
+    #   幂等增量）；增量库日期降级为留痕一行（不 FAIL、不再触发死修复）。
+    maind = main_daily_max_date()
     incr = incr_max_date()
-    if incr and latest:
-        if incr >= latest:
-            log("A", "A1 增量库最新日", "PASS", incr)
+    if maind and latest:
+        if maind >= latest:
+            log("A", "A1 主库最新日", "PASS",
+                "%s（增量库 %s 冻结于 20261023 链路已死，仅留痕）" % (maind, incr or "?"))
         else:
-            log("A", "A1 增量库最新日", "FAIL", "增量 %s < 最近交易日 %s（数据断流，需 xtdata_update）" % (incr, latest))
+            log("A", "A1 主库最新日", "FAIL",
+                "主库 %s < 最近交易日 %s（Quant_Astock_DailyTushare_1740 未补到当日？）" % (maind, latest))
             if fix:
-                ok, out = run([PY, "xtdata_update.py"])
-                nd = incr_max_date()
-                log("A", "A1 修复-重下增量", "PASS" if ok and nd else "FAIL", out.strip()[:100])
+                ok, out = run([PY, r"D:\QuantLab\scripts\refresh_daily_tushare.py", "--apply"],
+                              cwd="D:/QuantLab")
+                nd = main_daily_max_date()
+                log("A", "A1 修复-重补主库", "PASS" if ok and nd else "FAIL", out.strip()[:100])
     else:
-        log("A", "A1 增量库最新日", "WARN", "增量库读失败")
+        log("A", "A1 主库最新日", "WARN", "主库读失败（main=%s latest=%s）" % (maind, latest))
+    log("A", "A1b 增量库最新日", "WARN",
+        "%s（xtdata_update 链路 10-26 起已死，不阻断；候选基准=max(主库,增量库)）" % (incr or "读失败"))
     # A3 Tushare moneyflow 新鲜度（P16 F2 模型特征主源，19:30 刷新到 T-1）
     try:
         import pandas as pd

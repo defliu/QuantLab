@@ -19,7 +19,6 @@ $env:PYTHONIOENCODING = "utf-8"
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
 $proj = "D:\QuantLab\projects\Project_16_LightGBM股票大师"
-$v2proj = "D:\QuantLab\projects\Project_10_价值小盘V2"
 $sched = "D:\QuantLab\data\schedules"
 New-Item -ItemType Directory -Force -Path $sched | Out-Null
 
@@ -30,7 +29,9 @@ $log = Join-Path $sched ($tag + ".log")
 $promptFile = Join-Path $sched ($tag + ".prompt.txt")
 $outFile = Join-Path $sched ($tag + ".md")
 $py = "C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe"
-$deveco = "C:\Users\Administrator\AppData\Roaming\npm\deveco.cmd"
+# 2026-11-03（T-20261103-005 B）：deveco.cmd 的引号会被 cmd.exe 吞（AGENTS 11-01 订正），
+# 改用原生 deveco.exe（v0.2.4，路径无空格；--dangerously-skip-permissions 仍被 0.2.4 接受）。
+$deveco = "C:\Users\Administrator\AppData\Roaming\npm\node_modules\@deveco\deveco-code\bin\deveco.exe"
 
 # ============ 飞书完成通知（2026-09-16 T-20260915-003 延续：所有完成路径都推送） ============
 # 每日一次任务（health/reconcile/nightly/data）无论结果都推；intraday 每 30 分钟一次，仅触发/异常才推，
@@ -87,35 +88,11 @@ switch ($Mode) {
         } else {
             $hits += "G2 对账补跑后仍无产物（reconcile_g2.py 失败？）"
         }
-        # 融合（TRAE 15:50）：输出 data/reconcile_g2_ens/
-        $ens = "$proj\data\reconcile_g2_ens\reconcile_g2_ens_$date.json"
-        if (Test-Path $ens) {
-            $txt = Get-Content $ens -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-            if ($txt -match '"issues"\s*:\s*\[\s*[^\]]') { $hits += "融合对账有 issues" }
-        } else {
-            $hits += "融合对账产物缺失（15:50 任务未跑？）"
-        }
-        # V1.3（16:30 daily）：reconcile_trades 只输出 .md
-        $v13 = "$proj\data\reconcile_$date.md"
-        if (Test-Path $v13) {
-            $txt = Get-Content $v13 -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-            if ($txt -match "⚠|问题|不一致|差额") { $hits += "V1.3 对账有异常项" }
-        } else {
-            $hits += "V1.3 对账产物缺失（16:30 daily 未跑？）"
-        }
-        # 价值小盘V2（15:55 Quant_V2_Reconcile）：输出 projects/Project_10_价值小盘V2/data/reconcile_v2/
-        $v2 = "$v2proj\data\reconcile_v2\reconcile_v2_$date.json"
-        if (-not (Test-Path $v2)) {
-            Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] 价值小盘V2 对账产物缺失，自动补跑 reconcile_v2.py" -Encoding UTF8
-            $o = (& $py "$v2proj\reconcile_v2.py" --date $date 2>&1 | Out-String)
-            Add-Content -Path $log -Value $o -Encoding UTF8
-        }
-        if (Test-Path $v2) {
-            $txt = Get-Content $v2 -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-            if ($txt -match '"issues"\s*:\s*\[\s*[^\]]') { $hits += "价值小盘V2 对账有 issues" }
-        } else {
-            $hits += "价值小盘V2 对账补跑后仍无产物（reconcile_v2.py 失败？）"
-        }
+        # 2026-11-03（T-20261103-005 B）砍掉三条死口径触发腿：
+        #   · ENS：2026-10-30 拍板搁置，不对账（触发源 reconcile_g2_ens 任务已停用）；
+        #   · V1.3 的 data/reconcile_<D>.md：reconcile_xt（xtquant 死通道）产物，任务已停用；
+        #     V1.3 成交对账已由 hub 账本（data/qmt_trade_log.csv）+ p16_close_report 承担；
+        #   · 价值小盘V2：2026-10-22 清仓退出，reconcile_v2.py 每日崩溃（L220 TypeError），腿删。
         if ($hits.Count -gt 0) {
             $triggerInfo = "对账核查：" + ($hits -join "；")
         }
@@ -165,8 +142,9 @@ switch ($Mode) {
     "health" {
         $prompt = @"
 你是 Project_16 交易体系周度体检助手（DE 保障，只读，绝不下单）。工作目录：D:\QuantLab。
-允许读取：D:\QuantLab\projects\Project_16_LightGBM股票大师\ 下 config/strategy/data/data_live/data\rebalance_g2/data\reconcile_g2/data\selections、D:/QMT_POOL/ 下 g2_bridge、p16_ensemble_bridge、p16_v13_risk 三桥 cmd/state 全部 json、D:/QMT_POOL/strategy_log_v2.txt 与 D:/QMT_POOL/v2_holdings_state.json（价值小盘V2）、D:\QuantLab\config、D:\QuantLab\全局控制台.md、D:\QuantLab\AGENTS.md、D:\QuantLab\data\schedules\ 下当日 de_* 报告。
-任务：对本周（截至 $dateDash）交易体系做 7 维度体检：①四策略（V1.3/V2/G2/融合）配置一致性（账号/资金池/隔离/持有期/红线；注意账号归属：V1.3 与价值小盘V2 在 67014907，G2 与融合 在 70180771）；②账本健康（幽灵持仓/hold_dates 陈旧/资金池滚动；含 V2 v2_holdings_state.json 的 account_id 戳与持仓）；③桥健康（心跳/build_tag/pending/peak；V2 无桥，心跳取 strategy_log_v2.txt 最后更新时间及其 hb 行）；④定时任务（Windows schtasks 与看板对照，重复/错峰/缺失）；⑤数据新鲜度（moneyflow/增量库/面板/候选）；⑥风控门控（G2 门控/V1.3 tier/止损口径）；⑦产物完整性（positions_cfg/selection/对账/报告）。逐项给 PASS/FAIL/风险分级（P0/P1/P2），每项附证据（文件路径+关键值）；对比上周（若 data\schedules\de_health_weekly_上周.md 存在）给出变化。
+现行架构（2026-11-03 口径）：G2 与 V1.3 双执行壳（STRATEGY_P16_G2_EXEC 09:50–09:58 / STRATEGY_P16_V13_EXEC 09:46–09:56）在主号客户端 D:\国金QMT交易端模拟（账号 67014907）；信号 hub 单实例 127.0.0.1:58610 按路径区分 /signal/g2、/signal/g2sbx、/signal/v13；G2 账本 D:\QMT_POOL\g2_bridge\g2_trade_log.csv + data\rebalance_g2\g2_hold_dates.json；V1.3 账本 data\qmt_trade_log.csv（hub /report 回写）。已死通道勿当故障报：xtquant（2.1.33 不可用）、文件桥 cmd/state（10-15 废止，仅历史证据）、data_live 增量库（10-23 冻结，主库 17:40 Tushare 保鲜）、ENS（2026-10-30 搁置）、价值小盘V2（2026-10-22 清仓退出）。
+允许读取：D:\QuantLab\projects\Project_16_LightGBM股票大师\ 下 config/data/data\rebalance_g2/data\rebalance_v13/data\reconcile_g2/data\selections/data\schedules、D:\QMT_POOL\g2_bridge\g2_trade_log.csv、data\rebalance_g2\g2_hold_dates.json、data\qmt_trade_log.csv、D:\QuantLab\config、D:\QuantLab\全局控制台.md、D:\QuantLab\AGENTS.md、D:\QuantLab\data\schedules\ 下当日 de_* 报告。
+任务：对本周（截至 $dateDash）交易体系做 7 维度体检：①现役策略（G2/V1.3 双执行壳）配置一致性（账号/资金池/隔离/持有期/红线，均在 67014907）；②账本健康（G2 g2_trade_log+g2_hold_dates 幽灵持仓/建仓日陈旧；V1.3 qmt_trade_log 净持仓与计划对齐）；③链路健康（hub 58610 是否在听、/health 三路由、执行壳当天 FormulaOutput INIT BUILD_TAG、check_running_tag 口径「只认日志 INIT，不认盘上 TAG」）；④定时任务（Windows schtasks 与看板对照，重复/错峰/缺失；停用任务勿报缺失）；⑤数据新鲜度（主库 D:\astock\stock_daily.parquet/moneyflow/面板/候选，以主库 17:40 Tushare 为基准，增量库冻结属已知）；⑥风控门控（G2 门控/V1.3 tier/止损口径）；⑦产物完整性（计划/selection/对账/报告）。逐项给 PASS/FAIL/风险分级（P0/P1/P2），每项附证据（文件路径+关键值）；对比上周（若 data\schedules\de_health_<上周日期>.md 存在）给出变化。
 输出：写完整周报到 $outFile（markdown：摘要/7 维度明细/风险分级清单/下周建议）。
 硬约束：禁止 --live、禁止下单/改仓、禁止修改任何文件、禁止 commit；数据缺失如实标注。
 "@
@@ -174,8 +152,8 @@ switch ($Mode) {
     "reconcile" {
         $prompt = @"
 你是 Project_16 日终对账异常复核助手（DE 保障，只读，绝不下单）。工作目录：D:\QuantLab。
-触发：当日（$dateDash）对账报告含 issues（G2/融合/V1.3/价值小盘V2）。允许读取：data\reconcile_g2\reconcile_g2_$date.json、data\reconcile_$date.json（V1.3，若存在）、data\reconcile_ens\ 下当日 json（若存在）、D:\QuantLab\projects\Project_10_价值小盘V2\data\reconcile_v2\reconcile_v2_$date.json（价值小盘V2）、D:/QMT_POOL/ 三桥 state（fills/positions/heart/asset）、D:/QMT_POOL/v2_holdings_state.json 与 strategy_log_v2.txt（价值小盘V2）。
-任务：对每个异常项（持仓差额/孤儿/未终态 fills/pending/资产异常）独立排查根因：①对照 fills 与 positions_cfg 推导账本 vs 账户持仓（注意 V2 账本与同账号 67014907 的 V1.3 持仓已隔离，cross_strategy 项属对方策略持仓、非孤儿）；②判断紧急度 P0/P1/P2；③给出处理建议（人工操作/脚本修复/仅观察）；④标注是否与昨日对账同源（历史遗留还是新发）。
+触发：当日（$dateDash）G2 活口径对账（reconcile_g2.py，Qoder 15:45）含 issues。允许读取：data\reconcile_g2\reconcile_g2_$date.json、D:\QMT_POOL\g2_bridge\g2_trade_log.csv（G2 账本）、data\rebalance_g2\g2_hold_dates.json（G2 持仓/建仓日）、data\rebalance_g2\ 下当日计划 json、data\qmt_trade_log.csv（V1.3 hub 账本）、data\rebalance_v13\ 当日 plan.json、D:\QuantLab\data\schedules\p16_close_$date.md。
+任务：对每个异常项（持仓差额/孤儿/未终态 fills/资产异常）独立排查根因：①对照 g2_trade_log fills 与 g2_hold_dates 推导账本 vs 账户持仓；②判断紧急度 P0/P1/P2；③给出处理建议（人工操作/脚本修复/仅观察）；④标注是否与昨日对账同源（历史遗留还是新发）。注意：ENS 已搁置（2026-10-30）不对账；价值小盘V2 已清仓退出（2026-10-22）；同账号 67014907 上 G2 与 V1.3 各有独立账本，对方策略持仓非孤儿。
 输出：写报告到 $outFile（markdown：异常清单/逐项根因/紧急度/处理建议）。
 硬约束：禁止 --live、禁止下单/改仓、禁止修改任何文件、禁止 commit；数据缺失如实标注。
 "@
@@ -201,8 +179,8 @@ switch ($Mode) {
     "intraday" {
         $prompt = @"
 你是 Project_16 盘中异动归因助手（DE 保障，只读，绝不下单）。工作目录：D:\QuantLab。
-触发：当日（$dateDash）盘中检测到异常（详见 $log 末尾输出：桥心跳超时 或 持仓单日波动>5%）。允许读取：D:/QMT_POOL/ 三桥 state（heart/fills/positions/peak）、D:/QMT_POOL/strategy_log_v2.txt（价值小盘V2 心跳来源：其 mtime 与末尾 hb/reconcile 行）与 D:/QMT_POOL/v2_holdings_state.json（价值小盘V2 账本：account_id=67014907）、data\qmt_trade_log.csv、data\selections\、如可用再读相关新闻/公告（官方公告/财联社）。
-任务：对每个异动项独立归因（桥进程异常/大盘带动/个股消息/板块联动/止损触发等），评估持续性与风险（是否可能引发连锁止损），给出关注/处置建议（盯盘重点/是否需人工干预）。注意账号归属：老账号 67014907 同时承载 V1.3 与价值小盘V2 两个策略，其持仓条数多（V2 最多 80 只）属正常，不得仅因持仓数激增就判为「来源不明/外部占用」；须先按策略归属拆分后归因。
+触发：当日（$dateDash）盘中检测到异常（详见 $log 末尾输出：hub 58610 不可达/路由无信号 或 持仓单日波动>5%）。允许读取：D:\QMT_POOL\g2_bridge\g2_trade_log.csv（G2 账本）、data\rebalance_g2\g2_hold_dates.json（G2 持仓）、data\qmt_trade_log.csv（V1.3 账本）、data\rebalance_g2\ 与 data\rebalance_v13\ 当日计划、data\selections\、主号客户端 userdata\log\ 下 FormulaOutput 当日日志（按模型名过滤）、如可用再读相关新闻/公告（官方公告/财联社）。
+任务：对每个异动项独立归因（hub 进程异常/执行壳未启动/大盘带动/个股消息/板块联动/止损触发等），评估持续性与风险（是否可能引发连锁止损），给出关注/处置建议（盯盘重点/是否需人工干预）。注意：同账号 67014907 上 G2 与 V1.3 各有独立账本与资金额度，异动须先按策略归属拆分后归因；ENS 已搁置、价值小盘V2 已退出，其残留文件不动不算异常。
 输出：写报告到 $outFile（markdown：异动清单/逐项归因/风险评级/处置建议）。
 硬约束：禁止 --live、禁止下单/改仓、禁止修改任何文件、禁止 commit；数据缺失如实标注。
 "@

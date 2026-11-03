@@ -4,9 +4,12 @@
 与午间版同一口径（见 p16_midday_report.py 的说明）：**只报可验证事实**，
 不再由 LLM 读文件桥 cfg 账本 / `heart_*.json` / 旧快照拼结论。
 
-盘后额外多一节「对账」，读当天已落盘的 reconcile 产物（16:40 由
-`Quant_P16_DE_Reconcile_Review` 前一槽 / `reconcile_g2.py` 产出）：
-fills 数、pending、orphans、issues 数量；没有产物就明写「对账产物缺失」。
+盘后额外多一节「对账」（2026-11-03 活口径改版，T-20261103-005）：G2 读当天
+`reconcile_g2.py` 产物（Qoder 15:45 G2 日终对账）；V1.3 读 hub `/report/v13`
+账本 `data/qmt_trade_log.csv` 的当日行数——**不再读** xtquant 死通道的
+`reconcile_<D>.json` / `sync_deals_<D>.json`（reconcile_xt.py / sync_intraday_deals.py
+自 10-29 起每天只写 connected:false 垃圾，两条任务已于 2026-11-03 停用）；
+ENS 已于 2026-10-30 搁置，不对账。
 
 产物：data/schedules/p16_close_<date>.md + 飞书卡（LARK_SRC_TAG=[QD]）。
 退出码：0 正常 / 2 推送失败。
@@ -36,11 +39,18 @@ SCHED = os.path.join(HERE, "data", "schedules")
 REAL = os.path.join(HERE, "data", "real")
 
 RECONCILE = [
+    # ★ 2026-11-03（T-20261103-005 D）砍掉三条死口径源：
+    #   · ENS：2026-10-30 拍板搁置，不对账；
+    #   · V13 的 data/reconcile/reconcile_<D>.json：reconcile_xt.py（xtquant 死通道）
+    #     写的 list[2] connected:false 垃圾，15:50 任务已停用，V13 改读 hub 账本（见下）；
+    #   · 同步成交 sync_deals_<D>.json：sync_intraday_deals.py 同为 xtquant 死通道，
+    #     09:00 任务已停用；G2 成交回写由 hub /report → g2_trade_log.csv 承担，
+    #     已被 G2 reconcile 活口径覆盖。
     ("G2", os.path.join(HERE, "data", "reconcile_g2", "reconcile_g2_%s.json" % D)),
-    ("ENS", os.path.join(HERE, "data", "reconcile_g2_ens", "reconcile_g2_ens_%s.json" % D)),
-    ("V13", os.path.join(HERE, "data", "reconcile", "reconcile_%s.json" % D)),
-    ("同步成交", os.path.join(HERE, "data", "reconcile", "sync_deals_%s.json" % D)),
 ]
+
+# V1.3 hub 账本：执行壳成交经 hub /report/v13 落 data/qmt_trade_log.csv（v13 列序）
+V13_LEDGER = os.path.join(HERE, "data", "qmt_trade_log.csv")
 
 
 def _last_artifact_date(dirpath):
@@ -138,6 +148,40 @@ def _reconcile_line(name, path):
         bool(issues))
 
 
+def _v13_ledger_line():
+    """V1.3 对账行（2026-11-03 活口径，T-20261103-005 D）。返回 (文本, 是否异常)。
+
+    旧实现读 data/reconcile/reconcile_<D>.json——那是已死的 xtquant 通道
+    （reconcile_xt.py，15:50 任务已停用）写的 list[2] connected:false 垃圾。
+    V1.3 现走执行壳 + hub /report/v13，成交由 hub 落 V13_LEDGER（v13 列序），
+    故本行改报「hub 账本当日行数」。
+    ⚠️ 口径边界：行数=0 无法区分「当日计划本就 0 腿」与「/report 链断了」——
+    计划腿 vs ORDER/FILL 的对齐在【计划 vs 成交】节已有独立判定，这里不重复
+    报警（否则 V13 常态空仓日天天进 problems）；差额级对账目前只有 G2 有
+    （reconcile_g2.py 活口径），V1.3 持仓以执行壳 POS 自报与 hold_dates 为准。
+    """
+    if not os.path.exists(V13_LEDGER):
+        return ("  V1.3：✘ hub 账本缺失（%s 不存在）" % os.path.basename(V13_LEDGER), True)
+    n = buy = sell = 0
+    try:
+        with io.open(V13_LEDGER, encoding="utf-8-sig") as f:
+            for line in f:
+                parts = line.strip().split(",")
+                if len(parts) >= 3 and parts[0].startswith(D):
+                    n += 1
+                    side = parts[2].strip().upper()
+                    if side == "BUY":
+                        buy += 1
+                    elif side == "SELL":
+                        sell += 1
+    except Exception as e:
+        return ("  V1.3：✘ hub 账本读取失败 %s" % str(e)[:60], True)
+    txt = "  V1.3：hub 账本当日 %d 行（BUY %d / SELL %d）" % (n, buy, sell)
+    if n == 0:
+        txt += " ※若当日计划有腿而账本 0 行，需查执行壳 /report 链"
+    return (txt, False)
+
+
 def main():
     no_push = "--no-push" in sys.argv
     try:
@@ -214,6 +258,15 @@ def main():
             if detail.startswith(name + "："):
                 detail = detail[len(name) + 1:]
             problems.append("对账 %s %s" % (name, detail))
+    # 2026-11-03（T-20261103-005 D）：V13 改活口径 hub 账本，ENS 搁置后明写不对账
+    txt, bad = _v13_ledger_line()
+    lines.append(txt)
+    if bad:
+        detail = txt.strip()
+        if detail.startswith("V1.3："):
+            detail = detail[len("V1.3："):]
+        problems.append("对账 V1.3 %s" % detail)
+    lines.append("  ENS：2026-10-30 已拍板搁置，不对账（残留定时任务已于 2026-11-03 停用）")
     lines.append("")
 
     # ★ 运行态 TAG（2026-10-30 立）：盘上产物 ≠ 正在跑的代码时，「已部署」这个结论不成立。
@@ -288,7 +341,7 @@ def main():
     except Exception as e:
         lines.append("【持仓存档】写入失败：%s" % (str(e)[:80],))
     lines.append("")
-    lines.append("【口径】计划=09:36/09:40 纯脚本任务；成交=客户端 FormulaOutput 的 [P16SIG][EXEC] 行；对账=当天 reconcile 产物。")
+    lines.append("【口径】计划=09:42/09:40 纯脚本任务（V13/G2）；成交=客户端 FormulaOutput 的 [P16SIG][EXEC] 行；对账=G2 reconcile 活口径产物 + V1.3 hub 账本（xtquant 死通道源已于 2026-11-03 停用）。")
     if problems:
         lines.append("")
         lines.append("【需关注】")
