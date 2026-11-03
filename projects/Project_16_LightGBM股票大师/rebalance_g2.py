@@ -30,6 +30,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import g2_config as G
+import data_config as DC
 import is_trade_day as ITD
 import position_filter as PF
 from qmt_bridge_client import (
@@ -232,14 +233,104 @@ def _latest_incr_date():
     return None
 
 
+def _latest_main_date():
+    """主库（D:/astock daily/stock_daily.parquet）最新交易日；读不到返回 None。
+
+    2026-11-03 P0-2（20261103 对账告警）：候选新鲜度基准原为「增量库最新日」
+    （_latest_incr_date），但增量库 data_live 自 10-26 起停更（xtdata_update.py 连不上
+    行情服务，incremental_range 冻结 20261023），而主库由 Quant_Astock_DailyTushare_1740
+    每日 17:40 稳定补到当日（T-20261031-003）。⇒ 候选数据日一旦越过 20261023，
+    旧闸（相等比较）永久判过期，买入腿被静默中止（11-03 实证：零候选 [ABORT]，
+    不是没票，是闸坏了）。基准改用 max(主库, 增量库)（见 _latest_data_date），
+    沿用 build_g2_daily 的修法。
+    读法：pyarrow 元数据 row-group statistics（不加载 1472 万行）；pyarrow 缺失/
+    元数据缺失时回退 pandas 单列读。
+    """
+    path = DC.MAIN_DAILY
+    try:
+        import pyarrow.parquet as pq
+        pf = pq.ParquetFile(path)
+        idx = list(pf.schema_arrow.names).index("trade_date")
+        best = None
+        for i in range(pf.metadata.num_row_groups):
+            st = pf.metadata.row_group(i).column(idx).statistics
+            if st is None or st.max is None:
+                continue
+            v = str(st.max)[:10].replace("-", "").replace("/", "")
+            if v.isdigit() and len(v) == 8 and (best is None or v > best):
+                best = v
+        if best:
+            return best
+    except Exception:
+        pass
+    try:
+        s = pd.read_parquet(path, columns=["trade_date"])["trade_date"].astype(str)
+        s = s.str[:10].str.replace("-", "", regex=False).str.replace("/", "", regex=False)
+        s = s[s.str.isdigit() & (s.str.len() == 8)]
+        if len(s):
+            return str(s.max())
+    except Exception:
+        pass
+    return None
+
+
+def _latest_data_date():
+    """数据基准日 = max(主库最新日, 增量库最新日)；两者都读不到返回 None（调用方 fail-open）。"""
+    ds = []
+    for d in (_latest_main_date(), _latest_incr_date()):
+        d = str(d or "")
+        if d.isdigit() and len(d) == 8:
+            ds.append(d)
+    return max(ds) if ds else None
+
+
+def _candidate_fresh(csv_path, date):
+    """候选新鲜度闸（2026-11-03 P0-2 修复）→ (ok, reason)。
+
+    规则（基准 = _latest_data_date）：
+      ① 文件名数据日 ≥ 基准日 —— 落后 = 候选生成（夜跑 20:05 / 09:25 重算）没跟上数据，
+        宁缺毋滥中止，绝不用过期候选交易；
+      ② mtime 门槛 —— 基准日 < 运行日 ⇒ 文件须在基准日 17:30 之后写过（主库 17:40 落地，
+        夜跑/次日副本都晚于它；早于它 = 旧数据算出的同名候选）；基准日 == 运行日 ⇒
+        门槛放宽到运行日 00:00（保护当日 09:25 重算/盘前补跑）。
+      基准读不到（主库+增量库均失败）⇒ fail-open 放行 + WARN：绝不能因基准失明把买入腿
+      永久关死——本次 P0 的教训就是闸条件写死成「等于一个会冻结的值」。
+    """
+    if not csv_path:
+        return True, ""
+    base = _latest_data_date()
+    if not base:
+        print("  [新鲜度] WARN 数据基准读不到（主库+增量库均失败），fail-open 放行 %s"
+              % os.path.basename(csv_path))
+        return True, ""
+    b = os.path.basename(csv_path)
+    d = b[:8] if b[:8].isdigit() else ""
+    if not d or d < base:
+        return False, ("候选数据日 %s 落后于数据基准日 %s（max(主库,增量库)，候选生成未跟上？），"
+                       "宁缺毋滥中止，绝不用过期候选" % (d or "?", base))
+    try:
+        mt = datetime.datetime.fromtimestamp(os.path.getmtime(csv_path))
+    except OSError as e:
+        return False, "候选 mtime 读取失败 %r" % (e,)
+    thr_str = base + " 1730" if base < str(date) else str(date) + " 0000"
+    thr = datetime.datetime.strptime(thr_str, "%Y%m%d %H%M")
+    if mt < thr:
+        return False, ("候选文件 mtime %s 早于门槛 %s（旧数据算出的同名候选），宁缺毋滥中止"
+                       % (mt.strftime("%m-%d %H:%M"), thr.strftime("%m-%d %H:%M")))
+    return True, ""
+
+
 def _latest_avail_candidate(date, top_n):
-    """扫描 g2/ 目录取最新数据日的候选；新鲜度须 == 增量库最新日，否则宁缺毋滥中止。
+    """扫描 g2/ 目录取最新数据日的候选（2026-11-03 P0-2：新鲜度判定移出本函数）。
 
     候选文件以「数据日」命名（deploy_predict_g2 --top 10 输出，如 20260902_g2_top10.csv），
     而调用方传「运行日」（如 20260902）。运行日候选缺失属正常（候选天然滞后一天），
-    自动回退最新数据日候选；但若其数据日落后于增量库最新日，说明 09:25 候选生成失败，
-    绝不用过期候选交易。同时移除原逻辑回退 V1.3 selection_full.csv 的违规路径（隔离红线）。
-    返回 (csv_path, note)；无可用候选返回 (None, 原因)。
+    自动回退最新数据日候选；新鲜度（文件名数据日 + mtime 对数据基准）由调用方
+    load_g2_selection 经 _candidate_fresh 统一把关——本函数只负责「取最新一份」，
+    不再持有「数据日 == 增量库最新日」的旧相等闸（增量库冻结 20261023 后该闸
+    把买入腿永久判死，20261103 告警 P0-2）。同时移除原逻辑回退 V1.3 selection_full.csv
+    的违规路径（隔离红线）。
+    返回 (csv_path, note)；目录无候选返回 (None, 原因)。
     """
     sel = G.G2_SELECT_DIR
     if not os.path.isdir(sel):
@@ -253,10 +344,6 @@ def _latest_avail_candidate(date, top_n):
         return None, "g2 选股 CSV 不存在: %s" % os.path.join(sel, "%s_g2_top%d.csv" % (date, top_n))
     cands.sort()
     d, path = cands[-1]
-    latest_incr = _latest_incr_date()
-    if latest_incr and d != latest_incr:
-        return None, ("g2 候选数据日 %s 落后于增量库最新日 %s（09:25 候选生成失败？），"
-                      "宁缺毋滥中止，绝不用过期候选" % (d, latest_incr))
     return path, "运行日候选缺失，回退到最新数据日 %s 的候选" % d
 
 
@@ -306,6 +393,10 @@ def load_g2_selection(date, top_n):
 
     先按运行日 <date> 精确匹配；缺失则回退最新数据日候选（见 _latest_avail_candidate）。
     绝不回退 V1.3 的 selection_full.csv（G2/V1.3 隔离红线）。
+    ★ 2026-11-03 P0-2：exact 与 fallback 两条路**统一**过 _candidate_fresh 新鲜度闸
+      （文件名数据日 + mtime 对 max(主库,增量库) 基准）——旧实现只拦 fallback 的
+      「数据日 != 增量库冻结值」，exact 路完全绕过（盘上同名旧文件也能进）。
+      历史重放（date < 今日）跳过闸：基准是「当下」的库状态，不该裁决过去某天的重跑。
     返回 (picks, note, meta)：
     - meta 为候选溯源（2026-09-28 缺陷B修复①）：单次读盘 + 读取点即时 SHA256 + asof 留档，
       保证 sha/内容/留档三者同源一致（R2），事后候选被覆写也能复现实盘输入。
@@ -318,6 +409,11 @@ def load_g2_selection(date, top_n):
         loader = "fallback"
         if csv_path is None:
             return [], note, _candidate_meta(date, None, "none")
+    # 新鲜度闸（P0-2）：历史重放（date < 今日）不判——基准是当下库状态
+    if str(date) >= today_str():
+        ok, why = _candidate_fresh(csv_path, date)
+        if not ok:
+            return [], "g2 候选不新鲜：%s" % why, _candidate_meta(date, None, "stale")
     meta = _candidate_meta(date, csv_path, loader)
     picks = []
     try:

@@ -50,6 +50,8 @@ $instances = @(
        Account      = "67014907";
        Ledger       = "D:\QMT_POOL\g2_bridge\g2_trade_log.csv";
        LedgerStyle  = "g2";
+       # P1-3（2026-11-03 对账告警）：执行壳文件 IO 全封，建仓日没人写 → hub /report 回补
+       HoldDates    = (Join-Path $G2DIR "g2_hold_dates.json");
        SbxPlanDir   = (Join-Path $G2DIR "sbx");
        SbxAccount   = "70180771";
        SbxLedger    = (Join-Path (Join-Path $G2DIR "sbx") "sbx_trade_log.csv");
@@ -159,6 +161,9 @@ foreach ($i in $instances) {
         $ledgerArg = ""
         if ($i.ContainsKey("Ledger") -and $i.Ledger) {
             $ledgerArg = ' --ledger "{0}" --ledger-style {1}' -f $i.Ledger, $i.LedgerStyle
+        }
+        if ($i.ContainsKey("HoldDates") -and $i.HoldDates) {
+            $ledgerArg += ' --hold-dates "{0}"' -f $i.HoldDates
         }
         $routeArg = ""
         if ($i.ContainsKey("SbxPlanDir") -and $i.SbxPlanDir) {

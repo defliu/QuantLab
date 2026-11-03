@@ -140,6 +140,75 @@ def append_ledger(ledger_path, style, account_id, fills, sid, reason="exec_shell
     return n
 
 
+# ★ 2026-11-03（P1-3，20261103 对账告警）：执行壳回报 BUY 落了账本（append_ledger），
+#   但建仓日 g2_hold_dates.json 没人写——执行壳跑在 QMT 沙箱内、文件 IO 全封（open 必拒），
+#   603986.SH 11-02 BUY 100 落了账本却缺建仓日，持有期出场（HOLD_DAYS=15）无从起算。
+#   hub 是成交回报的唯一外部落点，顺势补一道：新 code 首次 BUY ⇒ hold_dates[code]=当日。
+#   只补缺失，绝不覆盖已有建仓日；账号戳不符（异账号档）→ 不消费不写（fail-safe）；
+#   幂等：重复回报同一笔成交不会改写已有日期。
+def _sync_hold_dates(path, account_id, strategy, fills, today=None):
+    """回报成交里的新 code BUY → 回补建仓日。返回回补条数（-1=校验失败/写失败，0=无需补）。"""
+    if not path or not fills:
+        return 0
+    buys = []
+    for x in fills:
+        try:
+            code = str(x.get("code") or "")
+            side = str(x.get("side") or "BUY").upper()
+            vol = int(x.get("vol") or 0)
+        except Exception:
+            continue
+        if code and side == "BUY" and vol > 0:
+            buys.append(code)
+    if not buys:
+        return 0
+    today = today or _today()
+    data = {}
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict):
+                wrapped = "hold_dates" in d
+                hd = d.get("hold_dates") if wrapped else d
+                if wrapped:
+                    acct = str(d.get("account_id", "") or "")
+                    if acct and str(account_id) and acct != str(account_id):
+                        log("hold_dates 账号戳不符（档=%s 回报=%s）→ 不消费不写"
+                            % (acct, account_id))
+                        return -1
+                if isinstance(hd, dict):
+                    data = {str(k): str(v) for k, v in hd.items()}
+        except Exception as e:
+            log("hold_dates 读取失败 %r（按空档起步回补，不阻断回报）" % (e,))
+            data = {}
+    added = {}
+    for code in buys:
+        cur = data.get(code, "")
+        if not (len(cur) == 8 and cur.isdigit()):
+            added[code] = today
+    if not added:
+        return 0
+    data.update(added)
+    payload = {
+        "account_id": str(account_id or ""),
+        "strategy": strategy or "Project_16_g2",
+        "hold_dates": data,
+        "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "note": "hub /report 建仓日回补: +%s" % ",".join(sorted(added)),
+    }
+    tmp = path + ".tmp_hub"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except Exception as e:
+        log("hold_dates 写回失败 %r（不阻断回报，需人工补）" % (e,))
+        return -1
+    log("hold_dates 回补 %d 条: %s" % (len(added), ",".join(sorted(added))))
+    return len(added)
+
+
 def load_plan(plan_path):
     """读外部计划文件；返回 (plan_dict, raw_text) 或 (None, None)。"""
     try:
@@ -208,26 +277,29 @@ class _State(object):
         self.lock = threading.Lock()
         self.cache = {}            # key -> (plan_path, mtime, envelope)
         self.last_error = ""
-        # key -> (plan_dir, account_id, strategy_prefix, ledger, ledger_style)
+        # key -> (plan_dir, account_id, strategy_prefix, ledger, ledger_style, hold_dates)
         self.routes = {}
         if getattr(args, "plan_dir", None):
             self.routes["g2"] = (args.plan_dir, args.account, "g2",
-                                 getattr(args, "ledger", "") or "", getattr(args, "ledger_style", "g2"))
+                                 getattr(args, "ledger", "") or "", getattr(args, "ledger_style", "g2"),
+                                 getattr(args, "hold_dates", "") or "")
         if getattr(args, "sbx_plan_dir", None):
             self.routes["g2sbx"] = (args.sbx_plan_dir, args.sbx_account, "g2",
-                                    getattr(args, "sbx_ledger", "") or "", "g2")
+                                    getattr(args, "sbx_ledger", "") or "", "g2",
+                                    getattr(args, "sbx_hold_dates", "") or "")
         if getattr(args, "v13_plan_dir", None):
             self.routes["v13"] = (args.v13_plan_dir, args.v13_account, "v13",
-                                  getattr(args, "v13_ledger", "") or "", "v13")
+                                  getattr(args, "v13_ledger", "") or "", "v13", "")
         if not self.routes:
             self.routes["g2"] = (args.plan_dir, args.account, "g2",
-                                 getattr(args, "ledger", "") or "", getattr(args, "ledger_style", "g2"))
+                                 getattr(args, "ledger", "") or "", getattr(args, "ledger_style", "g2"),
+                                 getattr(args, "hold_dates", "") or "")
 
     def _route(self, key):
-        return self.routes.get(key) or self.routes.get("g2") or ("", "", "g2", "", "g2")
+        return self.routes.get(key) or self.routes.get("g2") or ("", "", "g2", "", "g2", "")
 
     def resolve_plan_path(self, key="g2"):
-        plan_dir, _acct, prefix, _led, _style = self._route(key)
+        plan_dir, _acct, prefix, _led, _style, _hd = self._route(key)
         a = self.args
         if getattr(a, "plan", "") and key == "g2":
             return a.plan
@@ -240,7 +312,7 @@ class _State(object):
 
     def current(self, key="g2"):
         """返回 (envelope|None, reason)。按 mtime 缓存，避免每 3 秒重算哈希。"""
-        plan_dir, acct, prefix, _led, _style = self._route(key)
+        plan_dir, acct, prefix, _led, _style, _hd = self._route(key)
         path = self.resolve_plan_path(key)
         try:
             mtime = os.path.getmtime(path)
@@ -323,7 +395,7 @@ def make_handler(state):
             except Exception as e:
                 self._send(400, {"ok": False, "reason": "bad_json:%s" % str(e)[:60]})
                 return
-            _pd, route_acct, _pfx, ledger, style = state._route(key)
+            _pd, route_acct, _pfx, ledger, style, hold_dates = state._route(key)
             fills = body.get("fills") or []
             acct = body.get("account_id") or route_acct
             if str(acct) != str(route_acct):
@@ -334,7 +406,10 @@ def make_handler(state):
             with _LEDGER_LOCK:
                 n = append_ledger(ledger, style, acct,
                                   fills, body.get("signal_id"), body.get("reason") or "exec_shell")
-            self._send(200, {"ok": True, "appended": n})
+                # P1-3（2026-11-03）：BUY 回报顺手回补建仓日（幂等、只补缺；在账本锁内串行化）
+                n_hold = _sync_hold_dates(hold_dates, acct,
+                                          body.get("strategy") or _pfx, fills)
+            self._send(200, {"ok": True, "appended": n, "hold_dates_added": max(n_hold, 0)})
 
         def log_message(self, fmt, *args):
             # 客户端每 3 秒轮询一次，不逐条刷日志；只在启动与异常时说话
@@ -353,6 +428,8 @@ def main():
                     help="signal_id 前缀（g2 / v13 / ...，缺省按计划目录推断）")
     ap.add_argument("--ledger", default="", help="成交回写的账本 CSV 路径（空=不回写）")
     ap.add_argument("--ledger-style", default="g2", choices=["g2", "v13"], help="账本列序样式")
+    ap.add_argument("--hold-dates", default="",
+                    help="建仓日 JSON 路径（/report BUY 回补 hold_dates，空=不回补；P1-3）")
     # 多策略路由（单端口 58610 服务三个策略；QMT 只放行这一个回环端口）
     ap.add_argument("--sbx-plan-dir", default="", help="G2 沙箱计划目录（/signal/g2sbx）")
     ap.add_argument("--sbx-account", default="70180771", help="G2 沙箱账号")

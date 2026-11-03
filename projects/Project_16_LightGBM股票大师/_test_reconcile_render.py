@@ -143,7 +143,7 @@ p = write("single_%s.json" % D, {"connected": False, "error": "connect rc=-1"})
 txt, bad = CL._reconcile_line("X", p)
 check("R9 dict 形态连接失败也判异常", bad is True and "连接失败" in txt)
 
-# --- R10 reconcile_g2.py 的 snapshot_missing 语义 ---
+# --- R10 reconcile_g2.py 的 snapshot_missing 语义（2026-11-03 换活源后锚点同步更新）---
 src = io.open(os.path.join(HERE, "reconcile_g2.py"), encoding="utf-8").read()
 check("R10 snapshot_missing 单判据 = not _has_pos",
       "snapshot_missing = not _has_pos" in src)
@@ -151,8 +151,15 @@ check("R10 不再有 not acct 判据（CC §4 的双判据已消除）",
       "snapshot_missing = not acct" not in src)
 check("R10 分支也用同一个局部变量（不是 or (not _has_pos)）",
       "if snapshot_missing or (not _has_pos):" not in src)
-check("R10 STATE_DIR 统一走 _state_dir()（CC §5）",
-      "def _state_dir()" in src and "os.path.join(_state_dir(), \"positions_" in src)
+check("R10 数据源 = 执行壳 POS 自报（check_running_tag.latest_positions）",
+      "latest_positions" in src)
+check("R10 数据源 = 成交账本（xt_exec.ledger_from_trades）",
+      "ledger_from_trades" in src)
+check("R10 建仓日自动回补（backfill_hold_dates）",
+      "backfill_hold_dates" in src)
+check("R10 不再调已废文件桥读接口（read_fills/read_positions/read_heart/read_asset）",
+      all(("read_%s(" % fn) not in src
+          for fn in ("fills", "positions", "heart", "asset")))
 check("R10 新增 source_unavailable 标记", "source_unavailable" in src)
 check("R10 真空仓有独立标记 EMPTY_POSITIONS", "EMPTY_POSITIONS" in src)
 # ★ 消费方：source_unavailable 必须被渲染层真正读取（不是只写不读的死字段）

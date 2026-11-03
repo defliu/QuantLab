@@ -194,12 +194,15 @@ def _latest_incr_date():
 
 
 def _latest_avail_candidate(date, top_n):
-    """扫描 g2_ens/ 目录取最新数据日的候选；新鲜度须 == 增量库最新日，否则宁缺毋滥中止。
+    """扫描 g2_ens/ 目录取最新数据日的候选（2026-11-03 P0-2：新鲜度判定移出本函数）。
 
     候选文件以「数据日」命名（deploy_predict_g2 --ensemble --ens-live 输出，如 20260902_g2_top10.csv），
     而调用方传「运行日」（如 20260902）。运行日候选缺失属正常（候选天然滞后一天），
-    自动回退最新数据日候选；但若其数据日落后于增量库最新日，说明 09:25 候选生成失败，
-    绝不用过期候选交易。绝不回退 G2/V1.3 的选股文件（隔离红线）。
+    自动回退最新数据日候选；新鲜度（文件名数据日 + mtime 对 max(主库,增量库) 基准）
+    由调用方 load_ens_selection 经 RBG._candidate_fresh 统一把关（口径与 G2 同源，
+    RBG._latest_incr_date 与本文件同 data_live/update_meta.json 路径）——
+    不再持有「数据日 == 增量库最新日」旧相等闸（增量库冻结 20261023 会把买入腿永久判死，
+    20261103 告警 P0-2）。绝不回退 G2/V1.3 的选股文件（隔离红线）。
     返回 (csv_path, note)；无可用候选返回 (None, 原因)。
     """
     sel = G.ENS_SELECT_DIR
@@ -214,10 +217,6 @@ def _latest_avail_candidate(date, top_n):
         return None, "融合选股 CSV 不存在: %s" % os.path.join(sel, "%s_g2_top%d.csv" % (date, top_n))
     cands.sort()
     d, path = cands[-1]
-    latest_incr = _latest_incr_date()
-    if latest_incr and d != latest_incr:
-        return None, ("融合候选数据日 %s 落后于增量库最新日 %s（09:25 候选生成失败？），"
-                      "宁缺毋滥中止，绝不用过期候选" % (d, latest_incr))
     return path, "运行日候选缺失，回退到最新数据日 %s 的候选" % d
 
 
@@ -268,6 +267,9 @@ def load_ens_selection(date, top_n):
 
     先按运行日 <date> 精确匹配；缺失则回退最新数据日候选（见 _latest_avail_candidate）。
     绝不回退 G2/V1.3 的选股文件（融合/G2 隔离红线）。
+    ★ 2026-11-03 P0-2：exact 与 fallback 两条路**统一**过 RBG._candidate_fresh 新鲜度闸
+      （文件名数据日 + mtime 对 max(主库,增量库) 基准，与 G2 同源）；历史重放
+      （date < 今日）跳过闸——基准是「当下」的库状态，不该裁决过去某天的重跑。
     返回 (picks, note, meta)：
     - meta 为候选溯源（2026-09-28 缺陷B修复①）：单次读盘 + 读取点即时 SHA256 + asof 留档，
       保证 sha/内容/留档三者同源一致（R2），事后候选被覆写也能复现实盘输入。
@@ -280,6 +282,11 @@ def load_ens_selection(date, top_n):
         loader = "fallback"
         if csv_path is None:
             return [], note, _candidate_meta(date, None, "none")
+    # 新鲜度闸（P0-2，与 G2 同源）：历史重放（date < 今日）不判
+    if str(date) >= today_str():
+        ok, why = RBG._candidate_fresh(csv_path, date)
+        if not ok:
+            return [], "融合候选不新鲜：%s" % why, _candidate_meta(date, None, "stale")
     meta = _candidate_meta(date, csv_path, loader)
     picks = []
     try:

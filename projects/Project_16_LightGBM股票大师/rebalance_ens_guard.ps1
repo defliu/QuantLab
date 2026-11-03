@@ -158,7 +158,26 @@ try {
         exit 1
     } else {
         New-Item -ItemType File -Path $lock -Force | Out-Null
-        Log "  ENS 补跑成功，已真实下单"
+        # P2-5（2026-11-03 对账告警）：live exit=0 ≠ 已下单——NOOP（零买卖指令）也 exit 0，
+        # 旧文案一律打「已真实下单」会误导复盘。按 plan orders 数 + 账本当日成交如实区分。
+        $nOrders = 0
+        try {
+            $planJson2 = Join-Path $dataDir "rebalance_g2_ens\rebalance_g2_ens_$Date.json"
+            if (Test-Path $planJson2) {
+                $plan2 = Get-Content $planJson2 -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($plan2.orders) { $nOrders = @($plan2.orders).Count }
+            }
+        } catch { Log "  !! 读取 plan json 失败（不影响锁与退出码）: $_" }
+        $nFills = 0
+        if (Test-Path $ensTradeLog) {
+            $frows = Import-Csv $ensTradeLog | Where-Object { $_.time -like "$ensDatePrefix*" }
+            if ($frows) { $nFills = @($frows).Count }
+        }
+        if ($nOrders -eq 0) {
+            Log "  ENS 补跑完成：NOOP（无买卖指令，未下单）"
+        } else {
+            Log "  ENS 补跑成功：计划 $nOrders 条指令，账本当日成交 $nFills 条"
+        }
     }
     Log "[guard] 完成"
     Pop-Location

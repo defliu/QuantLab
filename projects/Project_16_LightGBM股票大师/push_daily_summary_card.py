@@ -8,8 +8,12 @@
   - V1.3   : data/strategy_capital.json + p16_v13_risk/*（成交源 fills_v13_<date>.json）
   - V2     : v2_holdings_state.json + strategy_log_v2.txt + reconcile_v2_<date>.json
              （成交源 = reconcile 的 orders_v2，方向取自 remark 的「V2买入/V2卖出」）
-  - G2     : g2_bridge/g2_strategy_capital.json + g2_bridge/state/fills_<date>.json
-  - 融合   : p16_ensemble_bridge/ens_strategy_capital.json + .../state/fills_<date>.json
+  - G2     : g2_bridge/g2_trade_log.csv（PM._load_exec_shell：账本反推持仓/浮动，
+             成交 = 日志 FILL + 账本当日行；文件桥 heart_/state 已废不再读）
+             ★ 2026-11-03 P2-6 修复：原走 PM._load_bridge 读文件桥 state（冻结在 10 月中），
+             卡片错标账号 70180771、持仓 0；实际账号 67014907（执行壳 xt_exec live）。
+  - 融合   : 已移出注册表（2026-11-03）：ENS 10-30 拍板「搁置，不部署」，ens_trade_log.csv
+             空、ens_strategy_capital.json 缺失，账本/文件桥均无活数据可报。
   - 对账摘要：--summary / --summary-file 传入（reconcile 脚本输出，向后兼容）
 
 用法：
@@ -41,17 +45,16 @@ def _live_strategies(date):
     """【注册表】所有已上线策略。新增上线策略 = 在此追加一项，卡片自动纳入。
     每项标准化：{short, acct, capital, hold, float, buy, sell, fills, heartbeat}。
     成交数据（buy/sell/fills）由 PM loader 统一提供（单一事实源），本卡不重复读成交文件。
-    沙箱外采集（T-20261016-001）：与经营指标卡同源，一次现采共用。"""
+    沙箱外采集（T-20261016-001）：与经营指标卡同源，一次现采共用。
+    ★ 2026-11-03 P2-6：G2 改走 PM._load_exec_shell（账本 g2_trade_log.csv 反推持仓/浮动，
+      账号 67014907）；文件桥 _load_bridge 路线（heart_/state，冻结在 10 月中）作废。
+      融合（ENS）10-30 拍板搁置不部署，已移出注册表。"""
     m = PM._sandbox_metrics(date)
+    g2_ledger = os.path.join(PM.POOL, "g2_bridge", "g2_trade_log.csv")
     specs = [
         (PM._load_v13(date, m=m), "67014907"),
         (PM._load_v2(date, mets=m), "67014907"),
-        (PM._load_bridge(PM.G2_CAP, PM.G2_HEART_DIR, "heart_", PM.G2_RECON_DIR,
-                         "reconcile_g2_", date, "G2 大QMT文件桥", "QMT桥 · 70180771",
-                         fills_path=PM.G2_FILLS, short="G2", sb_tag="G2", m=m), "70180771"),
-        (PM._load_bridge(PM.ENS_CAP, PM.ENS_HEART_DIR, "heart_", PM.ENS_RECON_DIR,
-                         "reconcile_g2_ens_", date, "融合大QMT文件桥", "QMT桥 · 70180771",
-                         fills_path=PM.ENS_FILLS, short="融合", sb_tag="ENS", m=m), "70180771"),
+        (PM._load_exec_shell(date, m, "G2X", "G2 执行壳", "G2", g2_ledger), "67014907"),
     ]
     return [{
         "short": s.get("short"), "acct": acct,

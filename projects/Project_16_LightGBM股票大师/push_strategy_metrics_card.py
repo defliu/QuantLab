@@ -32,6 +32,7 @@
   python push_strategy_metrics_card.py --date 20261014
 """
 import argparse
+import io
 import json
 import os
 import re
@@ -306,6 +307,41 @@ def _latest_close(codes):
         return {}
 
 
+def _ledger_fills(csv_path, date):
+    """从账本 CSV 取**当日**成交（YYYYMMDD）。
+
+    ★ 2026-11-02 为什么要这条：卡片原先把「当日成交」只认日志里的 `FILL` 行。
+      而 11-02 主号那笔 603986 因为 passorder remark 没落 m_strRemark，执行壳打的是
+      `FILL? ...（非本策略，不回写）`，日志里**没有 FILL 行** ⇒ 卡片显示「成交 0 笔」，
+      但客户端主日志 `npos: 100` 和账本补录都证明这笔确实成交了。
+      账本是策略自己的成交记录（已人工核验补录），应当作为成交的**主源**之一。
+    """
+    import csv as _csv
+    if not os.path.exists(csv_path):
+        return []
+    out = []
+    try:
+        with io.open(csv_path, encoding="utf-8-sig", newline="") as f:
+            for r in _csv.DictReader(f):
+                t = (r.get("time") or "").strip()
+                if not t.replace("-", "").replace(" ", "").startswith(date):
+                    continue
+                try:
+                    vol = int(float(r.get("vol") or 0))
+                    px = float(r.get("price") or 0)
+                except (TypeError, ValueError):
+                    continue
+                code = (r.get("code") or "").strip()
+                side = (r.get("side") or "").strip().upper()
+                if not code or vol <= 0 or side not in ("BUY", "SELL"):
+                    continue
+                out.append({"action": side, "code": code, "vol": vol, "price": px,
+                            "status": "账本"})
+    except Exception as e:
+        print("    [WARN] 账本成交读取失败 %s: %s" % (csv_path, str(e)[:60]))
+    return out
+
+
 def _ledger_positions(csv_path):
     """从账本 CSV（g2_trade_log）按 BUY-SELL 净额推导持仓；FIFO 成本。"""
     import csv as _csv
@@ -380,6 +416,15 @@ def _load_exec_shell(date, m, tag, name, short, ledger_csv, note=""):
     capital = CAP_BASE + float_pnl
     fills = [{"action": f.get("action"), "code": f.get("code"), "vol": f.get("vol"),
               "price": f.get("price"), "status": "FILLED"} for f in (log_fills.get(tag) or [])]
+    # ★ 账本成交兜底（remark 未落 m_strRemark 时日志里只有 FILL?，见 _ledger_fills 注释）
+    if ledger_csv:
+        _seen = set((f["action"], f["code"], int(f["vol"] or 0), round(float(f["price"] or 0), 2))
+                    for f in fills)
+        for f in _ledger_fills(ledger_csv, date):
+            k = (f["action"], f["code"], int(f["vol"] or 0), round(float(f["price"] or 0), 2))
+            if k not in _seen:
+                fills.append(f)
+                _seen.add(k)
     n_buy = sum(1 for f in fills if f["action"] == "BUY")
     n_sell = sum(1 for f in fills if f["action"] == "SELL")
     acct_pos_n = (holds.get(tag) or {}).get("n")
