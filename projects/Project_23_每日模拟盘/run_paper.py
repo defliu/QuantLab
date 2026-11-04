@@ -167,15 +167,20 @@ def cmd_report(args):
 
 def write_report(conf, g, names):
     os.makedirs(RESULTS, exist_ok=True)
+    rk = str(g.get("run_key") or "").strip()
     lines = ["# Project_23 每日模拟盘 —— 净值报告", "",
              "> 生成：%s" % pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"),
-             "> 口径：信号来自 P16 外部信号产物；T-1 盘后信号 → T 日开盘撮合（无前视）；实盘费率。",
+             "> 口径：现链 = 主号 67014907 / 执行壳 plan.json 定稿 orders / prType=11 让价；"
+             "T-1 盘后信号 → T 日撮合（无前视）；实盘费率。",
+             "> 产物隔离：run_key=%s ⇒ chain_<name>_*.csv；旧 <name>_*.csv 为旧链历史基线，不参与对照。"
+             % (rk or "(无)"),
              ""]
     all_metrics = {}
     for n in names:
-        nav_path = os.path.join(RESULTS, "%s_nav.csv" % n)
+        base = ("%s_%s" % (rk, n)) if rk else n
+        nav_path = os.path.join(RESULTS, "%s_nav.csv" % base)
         if not os.path.isfile(nav_path):
-            lines.append("- **%s**: 无 NAV 数据" % n)
+            lines.append("- **%s**: 无 NAV 数据（%s）" % (n, os.path.basename(nav_path)))
             continue
         nav = pd.read_csv(nav_path, encoding="utf-8-sig")
         m = compute_metrics(nav, g["start_capital"])
@@ -192,7 +197,7 @@ def write_report(conf, g, names):
         lines.append("| 夏普 | %s |" % (m["sharpe"] if m["sharpe"] is not None else "N/A"))
         lines.append("| 最大回撤 | %s |" % ("%.2f%%" % (m["max_drawdown"] * 100) if m["max_drawdown"] is not None else "N/A"))
         lines.append("")
-        trade_path = os.path.join(RESULTS, "%s_trades.csv" % n)
+        trade_path = os.path.join(RESULTS, "%s_trades.csv" % base)
         if os.path.isfile(trade_path):
             tr = pd.read_csv(trade_path, encoding="utf-8-sig")
             sells = tr[tr["side"] == "SELL"]
@@ -203,6 +208,24 @@ def write_report(conf, g, names):
                 lines.append("- 卖出胜率：%.1f%%" % (win * 100))
                 lines.append("- 出场原因分布：%s" % sells["reason"].value_counts().to_dict())
             lines.append("")
+
+        # ★ 2026-11-05：实盘侧 NAV 改读现链派生结果，不再读已停更的
+        #   <name>_live_nav.csv（旧链 70180771/文件桥，末行 10-20/10-21）。
+        dpath = os.path.join(RESULTS, "derived", "derived_%s_nav.csv" % n)
+        lines.append("### 现链实盘 NAV（只读派生）")
+        lines.append("")
+        if os.path.isfile(dpath):
+            dn = pd.read_csv(dpath, encoding="utf-8")
+            ok = dn[dn["trusted"].astype(str).str.lower() == "true"]
+            lines.append("- 覆盖 %d 日（可信 %d）/ 末日 %s" % (
+                len(dn), len(ok), dn["date"].iloc[-1] if len(dn) else "—"))
+            if len(ok):
+                lines.append("- 末日 total_asset = %s" % ok["total_asset"].iloc[-1])
+            lines.append("- 口径：从现链账本 + D:/astock 行情重建，起始现金 10 万，旧链历史盈亏不纳入；"
+                         "与纸面 NAV 绝对收益不可直接比较，只用于逐日形状 / 跟踪差 / 相关性。")
+        else:
+            lines.append("- 尚无派生产物：先跑 `D:/Python311/python.exe tools/derive_chain_nav.py`。")
+        lines.append("")
 
     out = os.path.join(RESULTS, "paper_report.md")
     with open(out, "w", encoding="utf-8") as f:

@@ -129,6 +129,13 @@ if ($Mode -eq "Stop") {
 }
 
 # ---- Start ----
+# ★ 2026-11-05（AGENTS 硬规则「编辑被计划任务调用的脚本前先落停机开关」）：
+#   改 qmt_signal_hub.py 期间先建 data/schedules/p16_chain_edit_off，验证通过后再删。
+#   只挡 Start，不挡 Status/Stop（Stop 必须随时可用）。
+if (Test-Path "D:\QuantLab\data\schedules\p16_chain_edit_off") {
+    Write-Log ("SKIP 停机开关 p16_chain_edit_off 存在，不启动 hub")
+    exit 0
+}
 if (!(Test-Path $python)) { Write-Log ("FAIL python 不存在：{0}" -f $python); exit 3 }
 if (!(Test-Path $pythonw)) { Write-Log ("FAIL pythonw 不存在：{0}" -f $pythonw); exit 3 }
 if (!(Test-Path $runHidden)) { Write-Log ("FAIL 隐藏启动器不存在：{0}" -f $runHidden); exit 3 }

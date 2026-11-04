@@ -33,6 +33,7 @@ import g2_config as G
 import data_config as DC
 import is_trade_day as ITD
 import position_filter as PF
+import plan_snapshot as PS
 from qmt_bridge_client import (
     fetch_price, notify_feishu,
 )
@@ -735,6 +736,11 @@ def build_plan(date, capital):
 
 
 def main():
+    # ★ 2026-11-05：编辑期停机开关（AGENTS 硬规则「编辑被计划任务调用的脚本前先落开关」）。
+    #   改本脚本前先建 data/schedules/p16_chain_edit_off，改完验证通过再删。
+    if PS.edit_stopped():
+        print("[STOP] 停机开关存在（%s）——本轮跳过" % PS.EDIT_OFF)
+        return 0
     ap = argparse.ArgumentParser(description="G2 每日换仓（先卖后买，写大QMT 桥）")
     ap.add_argument("--date", default=None)
     ap.add_argument("--top", type=int, default=G.SELECT_TOP, help="候选池大小（默认10，对齐回测 TOP10）")
@@ -742,6 +748,12 @@ def main():
     ap.add_argument("--live", action="store_true", help="真写桥 cmd/orders_<date>.json（缺省 dry-run）")
     ap.add_argument("--plan-only", action="store_true",
                     help="只生成正式计划（rebalance_g2_<date>.plan.json）供回环 hub 转发，不下单")
+    # ★ 2026-11-05：正式计划首次落盘后一律不覆盖（防 signal_id 变化导致二次下单）。
+    #   计划写坏需重生成时显式 --force（自动备份）；快照需重置再叠加 --force-snapshot。
+    ap.add_argument("--force", action="store_true",
+                    help="允许覆盖当日已存在的 .plan.json（先备份 .bak_force_<戳>）")
+    ap.add_argument("--force-snapshot", action="store_true",
+                    help="允许重建 *.executed.json（默认快照一经落盘永不覆盖）")
     args = ap.parse_args()
 
     date = args.date or today_str()
@@ -798,7 +810,7 @@ def main():
     if not orders:
         print("[NOOP] 无买卖指令")
         plan["orders"] = []
-        _save_plan(plan, date)
+        _save_plan(plan, date, force=args.force, reset_snapshot=args.force_snapshot)
         _notify_feishu("【G2换仓 %s】今日无买卖（持仓未满 %d 日，保持 %d 只）" % (date, G.HOLD_DAYS, len(plan.get("ledger", {}))))
         return 0
     for o in orders:
@@ -864,11 +876,11 @@ def main():
         print("（dry-run 建仓日预览）: %s" % json.dumps(hd_prev, ensure_ascii=False))
         plan["hold_dates_preview"] = hd_prev
     plan["orders"] = orders
-    _save_plan(plan, date)
+    _save_plan(plan, date, force=args.force, reset_snapshot=args.force_snapshot)
     return 0
 
 
-def _save_plan(plan, date):
+def _save_plan(plan, date, force=False, reset_snapshot=False):
     out_dir = os.path.join(G.DATA_DIR, "rebalance_g2")
     os.makedirs(out_dir, exist_ok=True)
     if plan.get("_plan_only"):
@@ -876,8 +888,27 @@ def _save_plan(plan, date):
     else:
         suffix = "" if plan.get("written") else ".dryrun"
     jp = os.path.join(out_dir, "rebalance_g2_%s%s.json" % (date, suffix))
-    with open(jp, "w", encoding="utf-8") as f:
-        json.dump(plan, f, ensure_ascii=False, indent=2)
+    snap_note = ""
+    if suffix == ".plan":
+        # ★ 2026-11-05：守卫放在写盘口（不是 main 的时间门），才能堵住
+        #   --date 补跑 / StartWhenAvailable 触发 / 手工调试三条覆盖路径。
+        #   hub 的 signal_id = sha8(计划全文)，覆盖会让执行壳二次下单。
+        ok, why, sp = PS.write_plan(
+            jp, plan, force=force, reset_snapshot=reset_snapshot,
+            snapshot_meta={"strategy": "g2", "date": date,
+                           "account_id": str(plan.get("account_id", ""))})
+        if not ok:
+            print("[SKIP] 正式计划未覆盖（%s）：%s" % (why, os.path.basename(jp)))
+            print("       若确需重生成：显式 --force（先备份 .bak_force_<戳>）；")
+            print("       快照 *.executed.json 需叠加 --force-snapshot 才重置。")
+            return
+        if why:
+            print("[WARN] 计划已落盘但快照异常（%s）：%s —— 请人工核对" % (why, sp))
+        if sp:
+            snap_note = "（快照 %s）" % os.path.basename(sp)
+    else:
+        with open(jp, "w", encoding="utf-8") as f:
+            json.dump(plan, f, ensure_ascii=False, indent=2)
     mp = os.path.join(out_dir, "rebalance_g2_%s%s.md" % (date, suffix))
     with open(mp, "w", encoding="utf-8") as f:
         f.write("# G2 换仓计划 %s%s\n\n" % (date, "（DRY-RUN 旁路）" if suffix else ""))
@@ -894,7 +925,7 @@ def _save_plan(plan, date):
         f.write("\n## 原始指令\n")
         for o in plan.get("orders", []):
             f.write("- %s %s %s %d 股 @%.3f %s\n" % (o["action"], o["code"], o["strategy_order_id"], o["vol"], o["price"], o["reason"]))
-    print("计划已存: %s" % jp)
+    print("计划已存: %s%s" % (jp, snap_note))
 
 
 if __name__ == "__main__":

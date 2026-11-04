@@ -9,8 +9,11 @@
   * 回环网络**全开且已验证**（127.0.0.1 连通、`requests 2.24.0` 可用）⇒ 选它做主线。
 
 职责边界（很关键）：
-  * 本文件 = **只读转发**。它不做任何交易决策、不写账本、不下单；唯一输入是外部已经算好的
-    换仓计划 JSON（`rebalance_g2.py` 的产物），唯一输出是带信封的只读 HTTP 响应。
+  * 信号侧 = **只读转发**。它不做任何交易决策、不下单；输入是外部算好的换仓计划 JSON
+    （`rebalance_g2.py` 的产物），输出是带信封的只读 HTTP 响应。
+  * 回报侧 = POST `/report[/key]`：把执行壳的成交**原子**追加到对应策略账本
+    （2026-11-05 改造，见 `append_ledger`）；这是唯一写盘口，账本即真相源，
+    `g2_hold_dates.json` 由它幂等派生。
   * 因此 hub 挂掉 = 内置策略拿不到信号 = 不下单（fail-safe），不会产生半截指令。
 
 用法：
@@ -29,6 +32,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import sys
 import threading
@@ -81,7 +85,19 @@ _LEDGER_LOCK = threading.Lock()
 
 
 def append_ledger(ledger_path, style, account_id, fills, sid, reason="exec_shell"):
-    """把执行壳回报的成交追加到账本（去重：同一天 + code + side + vol + price 只记一次）。"""
+    """原子追加成交到账本（2026-11-05 改造）。
+
+    原实现 `open(..., "a")` 逐行追加且 `except: return n` 吞异常：写一半时账本成为
+    半拉子态，回报却仍被当成成功 —— 现链 G2 账本 5 行全靠人工 `*_backfill` 的根因之一。
+
+    新实现：读全量原始字节 → 内存拼新行 → tmp → os.replace。
+      * 一批要么全写要么全不写；任何失败删 tmp、原文件字节零变更、返回 -1（ABORT）。
+      * 历史行**字节级保留**（含 BOM / CRLF），不重新格式化，避免污染旧链 FIFO 解析。
+      * 去重键保持 (日期, code, side, vol, price) 不变；remark 归属由执行壳负责
+        （hub 不复验，见 build/strategy_p16_g2_exec.py:_log_new_fills），不得在此削弱。
+
+    返回：>0 新写入行数 / 0 无新增（fills 空或全重复，正常）/ <0 ABORT。
+    """
     if not ledger_path or not fills:
         return 0
     cols = LEDGER_COLS.get(style or "g2") or LEDGER_COLS["g2"]
@@ -89,55 +105,98 @@ def append_ledger(ledger_path, style, account_id, fills, sid, reason="exec_shell
     if d and not os.path.isdir(d):
         try:
             os.makedirs(d)
-        except Exception:
-            pass
-    existing = set()
+        except Exception as e:
+            log("账本目录创建失败 %r → ABORT" % (e,))
+            return -1
+
+    raw = b""
     if os.path.exists(ledger_path):
         try:
-            with open(ledger_path, "r", encoding="utf-8") as f:
-                rows = f.read().splitlines()
-            hdr = [x.strip() for x in rows[0].split(",")] if rows else cols
-            for line in rows[1:]:
-                parts = line.split(",")
-                if len(parts) != len(hdr):
-                    continue
-                rec = dict(zip(hdr, parts))
-                existing.add((rec.get("time", "")[:10], rec.get("code", ""),
-                              rec.get("side", ""), rec.get("vol", ""), rec.get("price", "")))
+            with open(ledger_path, "rb") as f:
+                raw = f.read()
+        except Exception as e:
+            log("账本读取失败 %r → ABORT，不写任何字节" % (e,))
+            return -1
+    nl = "\r\n" if b"\r\n" in raw else "\n"
+    lines = raw.decode("utf-8-sig").splitlines() if raw else []
+    hdr = [x.strip() for x in lines[0].split(",")] if lines else list(cols)
+    if lines and hdr != cols:
+        log("[ABORT] 账本表头 %s 与预期 %s 不一致 → 不写任何字节" % (hdr, cols))
+        return -1
+
+    existing = set()
+    for line in lines[1:]:
+        if not line.strip():
+            continue
+        # 容忍历史行列数与表头不等（用 zip 能取到的字段建键，缺列不丢整行）
+        rec = dict(zip(hdr, line.split(",")))
+        existing.add((rec.get("time", "")[:10], rec.get("code", ""),
+                      rec.get("side", ""), rec.get("vol", ""), rec.get("price", "")))
+
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    new_lines = []
+    for x in fills:
+        try:
+            code = str(x.get("code") or "")
+            side = str(x.get("side") or "BUY").upper()
+            vol = int(x.get("vol") or 0)
+            px = float(x.get("price") or 0)
+        except Exception:
+            continue
+        # price<=0 属历史缺口（AGENTS「如实留空、禁止猜测回填」），不得当成交记账
+        if not code or vol <= 0 or px <= 0:
+            continue
+        key = (now[:10], code, side, str(vol), str(px))
+        if key in existing:
+            continue
+        row = {
+            "time": now, "account_id": str(account_id or ""), "code": code,
+            "side": side, "vol": vol, "price": px, "order_id": "",
+            "remark": ("exec:%s" % (sid or ""))[:60], "reason": reason,
+            "score": "",
+        }
+        if style == "v13":
+            # ★ 2026-11-05：V13 账本被 12+ 消费方按固定 8 列解析（xt_exec.py 的
+            #   DictWriter(fieldnames=TRADE_LOG_FIELDS)、test_track_sold_forward_reason
+            #   固定 8 列 fixture、各 FIFO 解析器），新增 reason 列会破坏旧链。
+            #   现链 hub 写的行 order_id 本就为空 ⇒ 复用该列承载来源戳，零结构变更：
+            #   src=exec_shell（自动回写）/ src=backfill（人工补记）可区分。
+            row["order_id"] = "src=%s|sid=%s" % (str(reason or "exec_shell"), str(sid or "")[:16])
+        new_lines.append(",".join(str(row.get(c, "")) for c in cols))
+        existing.add(key)
+    if not new_lines:
+        return 0
+
+    # 同日只留一份备份（存在则绝不覆盖）：后续多次 /report 也能回滚到当日首份原始档。
+    bak = "%s.bak_hub_%s" % (ledger_path, now[:10].replace("-", ""))
+    if raw and not os.path.exists(bak):
+        try:
+            shutil.copy2(ledger_path, bak)
+        except Exception as e:
+            log("账本备份失败 %r → ABORT，不在裸奔状态下重写账本" % (e,))
+            return -1
+
+    if not raw:
+        prefix = (",".join(cols) + nl).encode("utf-8")
+    elif raw.endswith(nl.encode("utf-8")):
+        prefix = raw
+    else:
+        prefix = raw + nl.encode("utf-8")
+    new_bytes = (nl.join(new_lines) + nl).encode("utf-8")
+    tmp = ledger_path + ".tmp_hub"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(prefix + new_bytes)
+        os.replace(tmp, ledger_path)
+    except Exception as e:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
         except Exception:
             pass
-    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    n = 0
-    try:
-        need_header = not os.path.exists(ledger_path)
-        with open(ledger_path, "a", encoding="utf-8") as f:
-            if need_header:
-                f.write(",".join(cols) + "\n")
-            for x in fills:
-                try:
-                    code = str(x.get("code") or "")
-                    side = str(x.get("side") or "BUY").upper()
-                    vol = int(x.get("vol") or 0)
-                    px = float(x.get("price") or 0)
-                except Exception:
-                    continue
-                if not code or vol <= 0:
-                    continue
-                key = (now[:10], code, side, str(vol), str(px))
-                if key in existing:
-                    continue
-                row = {
-                    "time": now, "account_id": str(account_id or ""), "code": code,
-                    "side": side, "vol": vol, "price": px, "order_id": "",
-                    "remark": ("exec:%s" % (sid or ""))[:60], "reason": reason,
-                    "score": "",
-                }
-                f.write(",".join(str(row.get(c, "")) for c in cols) + "\n")
-                existing.add(key)
-                n += 1
-    except Exception:
-        return n
-    return n
+        log("账本原子写失败 %r → 原文件零变更（执行壳应重试）" % (e,))
+        return -1
+    return len(new_lines)
 
 
 # ★ 2026-11-03（P1-3，20261103 对账告警）：执行壳回报 BUY 落了账本（append_ledger），
@@ -425,6 +484,12 @@ def make_handler(state):
             with _LEDGER_LOCK:
                 n = append_ledger(ledger, style, acct,
                                   fills, body.get("signal_id"), body.get("reason") or "exec_shell")
+                if n < 0:
+                    # ★ 2026-11-05：原子写 ABORT 时绝不能回 200，否则执行壳把成交当成
+                    #   已上报、清掉 pending_reports ⇒ 成交永久丢失。503 触发重试。
+                    log("[ABORT] /report/%s 账本写入失败，返回 503 待重试" % key)
+                    self._send(503, {"ok": False, "reason": "ledger_aborted", "schema": SCHEMA})
+                    return
                 # P1-3（2026-11-03）：BUY 回报顺手回补建仓日（幂等、只补缺；在账本锁内串行化）
                 n_hold = _sync_hold_dates(hold_dates, acct,
                                           body.get("strategy") or _pfx, fills)

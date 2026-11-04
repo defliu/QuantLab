@@ -42,6 +42,7 @@ import qmt_config as C
 import strategy_capital as SC
 import position_filter as PF
 import is_trade_day as ITD
+import plan_snapshot as PS
 
 # 加载 xtquant（放末尾，避免覆盖本环境的 numpy）
 sys.path.append(C.XTPACK)
@@ -621,6 +622,11 @@ def _alert_selection_problem(date_str, sel_path, loader, live_mode):
 
 
 def main():
+    # ★ 2026-11-05：编辑期停机开关（AGENTS 硬规则「编辑被计划任务调用的脚本前先落开关」）。
+    #   改本脚本前先建 data/schedules/p16_chain_edit_off，改完验证通过再删。
+    if PS.edit_stopped():
+        print("[STOP] 停机开关存在（%s）——本轮跳过" % PS.EDIT_OFF)
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", default=today_str(), help="清单日期 YYYYMMDD（默认今天）")
     ap.add_argument("--top", type=int, default=TOP_N,
@@ -629,6 +635,12 @@ def main():
     ap.add_argument("--live", action="store_true", help="真实换仓（默认 dry-run）")
     ap.add_argument("--plan-only", action="store_true",
                     help="只生成正式计划 data/rebalance_v13/<date>.plan.json 供回环执行壳，不下单")
+    # ★ 2026-11-05：正式计划首次落盘后一律不覆盖（防 signal_id 变化导致二次下单）。
+    #   计划写坏需重生成时显式 --force（自动备份）；快照需重置再叠加 --force-snapshot。
+    ap.add_argument("--force", action="store_true",
+                    help="允许覆盖当日已存在的 .plan.json（先备份 .bak_force_<戳>）")
+    ap.add_argument("--force-snapshot", action="store_true",
+                    help="允许重建 *.executed.json（默认快照一经落盘永不覆盖）")
     args = ap.parse_args()
 
     # --- --top 归一化（2026-09-22 修复，T-20260922-003）---
@@ -889,11 +901,22 @@ def main():
                     "selection_sha256": cand_meta.get("candidate_sha256"),
                     "degraded": cand_meta.get("degraded", ""),
                     "note": "v13 plan-only：供内置执行壳（passorder），未下单"}
-        _tmp = _out + ".tmp"
-        with open(_tmp, "w", encoding="utf-8") as _f:
-            json.dump(_payload, _f, ensure_ascii=False, indent=2, default=str)
-        os.replace(_tmp, _out)
-        print("PLAN-ONLY：已生成正式计划（%d 腿）-> %s" % (len(_legs), _out))
+        # ★ 2026-11-05：走写盘口守卫 + 首次落盘不可变快照。
+        #   原实现是 tmp+os.replace 原子写但无防覆盖：任何 --date 补跑都会覆盖当天计划，
+        #   而 hub 的 signal_id = sha8(计划全文)（qmt_signal_hub.py:264）⇒ 执行壳二次下单。
+        _ok, _why, _sp = PS.write_plan(
+            _out, _payload, force=args.force, reset_snapshot=args.force_snapshot,
+            snapshot_meta={"strategy": "v13", "date": args.date,
+                           "account_id": str(C.ACCOUNT_ID)})
+        if not _ok:
+            print("[SKIP] 正式计划未覆盖（%s）：%s" % (_why, os.path.basename(_out)))
+            print("       若确需重生成：显式 --force（先备份 .bak_force_<戳>）；")
+            print("       快照 *.executed.json 需叠加 --force-snapshot 才重置。")
+            return
+        if _why:
+            print("[WARN] 计划已落盘但快照异常（%s）：%s —— 请人工核对" % (_why, _sp))
+        print("PLAN-ONLY：已生成正式计划（%d 腿）-> %s%s" % (
+            len(_legs), _out, ("（快照 %s）" % os.path.basename(_sp)) if _sp else ""))
         print("          该计划不下单；由 hub 转发给 QMT 内置执行壳执行。")
         return
 

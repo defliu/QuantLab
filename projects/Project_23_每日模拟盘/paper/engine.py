@@ -37,9 +37,13 @@ class PaperEngine:
         self.cfg = cfg
         self.g = global_cfg
         self.panel = panel
-        self.state_path = os.path.join(STATE_DIR, "%s_state.json" % name)
-        self.nav_path = os.path.join(NAV_DIR, "%s_nav.csv" % name)
-        self.trade_path = os.path.join(NAV_DIR, "%s_trades.csv" % name)
+        # ★ 2026-11-05：run_key 前缀隔离现链产物，旧 <name>_*.csv 冻结为历史基线。
+        #   同时避开旧 state 里 70180771 账号戳与现链 67014907 冲突（load_state 会 ValueError）。
+        rk = str(global_cfg.get("run_key") or "").strip()
+        base = ("%s_%s" % (rk, name)) if rk else name
+        self.state_path = os.path.join(STATE_DIR, "%s_state.json" % base)
+        self.nav_path = os.path.join(NAV_DIR, "%s_nav.csv" % base)
+        self.trade_path = os.path.join(NAV_DIR, "%s_trades.csv" % base)
 
     # ---------------- 状态 ----------------
 
@@ -106,6 +110,7 @@ class PaperEngine:
         trades_today = []
         slip = float(self.g.get("slippage", 0.001))
         top_n = int(self.cfg["top_n"])
+        buy_mult = float((self.g.get("exec_price_mult") or {}).get("buy", 1.0))
 
         # ---- 1. 卖出 ----
         for code in list(st["positions"].keys()):
@@ -231,6 +236,37 @@ class PaperEngine:
                     break
                 code = str(row["ts_code"])
                 if code in st["positions"]:
+                    continue
+                if "plan_vol" in cands.columns:
+                    # ★ 2026-11-05 现链：定稿腿直驱（vol/price 来自 plan.json），
+                    #   价格按 QMT 执行壳 prType=11 让价 0.3%（BUY ×1.003）。
+                    #   不再按候选池补足 top_n、不再用 open 价重算股数。
+                    bar_p = self.panel.bar(d, code)
+                    if bar_p is None:
+                        continue
+                    ok_p, _ = EX.can_buy_at_open(bar_p, bar_p.get("prev_close"),
+                                                 bool(bar_p.get("is_st", False)))
+                    if not ok_p:
+                        continue
+                    vol = int(row["plan_vol"])
+                    px = round(float(row["plan_px"]) * buy_mult, 4)
+                    amount = vol * px
+                    fee = EX.buy_fee(amount, slip)
+                    if vol <= 0 or amount + fee > st["cash"]:
+                        continue       # 资金不足：不静默缩量（AGENTS 卖腿留痕同族纪律）
+                    st["cash"] -= (amount + fee)
+                    st["positions"][code] = {
+                        "vol": vol, "buy_px": px, "buy_date": d.strftime("%Y-%m-%d"),
+                        "peak": px, "cost": round(amount + fee, 2), "last_px": px,
+                    }
+                    trades_today.append({
+                        "date": d.strftime("%Y-%m-%d"), "code": code, "side": "BUY",
+                        "vol": vol, "price": px, "amount": round(amount, 2),
+                        "fee": round(fee, 2), "pnl": 0.0, "reason": "PLAN_BUY",
+                        "hold_days": 0,
+                    })
+                    st["n_trades"] += 1
+                    mv += amount
                     continue
                 bar = self.panel.bar(d, code)
                 prev_close = bar.get("prev_close") if bar else None

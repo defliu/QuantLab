@@ -14,6 +14,8 @@
   - 卖出只由出场规则（MATURE/STOP/TP/TRAIL）触发，不是"掉出候选就卖"
 """
 import glob
+import io
+import json
 import os
 import re
 
@@ -44,6 +46,35 @@ def signal_path(cfg, date):
     return os.path.join(d, pats[0].format(date=date.strftime("%Y%m%d")))
 
 
+def load_plan_orders(path, cfg):
+    """读现链 plan.json 的定稿 orders → DataFrame[ts_code, score, plan_vol, plan_px, action]。
+
+    ★ 2026-11-05：现链信号不再是「候选池 + 按 top_n 补足」，而是执行壳真正下发的
+      定稿腿（vol/price 已由 rebalance_g2.py / rebalance_daily.py 算好）。
+      只消费 BUY 腿：SELL 腿由 engine 的分层出场规则（STOP/TP/TRAIL/MATURE）代理，
+      这是纸面侧与执行壳的已知口径差异（见 config/paper.yaml 口径边界）。
+      空 orders 返回**列齐全的空 DataFrame**，调用方据此「不新增买入」而非「清仓」。
+    """
+    with io.open(path, "r", encoding="utf-8-sig") as f:
+        j = json.load(f)
+    orders = j.get("orders") or []
+    rows = []
+    for i, o in enumerate(orders):
+        if str(o.get("action", "")).upper() != "BUY":
+            continue
+        try:
+            vol = int(o.get("vol") or 0)
+            px = float(o.get("price") or 0)
+        except (TypeError, ValueError):
+            continue
+        code = str(o.get("code") or "")
+        if not code or vol <= 0 or px <= 0:
+            continue
+        rows.append({"ts_code": code, "score": float(len(orders) - i),
+                     "plan_vol": vol, "plan_px": px, "action": "BUY"})
+    return pd.DataFrame(rows, columns=["ts_code", "score", "plan_vol", "plan_px", "action"])
+
+
 def load_candidates(cfg, date):
     """加载某日候选池，返回 DataFrame[ts_code, score, ...]，按 score 降序；无文件返回 None。
 
@@ -53,6 +84,9 @@ def load_candidates(cfg, date):
     p = signal_path(cfg, d)
     if not os.path.isfile(p):
         return None
+    if p.lower().endswith(".json"):
+        # ★ 2026-11-05 现链：计划是定稿 orders，不是候选池 CSV
+        return load_plan_orders(p, cfg)
     df = pd.read_csv(p, encoding="utf-8-sig", dtype={"ts_code": str})
     if len(df) == 0:
         return pd.DataFrame(columns=["ts_code", "score"])
@@ -84,6 +118,21 @@ def available_dates(cfg):
     d = os.path.join(ROOT, cfg["signal_dir"])
     if not os.path.isdir(d):
         return []
+    if cfg.get("plan_mode"):
+        # 现链计划文件名是 rebalance_<prefix>_<date>.[executed|plan].json，
+        # 日期在中间而非开头，旧「^(\d{8})<suffix>$」正则匹配不到。
+        rx = re.compile(r"(\d{8})")
+        out = []
+        for fn in os.listdir(d):
+            if not (fn.endswith(".executed.json") or fn.endswith(".plan.json")):
+                continue
+            m = rx.search(fn)
+            if m:
+                try:
+                    out.append(pd.Timestamp(m.group(1)))
+                except Exception:
+                    continue
+        return sorted(set(out))
     pats = cfg.get("signal_patterns") or [cfg["signal_pattern"]]
     out = []
     for p in pats:

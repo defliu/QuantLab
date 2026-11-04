@@ -11,6 +11,13 @@
 # 退出码：0=成功或无新交易日 / 1=执行失败 / 2=数据源异常
 # 注意：本文件含中文，必须保持 UTF-8 BOM（AGENTS.md 红线 T-20260903-015）
 
+# ★ 2026-11-05（AGENTS 硬规则「编辑被计划任务调用的脚本前先落停机开关」）：
+#   改 paper.yaml / paper/*.py / run_paper.py 期间先建 data/schedules/p16_chain_edit_off，
+#   验证通过后再删；否则 20:45 任务会拿半编辑脚本写 results/*.csv。
+if (Test-Path "D:\QuantLab\data\schedules\p16_chain_edit_off") {
+    exit 0
+}
+
 $ErrorActionPreference = "Continue"
 # 编码统一：Python 输出按 UTF-8 解码，避免 PowerShell 5.1 默认 ANSI 造成中文乱码
 $env:PYTHONIOENCODING = "utf-8"
