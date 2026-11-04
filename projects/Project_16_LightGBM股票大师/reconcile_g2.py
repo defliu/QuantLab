@@ -247,6 +247,12 @@ def build_report(date, c, hold_dates, backfilled):
         for code, pv in sorted(pos.items()):
             if code in ledger:
                 continue
+            # ★ 2026-11-04 修（对账假阳性）：QMT position 对当日已清仓票仍保留
+            #   vol=0 行，执行壳 POS 自报如实照抄 → 旧实现把每条清仓记录报成
+            #   「孤儿持仓 账户 0 股」，每有票清仓就固定误报一条「需人工裁决」。
+            #   孤儿语义 = 账户**有量**但三账本均无记录；0 股残留行不算。
+            if (pv.get("vol") or 0) <= 0:
+                continue
             if code in c["v13_ledger"]:
                 report["cross_strategy"].append(
                     {"code": code, "vol": pv["vol"], "owner": "v13",

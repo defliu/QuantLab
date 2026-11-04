@@ -150,6 +150,20 @@ check("T9 三账本均无 → 孤儿", len(r["orphans"]) == 1
       and r["orphans"][0]["code"] == "999999.SZ")
 check("T9 孤儿进 issues（de_guard_runner 可见）", any("孤儿" in i for i in r["issues"]))
 
+# T9 T9b 当日清仓残留行（QMT position 保留 vol=0）不得报成孤儿（2026-11-04 修）
+pos9b = dict(BASE_POS)
+pos9b["300223.SZ"] = {"vol": 0, "can": 0, "cost": 0}   # 当日止损清仓，账本已无此票
+r = build({"603529.SH": {"vol": 800, "cost": 19.1},
+           "603986.SH": {"vol": 100, "cost": 258.95}}, pos9b, mk_pos(True, 3))
+check("T9b vol=0 清仓残留不算孤儿", r["orphans"] == [])
+check("T9b vol=0 残留不进 issues", r["issues"] == [])
+pos9c = dict(BASE_POS)
+pos9c["600000.SH"] = {"vol": 0, "can": 0, "cost": 0}   # V1.3 当日清仓残留
+r = build(dict(BASE_LEDGER), pos9c, mk_pos(True, 4),
+          v13={"600519.SH": {"vol": 100, "cost": 1500.0}})
+check("T9c 他策略 vol=0 残留不进 cross_strategy",
+      r["cross_strategy"] == [] and r["orphans"] == [] and r["issues"] == [])
+
 # T10 POS 在但为空（真空仓）→ EMPTY_POSITIONS，不误报数据源不可用
 r = build({}, {}, mk_pos(True, 0))
 check("T10 真空仓标 EMPTY_POSITIONS", any("EMPTY_POSITIONS" in n for n in r["notes"]))
