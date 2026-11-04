@@ -1,0 +1,1265 @@
+{
+  "generated_at": "2026-11-04 23:54:39",
+  "dates": [
+    "20261029",
+    "20261030",
+    "20261102",
+    "20261103",
+    "20261104"
+  ],
+  "paths_accessed": [
+    "D:\\国金QMT交易端模拟\\userdata\\log",
+    "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2",
+    "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_v13",
+    "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\qmt_trade_log.csv",
+    "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\strategy_capital.json",
+    "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\schedules\\p16_close_20261104.md",
+    "D:\\QMT_POOL\\g2_bridge\\g2_trade_log.csv",
+    "D:\\QMT_POOL\\g2_bridge\\g2_strategy_capital.json",
+    "D:\\QuantLab\\projects\\Project_23_每日模拟盘\\results"
+  ],
+  "trade_client_touched": false,
+  "rows": [
+    {
+      "date": "20261029",
+      "strat": "g2",
+      "name": "G2 主号",
+      "model": "STRATEGY_P16_G2_EXEC",
+      "L1": {
+        "exists": true,
+        "fresh": true,
+        "mtime": "2026-10-29 09:40:04",
+        "deadline_hhmm": 950,
+        "orders_n": 3,
+        "buys": [
+          {
+            "action": "BUY",
+            "code": "603986.SH",
+            "vol": 100,
+            "price": 282.45,
+            "reason": "g2选股Top1(total=69.5)",
+            "strategy_order_id": "P16_20261029_0001"
+          },
+          {
+            "action": "BUY",
+            "code": "603529.SH",
+            "vol": 1500,
+            "price": 19.1,
+            "reason": "g2选股Top2(total=64.5)",
+            "strategy_order_id": "P16_20261029_0002"
+          },
+          {
+            "action": "BUY",
+            "code": "300223.SZ",
+            "vol": 200,
+            "price": 112.4,
+            "reason": "g2选股Top3(total=64.5)",
+            "strategy_order_id": "P16_20261029_0003"
+          }
+        ],
+        "sells": [],
+        "note": "g2 候选池 4 只（红线 60）",
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2\\rebalance_g2_20261029.plan.json"
+      },
+      "L2": {
+        "log_exists": true,
+        "log_path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261029.log",
+        "init_tags": [
+          "20261029-071051",
+          "20261029-100907",
+          "20261029-101028",
+          "20261029-101141",
+          "20261029-110923",
+          "20261029-124338",
+          "20261029-195335"
+        ],
+        "plan_lines": [],
+        "plan_legs_log": 0,
+        "orders": [],
+        "fills": [],
+        "stop_orders": [],
+        "fills_other_n": 0,
+        "exc_n": 9,
+        "exc_samples": [
+          "ValueError: invalid literal for int() with base 10: 'uct_'",
+          "ValueError: invalid literal for int() with base 10: 'uct_'",
+          "ValueError: invalid literal for int() with base 10: 'uct_'"
+        ],
+        "events": {
+          "HANDLEBAR-EXC": 9,
+          "INIT": 9,
+          "MODE": 3,
+          "OFFSESSION": 5,
+          "REJECT": 88,
+          "SKIP": 100,
+          "WARN": 1
+        }
+      },
+      "L3": {
+        "path": "D:\\QMT_POOL\\g2_bridge\\g2_trade_log.csv",
+        "exists": true,
+        "rows": [],
+        "rows_n": 0,
+        "backfill_n": 0,
+        "has_reason_col": true
+      },
+      "L4": {
+        "capital_path": "D:\\QMT_POOL\\g2_bridge\\g2_strategy_capital.json",
+        "capital": {
+          "account_id": "67014907",
+          "strategy": "Project_16_g2",
+          "capital": 93501.0,
+          "note": "reconcile 滚动 realized=-6499 float=0",
+          "updated_at": "2026-10-30 15:47:36"
+        },
+        "capital_date": "20261030",
+        "paper_nav": {
+          "rows": 52,
+          "last_date": "2026-11-04",
+          "last_total_asset": "84117.92",
+          "mtime": "2026-11-04 20:45:04"
+        },
+        "live_nav": {
+          "rows": 37,
+          "last_date": "2026-10-21",
+          "last_total_asset": "95245.82",
+          "mtime": "2026-10-22 09:28:01"
+        }
+      },
+      "plan_buy": [
+        "300223.SZ",
+        "603529.SH",
+        "603986.SH"
+      ],
+      "order_buy": [],
+      "fill_buy": [],
+      "ledger_buy": [],
+      "jaccard_plan_order": 0.0,
+      "jaccard_order_fill": null,
+      "jaccard_fill_ledger": null,
+      "price_bps": [],
+      "gaps": [
+        "L2_NO_ORDER",
+        "L2_EXC",
+        "L4_CAPITAL_STALE",
+        "L4_LIVE_NAV_STALE"
+      ]
+    },
+    {
+      "date": "20261029",
+      "strat": "v13",
+      "name": "V13 主号",
+      "model": "STRATEGY_P16_V13_EXEC",
+      "L1": {
+        "exists": true,
+        "fresh": false,
+        "mtime": "2026-10-29 12:48:11",
+        "deadline_hhmm": 946,
+        "orders_n": 1,
+        "buys": [
+          {
+            "action": "BUY",
+            "code": "603986.SH",
+            "vol": 100,
+            "price": 278.04,
+            "reason": "新晋"
+          }
+        ],
+        "sells": [],
+        "note": "v13 plan-only：供内置执行壳（passorder），未下单",
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_v13\\rebalance_v13_20261029.plan.json"
+      },
+      "L2": {
+        "log_exists": true,
+        "log_path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261029.log",
+        "init_tags": [
+          "20261029-194713",
+          "20261029-195336"
+        ],
+        "plan_lines": [],
+        "plan_legs_log": 0,
+        "orders": [],
+        "fills": [],
+        "stop_orders": [],
+        "fills_other_n": 0,
+        "exc_n": 0,
+        "exc_samples": [],
+        "events": {
+          "INIT": 2,
+          "OFFSESSION": 2
+        }
+      },
+      "L3": {
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\qmt_trade_log.csv",
+        "exists": true,
+        "rows": [],
+        "rows_n": 0,
+        "backfill_n": 0,
+        "has_reason_col": false
+      },
+      "L4": {
+        "capital_path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\strategy_capital.json",
+        "capital": {
+          "account_id": "67014907",
+          "start": 100000,
+          "realized": -16388.07,
+          "float_pnl": 0.0,
+          "capital": 83611.93,
+          "updated_at": "2026-11-04 19:49:15"
+        },
+        "capital_date": "20261104",
+        "paper_nav": {
+          "rows": 52,
+          "last_date": "2026-11-04",
+          "last_total_asset": "92944.76",
+          "mtime": "2026-11-04 20:45:04"
+        },
+        "live_nav": {
+          "rows": 38,
+          "last_date": "2026-10-20",
+          "last_total_asset": "83663.92",
+          "mtime": "2026-10-22 09:28:03"
+        }
+      },
+      "plan_buy": [
+        "603986.SH"
+      ],
+      "order_buy": [],
+      "fill_buy": [],
+      "ledger_buy": [],
+      "jaccard_plan_order": 0.0,
+      "jaccard_order_fill": null,
+      "jaccard_fill_ledger": null,
+      "price_bps": [],
+      "gaps": [
+        "L1_STALE_PLAN",
+        "L2_NO_ORDER",
+        "L4_CAPITAL_STALE",
+        "L4_LIVE_NAV_STALE"
+      ]
+    },
+    {
+      "date": "20261030",
+      "strat": "g2",
+      "name": "G2 主号",
+      "model": "STRATEGY_P16_G2_EXEC",
+      "L1": {
+        "exists": true,
+        "fresh": false,
+        "mtime": "2026-10-30 19:22:35",
+        "deadline_hhmm": 950,
+        "orders_n": 1,
+        "buys": [],
+        "sells": [
+          {
+            "action": "SELL",
+            "code": "603529.SH",
+            "vol": 100,
+            "price": 19.58,
+            "reason": "动态等权超配减仓(目标市值15584)",
+            "strategy_order_id": "P16_20261030_0001"
+          }
+        ],
+        "note": "g2 候选池 4 只（红线 60）",
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2\\rebalance_g2_20261030.plan.json"
+      },
+      "L2": {
+        "log_exists": true,
+        "log_path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261030.log",
+        "init_tags": [
+          "20261029-195335",
+          "20261030-140212"
+        ],
+        "plan_lines": [
+          {
+            "sid": "g2-20261030-23af1b58",
+            "legs": "2",
+            "raw": "ok sid=g2-20261030-23af1b58 n=2 legs=2"
+          }
+        ],
+        "plan_legs_log": 2,
+        "orders": [
+          {
+            "side": "BUY",
+            "code": "603529.SH",
+            "vol": 800,
+            "px": 19.23,
+            "remark": "g2-20261030-23af1b58-1",
+            "is_stop": false
+          },
+          {
+            "side": "BUY",
+            "code": "300223.SZ",
+            "vol": 100,
+            "px": 115.3,
+            "remark": "g2-20261030-23af1b58-2",
+            "is_stop": false
+          }
+        ],
+        "fills": [
+          {
+            "code": "603529.SH",
+            "side": "",
+            "vol": 300,
+            "px": 19.26,
+            "remark": "",
+            "is_stop": false
+          },
+          {
+            "code": "603529.SH",
+            "side": "",
+            "vol": 500,
+            "px": 19.27,
+            "remark": "",
+            "is_stop": false
+          },
+          {
+            "code": "300223.SZ",
+            "side": "",
+            "vol": 100,
+            "px": 113.83,
+            "remark": "",
+            "is_stop": false
+          }
+        ],
+        "stop_orders": [],
+        "fills_other_n": 3,
+        "exc_n": 0,
+        "exc_samples": [],
+        "events": {
+          "FILL": 3,
+          "FILL?": 3,
+          "INIT": 4,
+          "OFFSESSION": 6,
+          "ORDER": 2,
+          "PLAN": 1,
+          "REJECT": 10,
+          "SKIP": 21,
+          "WARN": 2
+        }
+      },
+      "L3": {
+        "path": "D:\\QMT_POOL\\g2_bridge\\g2_trade_log.csv",
+        "exists": true,
+        "rows": [
+          {
+            "time": "2026-10-30 10:10:11",
+            "code": "603529.SH",
+            "side": "BUY",
+            "vol": "300",
+            "price": "19.26",
+            "reason": "exec_shell_backfill",
+            "remark": "exec:g2-20261030-23af1b58",
+            "is_backfill": true
+          },
+          {
+            "time": "2026-10-30 10:10:11",
+            "code": "603529.SH",
+            "side": "BUY",
+            "vol": "500",
+            "price": "19.27",
+            "reason": "exec_shell_backfill",
+            "remark": "exec:g2-20261030-23af1b58",
+            "is_backfill": true
+          },
+          {
+            "time": "2026-10-30 10:10:11",
+            "code": "300223.SZ",
+            "side": "BUY",
+            "vol": "100",
+            "price": "113.83",
+            "reason": "exec_shell_backfill",
+            "remark": "exec:g2-20261030-23af1b58",
+            "is_backfill": true
+          }
+        ],
+        "rows_n": 3,
+        "backfill_n": 3,
+        "has_reason_col": true
+      },
+      "L4": {
+        "capital_path": "D:\\QMT_POOL\\g2_bridge\\g2_strategy_capital.json",
+        "capital": {
+          "account_id": "67014907",
+          "strategy": "Project_16_g2",
+          "capital": 93501.0,
+          "note": "reconcile 滚动 realized=-6499 float=0",
+          "updated_at": "2026-10-30 15:47:36"
+        },
+        "capital_date": "20261030",
+        "paper_nav": {
+          "rows": 52,
+          "last_date": "2026-11-04",
+          "last_total_asset": "84117.92",
+          "mtime": "2026-11-04 20:45:04"
+        },
+        "live_nav": {
+          "rows": 37,
+          "last_date": "2026-10-21",
+          "last_total_asset": "95245.82",
+          "mtime": "2026-10-22 09:28:01"
+        }
+      },
+      "plan_buy": [],
+      "order_buy": [
+        "300223.SZ",
+        "603529.SH"
+      ],
+      "fill_buy": [
+        "300223.SZ",
+        "603529.SH"
+      ],
+      "ledger_buy": [
+        "300223.SZ",
+        "603529.SH"
+      ],
+      "jaccard_plan_order": 0.0,
+      "jaccard_order_fill": 1.0,
+      "jaccard_fill_ledger": 1.0,
+      "price_bps": [],
+      "gaps": [
+        "L1_STALE_PLAN",
+        "L2_PLAN_MISMATCH",
+        "L3_ALL_BACKFILL",
+        "L4_LIVE_NAV_STALE"
+      ]
+    },
+    {
+      "date": "20261030",
+      "strat": "v13",
+      "name": "V13 主号",
+      "model": "STRATEGY_P16_V13_EXEC",
+      "L1": {
+        "exists": true,
+        "fresh": false,
+        "mtime": "2026-11-01 17:47:47",
+        "deadline_hhmm": 946,
+        "orders_n": 3,
+        "buys": [
+          {
+            "action": "BUY",
+            "code": "000906.SZ",
+            "vol": 5200,
+            "price": 5.2,
+            "reason": "新晋"
+          },
+          {
+            "action": "BUY",
+            "code": "301173.SZ",
+            "vol": 900,
+            "price": 28.29,
+            "reason": "新晋"
+          },
+          {
+            "action": "BUY",
+            "code": "300851.SZ",
+            "vol": 1200,
+            "price": 21.7,
+            "reason": "新晋"
+          }
+        ],
+        "sells": [],
+        "note": "v13 plan-only：供内置执行壳（passorder），未下单",
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_v13\\rebalance_v13_20261030.plan.json"
+      },
+      "L2": {
+        "log_exists": true,
+        "log_path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261030.log",
+        "init_tags": [
+          "20261029-195336",
+          "20261030-094150",
+          "20261030-140213"
+        ],
+        "plan_lines": [],
+        "plan_legs_log": 0,
+        "orders": [],
+        "fills": [],
+        "stop_orders": [],
+        "fills_other_n": 3,
+        "exc_n": 0,
+        "exc_samples": [],
+        "events": {
+          "FILL?": 6,
+          "INIT": 4,
+          "OFFSESSION": 6,
+          "REJECT": 6,
+          "SKIP": 16
+        }
+      },
+      "L3": {
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\qmt_trade_log.csv",
+        "exists": true,
+        "rows": [],
+        "rows_n": 0,
+        "backfill_n": 0,
+        "has_reason_col": false
+      },
+      "L4": {
+        "capital_path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\strategy_capital.json",
+        "capital": {
+          "account_id": "67014907",
+          "start": 100000,
+          "realized": -16388.07,
+          "float_pnl": 0.0,
+          "capital": 83611.93,
+          "updated_at": "2026-11-04 19:49:15"
+        },
+        "capital_date": "20261104",
+        "paper_nav": {
+          "rows": 52,
+          "last_date": "2026-11-04",
+          "last_total_asset": "92944.76",
+          "mtime": "2026-11-04 20:45:04"
+        },
+        "live_nav": {
+          "rows": 38,
+          "last_date": "2026-10-20",
+          "last_total_asset": "83663.92",
+          "mtime": "2026-10-22 09:28:03"
+        }
+      },
+      "plan_buy": [
+        "000906.SZ",
+        "300851.SZ",
+        "301173.SZ"
+      ],
+      "order_buy": [],
+      "fill_buy": [],
+      "ledger_buy": [],
+      "jaccard_plan_order": 0.0,
+      "jaccard_order_fill": null,
+      "jaccard_fill_ledger": null,
+      "price_bps": [],
+      "gaps": [
+        "L1_STALE_PLAN",
+        "L2_NO_ORDER",
+        "L4_CAPITAL_STALE",
+        "L4_LIVE_NAV_STALE"
+      ]
+    },
+    {
+      "date": "20261102",
+      "strat": "g2",
+      "name": "G2 主号",
+      "model": "STRATEGY_P16_G2_EXEC",
+      "L1": {
+        "exists": true,
+        "fresh": true,
+        "mtime": "2026-11-02 09:40:10",
+        "deadline_hhmm": 950,
+        "orders_n": 1,
+        "buys": [
+          {
+            "action": "BUY",
+            "code": "603986.SH",
+            "vol": 100,
+            "price": 261.1,
+            "reason": "g2选股Top1(total=69.5)",
+            "strategy_order_id": "P16_20261102_0001"
+          }
+        ],
+        "sells": [],
+        "note": "g2 候选池 4 只（红线 60）",
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2\\rebalance_g2_20261102.plan.json"
+      },
+      "L2": {
+        "log_exists": true,
+        "log_path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261102.log",
+        "init_tags": [
+          "20261030-180615",
+          "20261102-111857"
+        ],
+        "plan_lines": [
+          {
+            "sid": "g2-20261102-bfa7dfda",
+            "legs": "1",
+            "raw": "ok sid=g2-20261102-bfa7dfda n=1 legs=1"
+          }
+        ],
+        "plan_legs_log": 1,
+        "orders": [
+          {
+            "side": "BUY",
+            "code": "603986.SH",
+            "vol": 100,
+            "px": 261.1,
+            "remark": "g2-20261102-bfa7dfda-1",
+            "is_stop": false
+          }
+        ],
+        "fills": [],
+        "stop_orders": [],
+        "fills_other_n": 1,
+        "exc_n": 0,
+        "exc_samples": [],
+        "events": {
+          "FILL?": 3,
+          "INIT": 5,
+          "OFFSESSION": 7,
+          "ORDER": 1,
+          "PLAN": 1,
+          "POS": 21,
+          "REJECT": 11,
+          "SKIP": 104,
+          "WARN": 1
+        }
+      },
+      "L3": {
+        "path": "D:\\QMT_POOL\\g2_bridge\\g2_trade_log.csv",
+        "exists": true,
+        "rows": [
+          {
+            "time": "2026-11-02 09:50:00",
+            "code": "603986.SH",
+            "side": "BUY",
+            "vol": "100",
+            "price": "258.95",
+            "reason": "exec_shell_backfill",
+            "remark": "exec:g2-20261102-bfa7dfda",
+            "is_backfill": true
+          }
+        ],
+        "rows_n": 1,
+        "backfill_n": 1,
+        "has_reason_col": true
+      },
+      "L4": {
+        "capital_path": "D:\\QMT_POOL\\g2_bridge\\g2_strategy_capital.json",
+        "capital": {
+          "account_id": "67014907",
+          "strategy": "Project_16_g2",
+          "capital": 93501.0,
+          "note": "reconcile 滚动 realized=-6499 float=0",
+          "updated_at": "2026-10-30 15:47:36"
+        },
+        "capital_date": "20261030",
+        "paper_nav": {
+          "rows": 52,
+          "last_date": "2026-11-04",
+          "last_total_asset": "84117.92",
+          "mtime": "2026-11-04 20:45:04"
+        },
+        "live_nav": {
+          "rows": 37,
+          "last_date": "2026-10-21",
+          "last_total_asset": "95245.82",
+          "mtime": "2026-10-22 09:28:01"
+        }
+      },
+      "plan_buy": [
+        "603986.SH"
+      ],
+      "order_buy": [
+        "603986.SH"
+      ],
+      "fill_buy": [],
+      "ledger_buy": [
+        "603986.SH"
+      ],
+      "jaccard_plan_order": 1.0,
+      "jaccard_order_fill": 0.0,
+      "jaccard_fill_ledger": 0.0,
+      "price_bps": [],
+      "gaps": [
+        "L2_NO_FILL",
+        "L3_ALL_BACKFILL",
+        "L4_CAPITAL_STALE",
+        "L4_LIVE_NAV_STALE"
+      ]
+    },
+    {
+      "date": "20261102",
+      "strat": "v13",
+      "name": "V13 主号",
+      "model": "STRATEGY_P16_V13_EXEC",
+      "L1": {
+        "exists": true,
+        "fresh": true,
+        "mtime": "2026-11-02 09:42:06",
+        "deadline_hhmm": 946,
+        "orders_n": 0,
+        "buys": [],
+        "sells": [],
+        "note": "v13 plan-only：供内置执行壳（passorder），未下单",
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_v13\\rebalance_v13_20261102.plan.json"
+      },
+      "L2": {
+        "log_exists": true,
+        "log_path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261102.log",
+        "init_tags": [
+          "20261030-180615",
+          "20261102-111857"
+        ],
+        "plan_lines": [],
+        "plan_legs_log": 0,
+        "orders": [],
+        "fills": [],
+        "stop_orders": [],
+        "fills_other_n": 1,
+        "exc_n": 0,
+        "exc_samples": [],
+        "events": {
+          "FILL?": 3,
+          "INIT": 5,
+          "OFFSESSION": 7,
+          "POS": 18,
+          "REJECT": 12,
+          "SKIP": 217
+        }
+      },
+      "L3": {
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\qmt_trade_log.csv",
+        "exists": true,
+        "rows": [],
+        "rows_n": 0,
+        "backfill_n": 0,
+        "has_reason_col": false
+      },
+      "L4": {
+        "capital_path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\strategy_capital.json",
+        "capital": {
+          "account_id": "67014907",
+          "start": 100000,
+          "realized": -16388.07,
+          "float_pnl": 0.0,
+          "capital": 83611.93,
+          "updated_at": "2026-11-04 19:49:15"
+        },
+        "capital_date": "20261104",
+        "paper_nav": {
+          "rows": 52,
+          "last_date": "2026-11-04",
+          "last_total_asset": "92944.76",
+          "mtime": "2026-11-04 20:45:04"
+        },
+        "live_nav": {
+          "rows": 38,
+          "last_date": "2026-10-20",
+          "last_total_asset": "83663.92",
+          "mtime": "2026-10-22 09:28:03"
+        }
+      },
+      "plan_buy": [],
+      "order_buy": [],
+      "fill_buy": [],
+      "ledger_buy": [],
+      "jaccard_plan_order": null,
+      "jaccard_order_fill": null,
+      "jaccard_fill_ledger": null,
+      "price_bps": [],
+      "gaps": [
+        "L4_CAPITAL_STALE",
+        "L4_LIVE_NAV_STALE"
+      ]
+    },
+    {
+      "date": "20261103",
+      "strat": "g2",
+      "name": "G2 主号",
+      "model": "STRATEGY_P16_G2_EXEC",
+      "L1": {
+        "exists": true,
+        "fresh": true,
+        "mtime": "2026-11-03 09:40:02",
+        "deadline_hhmm": 950,
+        "orders_n": 0,
+        "buys": [],
+        "sells": [],
+        "note": "g2 候选数据日 20261102 落后于增量库最新日 20261023（09:25 候选生成失败？），宁缺毋滥中止，绝不用过期候选",
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2\\rebalance_g2_20261103.plan.json"
+      },
+      "L2": {
+        "log_exists": true,
+        "log_path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261103.log",
+        "init_tags": [
+          "20261102-111857",
+          "20261103-155657"
+        ],
+        "plan_lines": [],
+        "plan_legs_log": 0,
+        "orders": [],
+        "fills": [],
+        "stop_orders": [],
+        "fills_other_n": 0,
+        "exc_n": 0,
+        "exc_samples": [],
+        "events": {
+          "INIT": 4,
+          "OFFSESSION": 4,
+          "POS": 21,
+          "SIG": 1,
+          "SKIP": 93
+        }
+      },
+      "L3": {
+        "path": "D:\\QMT_POOL\\g2_bridge\\g2_trade_log.csv",
+        "exists": true,
+        "rows": [],
+        "rows_n": 0,
+        "backfill_n": 0,
+        "has_reason_col": true
+      },
+      "L4": {
+        "capital_path": "D:\\QMT_POOL\\g2_bridge\\g2_strategy_capital.json",
+        "capital": {
+          "account_id": "67014907",
+          "strategy": "Project_16_g2",
+          "capital": 93501.0,
+          "note": "reconcile 滚动 realized=-6499 float=0",
+          "updated_at": "2026-10-30 15:47:36"
+        },
+        "capital_date": "20261030",
+        "paper_nav": {
+          "rows": 52,
+          "last_date": "2026-11-04",
+          "last_total_asset": "84117.92",
+          "mtime": "2026-11-04 20:45:04"
+        },
+        "live_nav": {
+          "rows": 37,
+          "last_date": "2026-10-21",
+          "last_total_asset": "95245.82",
+          "mtime": "2026-10-22 09:28:01"
+        }
+      },
+      "plan_buy": [],
+      "order_buy": [],
+      "fill_buy": [],
+      "ledger_buy": [],
+      "jaccard_plan_order": null,
+      "jaccard_order_fill": null,
+      "jaccard_fill_ledger": null,
+      "price_bps": [],
+      "gaps": [
+        "L4_CAPITAL_STALE",
+        "L4_LIVE_NAV_STALE"
+      ]
+    },
+    {
+      "date": "20261103",
+      "strat": "v13",
+      "name": "V13 主号",
+      "model": "STRATEGY_P16_V13_EXEC",
+      "L1": {
+        "exists": true,
+        "fresh": true,
+        "mtime": "2026-11-03 09:42:05",
+        "deadline_hhmm": 946,
+        "orders_n": 5,
+        "buys": [
+          {
+            "action": "BUY",
+            "code": "000906.SZ",
+            "vol": 3100,
+            "price": 5.19,
+            "reason": "新晋"
+          },
+          {
+            "action": "BUY",
+            "code": "603558.SH",
+            "vol": 1400,
+            "price": 11.39,
+            "reason": "新晋"
+          },
+          {
+            "action": "BUY",
+            "code": "600489.SH",
+            "vol": 800,
+            "price": 19.04,
+            "reason": "新晋"
+          },
+          {
+            "action": "BUY",
+            "code": "300910.SZ",
+            "vol": 700,
+            "price": 21.09,
+            "reason": "新晋"
+          },
+          {
+            "action": "BUY",
+            "code": "300851.SZ",
+            "vol": 700,
+            "price": 20.67,
+            "reason": "新晋"
+          }
+        ],
+        "sells": [],
+        "note": "v13 plan-only：供内置执行壳（passorder），未下单",
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_v13\\rebalance_v13_20261103.plan.json"
+      },
+      "L2": {
+        "log_exists": true,
+        "log_path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261103.log",
+        "init_tags": [
+          "20261102-111857",
+          "20261103-155701"
+        ],
+        "plan_lines": [],
+        "plan_legs_log": 0,
+        "orders": [],
+        "fills": [],
+        "stop_orders": [],
+        "fills_other_n": 0,
+        "exc_n": 0,
+        "exc_samples": [],
+        "events": {
+          "INIT": 4,
+          "OFFSESSION": 4,
+          "POS": 21,
+          "SKIP": 94
+        }
+      },
+      "L3": {
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\qmt_trade_log.csv",
+        "exists": true,
+        "rows": [],
+        "rows_n": 0,
+        "backfill_n": 0,
+        "has_reason_col": false
+      },
+      "L4": {
+        "capital_path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\strategy_capital.json",
+        "capital": {
+          "account_id": "67014907",
+          "start": 100000,
+          "realized": -16388.07,
+          "float_pnl": 0.0,
+          "capital": 83611.93,
+          "updated_at": "2026-11-04 19:49:15"
+        },
+        "capital_date": "20261104",
+        "paper_nav": {
+          "rows": 52,
+          "last_date": "2026-11-04",
+          "last_total_asset": "92944.76",
+          "mtime": "2026-11-04 20:45:04"
+        },
+        "live_nav": {
+          "rows": 38,
+          "last_date": "2026-10-20",
+          "last_total_asset": "83663.92",
+          "mtime": "2026-10-22 09:28:03"
+        }
+      },
+      "plan_buy": [
+        "000906.SZ",
+        "300851.SZ",
+        "300910.SZ",
+        "600489.SH",
+        "603558.SH"
+      ],
+      "order_buy": [],
+      "fill_buy": [],
+      "ledger_buy": [],
+      "jaccard_plan_order": 0.0,
+      "jaccard_order_fill": null,
+      "jaccard_fill_ledger": null,
+      "price_bps": [],
+      "gaps": [
+        "L2_NO_ORDER",
+        "L4_CAPITAL_STALE",
+        "L4_LIVE_NAV_STALE"
+      ]
+    },
+    {
+      "date": "20261104",
+      "strat": "g2",
+      "name": "G2 主号",
+      "model": "STRATEGY_P16_G2_EXEC",
+      "L1": {
+        "exists": true,
+        "fresh": true,
+        "mtime": "2026-11-04 09:40:02",
+        "deadline_hhmm": 950,
+        "orders_n": 0,
+        "buys": [],
+        "sells": [],
+        "note": "g2 候选池 1 只（红线 60）",
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2\\rebalance_g2_20261104.plan.json"
+      },
+      "L2": {
+        "log_exists": true,
+        "log_path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261104.log",
+        "init_tags": [
+          "20261103-155657",
+          "20261104-090931",
+          "20261104-121808"
+        ],
+        "plan_lines": [],
+        "plan_legs_log": 0,
+        "orders": [],
+        "fills": [],
+        "stop_orders": [
+          {
+            "side": "SELL",
+            "code": "300223.SZ",
+            "vol": 100,
+            "px": 102.61,
+            "remark": "12d3356eST",
+            "is_stop": true
+          }
+        ],
+        "fills_other_n": 3,
+        "exc_n": 0,
+        "exc_samples": [],
+        "events": {
+          "FILL?": 3,
+          "INIT": 3,
+          "OFFSESSION": 6,
+          "OTHER": 2,
+          "POS": 60,
+          "REJECT": 10,
+          "SKIP": 221,
+          "STOP": 1,
+          "STOP-ORDER": 1
+        }
+      },
+      "L3": {
+        "path": "D:\\QMT_POOL\\g2_bridge\\g2_trade_log.csv",
+        "exists": true,
+        "rows": [
+          {
+            "time": "2026-11-04 09:58:41",
+            "code": "300223.SZ",
+            "side": "SELL",
+            "vol": "100",
+            "price": "102.91",
+            "reason": "stop_backfill",
+            "remark": "exec:g2-20261104-12d3356e",
+            "is_backfill": true
+          }
+        ],
+        "rows_n": 1,
+        "backfill_n": 1,
+        "has_reason_col": true
+      },
+      "L4": {
+        "capital_path": "D:\\QMT_POOL\\g2_bridge\\g2_strategy_capital.json",
+        "capital": {
+          "account_id": "67014907",
+          "strategy": "Project_16_g2",
+          "capital": 93501.0,
+          "note": "reconcile 滚动 realized=-6499 float=0",
+          "updated_at": "2026-10-30 15:47:36"
+        },
+        "capital_date": "20261030",
+        "paper_nav": {
+          "rows": 52,
+          "last_date": "2026-11-04",
+          "last_total_asset": "84117.92",
+          "mtime": "2026-11-04 20:45:04"
+        },
+        "live_nav": {
+          "rows": 37,
+          "last_date": "2026-10-21",
+          "last_total_asset": "95245.82",
+          "mtime": "2026-10-22 09:28:01"
+        }
+      },
+      "plan_buy": [],
+      "order_buy": [],
+      "fill_buy": [],
+      "ledger_buy": [],
+      "jaccard_plan_order": null,
+      "jaccard_order_fill": null,
+      "jaccard_fill_ledger": null,
+      "price_bps": [],
+      "gaps": [
+        "L3_ALL_BACKFILL",
+        "L4_CAPITAL_STALE",
+        "L4_LIVE_NAV_STALE"
+      ]
+    },
+    {
+      "date": "20261104",
+      "strat": "v13",
+      "name": "V13 主号",
+      "model": "STRATEGY_P16_V13_EXEC",
+      "L1": {
+        "exists": true,
+        "fresh": true,
+        "mtime": "2026-11-04 09:42:05",
+        "deadline_hhmm": 946,
+        "orders_n": 2,
+        "buys": [
+          {
+            "action": "BUY",
+            "code": "603558.SH",
+            "vol": 3500,
+            "price": 11.53,
+            "reason": "新晋"
+          },
+          {
+            "action": "BUY",
+            "code": "603165.SH",
+            "vol": 3400,
+            "price": 11.77,
+            "reason": "新晋"
+          }
+        ],
+        "sells": [],
+        "note": "v13 plan-only：供内置执行壳（passorder），未下单",
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_v13\\rebalance_v13_20261104.plan.json"
+      },
+      "L2": {
+        "log_exists": true,
+        "log_path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261104.log",
+        "init_tags": [
+          "20261103-155701",
+          "20261104-090932",
+          "20261104-121808"
+        ],
+        "plan_lines": [
+          {
+            "sid": "v13-20261104-1609118d",
+            "legs": "2",
+            "raw": "ok sid=v13-20261104-1609118d n=2 legs=2"
+          }
+        ],
+        "plan_legs_log": 2,
+        "orders": [
+          {
+            "side": "BUY",
+            "code": "603558.SH",
+            "vol": 3500,
+            "px": 11.53,
+            "remark": "v13-20261104-1609118d-1",
+            "is_stop": false
+          },
+          {
+            "side": "BUY",
+            "code": "603165.SH",
+            "vol": 3400,
+            "px": 11.77,
+            "remark": "v13-20261104-1609118d-2",
+            "is_stop": false
+          }
+        ],
+        "fills": [
+          {
+            "code": "603165.SH",
+            "side": "BUY",
+            "vol": 3400,
+            "px": 11.79,
+            "remark": "1609118d-2",
+            "is_stop": false
+          },
+          {
+            "code": "603558.SH",
+            "side": "BUY",
+            "vol": 3500,
+            "px": 11.52,
+            "remark": "1609118d-1",
+            "is_stop": false
+          }
+        ],
+        "stop_orders": [],
+        "fills_other_n": 1,
+        "exc_n": 0,
+        "exc_samples": [],
+        "events": {
+          "FILL": 2,
+          "FILL?": 1,
+          "INIT": 3,
+          "OFFSESSION": 6,
+          "ORDER": 2,
+          "PLAN": 1,
+          "POS": 60,
+          "REJECT": 12,
+          "REPORT": 1,
+          "SIG": 2,
+          "SKIP": 5
+        }
+      },
+      "L3": {
+        "path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\qmt_trade_log.csv",
+        "exists": true,
+        "rows": [
+          {
+            "time": "2026-11-04 09:46:11",
+            "code": "603165.SH",
+            "side": "BUY",
+            "vol": "3400",
+            "price": "11.79",
+            "reason": "",
+            "remark": "",
+            "is_backfill": false
+          },
+          {
+            "time": "2026-11-04 09:46:11",
+            "code": "603558.SH",
+            "side": "BUY",
+            "vol": "3500",
+            "price": "11.52",
+            "reason": "",
+            "remark": "",
+            "is_backfill": false
+          }
+        ],
+        "rows_n": 2,
+        "backfill_n": 0,
+        "has_reason_col": false
+      },
+      "L4": {
+        "capital_path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\strategy_capital.json",
+        "capital": {
+          "account_id": "67014907",
+          "start": 100000,
+          "realized": -16388.07,
+          "float_pnl": 0.0,
+          "capital": 83611.93,
+          "updated_at": "2026-11-04 19:49:15"
+        },
+        "capital_date": "20261104",
+        "paper_nav": {
+          "rows": 52,
+          "last_date": "2026-11-04",
+          "last_total_asset": "92944.76",
+          "mtime": "2026-11-04 20:45:04"
+        },
+        "live_nav": {
+          "rows": 38,
+          "last_date": "2026-10-20",
+          "last_total_asset": "83663.92",
+          "mtime": "2026-10-22 09:28:03"
+        }
+      },
+      "plan_buy": [
+        "603165.SH",
+        "603558.SH"
+      ],
+      "order_buy": [
+        "603165.SH",
+        "603558.SH"
+      ],
+      "fill_buy": [
+        "603165.SH",
+        "603558.SH"
+      ],
+      "ledger_buy": [
+        "603165.SH",
+        "603558.SH"
+      ],
+      "jaccard_plan_order": 1.0,
+      "jaccard_order_fill": 1.0,
+      "jaccard_fill_ledger": 1.0,
+      "price_bps": [
+        {
+          "code": "603558.SH",
+          "plan_px": 11.53,
+          "fill_px": 11.52,
+          "bps": -8.7
+        },
+        {
+          "code": "603165.SH",
+          "plan_px": 11.77,
+          "fill_px": 11.79,
+          "bps": 17.0
+        }
+      ],
+      "gaps": [
+        "L4_LIVE_NAV_STALE"
+      ]
+    }
+  ]
+}
