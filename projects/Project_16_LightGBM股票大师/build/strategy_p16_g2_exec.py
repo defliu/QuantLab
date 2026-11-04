@@ -17,13 +17,15 @@ r"""STRATEGY_P16_G2_EXEC —— 外部模型信号的 QMT 内执行壳（2026-10-29 立）。
      进程重启也不会重复下单（账户委托是真相源，不依赖内存）；
   5. 只执行计划里出现的代码：**绝不**清理「不在计划里的持仓」（那是别的策略的票）；
   6. 卖腿按账户可卖量夹取；买腿总额不得超过 CAPITAL_BASE（防计划损坏导致超量买入）；
-  7. 任何异常只打印，不抛出——绝不能把异常冒到 QMT 引擎里去。
+  7. 任何异常只打印，不抛出——绝不能把异常冒到 QMT 引擎里去；
+  8. 止损腿（2026-11-04，T-20261103-002）：只评估信封下发的 stop_watch（外部按各自账本
+     算好的成本/持有天数），盘中触线 -7% 卖出；同账号多策略，壳内**零归属推断**。
 
 部署：`python build_p16_g2_exec.py` → `build/strategy_p16_g2_exec.py`（GBK）→
 `qmt_autodeploy.py --product ... --model STRATEGY_P16_G2_EXEC --qmt-dir D:\QMT交易端模拟`。
 **新模型名需先在客户端手工注册一次**（任意内容的同名策略即可）。
 """
-BUILD_TAG = "20261103-155657"
+BUILD_TAG = "20261104-090931"
 
 import time
 
@@ -33,7 +35,7 @@ SCHEMA = "p16.signal.v1"
 SIGNAL_URL = "http://127.0.0.1:58610/signal/g2"
 REPORT_URL = SIGNAL_URL.replace("/signal", "/report")   # 成交回写账本（hub 落 CSV）
 ACCOUNT_ID = "67014907"
-CAPITAL_BASE = 100000.0          # builder 覆盖
+CAPITAL_BASE = 100000.0          # 与 config/capital_allocation.yaml 的 g2_bridge 一致
 DRY_RUN = False                 # builder --live 覆盖
 # ★ 执行窗口：必须与回测口径一致。G2 的回测成交价取「开盘价」，实盘既有确认口径是
 #   09:50 触发（原换仓时点）、09:58 未成则当日放弃——见 build/strategy_p16_g2_selfcontained.py
@@ -45,6 +47,13 @@ POLL_MIN_SEC = 5.0               # handlebar 内最小轮询间隔
 HTTP_TIMEOUT = 2.0               # 拉信号超时（绝不允许拖住 handlebar）
 MAX_SIGNAL_AGE_SEC = 600         # 信号超过 10 分钟即视为过期
 PRICE_TOLERANCE = 1.02           # 买腿总额允许上浮 2%（价格漂移）
+
+# ---- 止损腿（2026-11-04 立，T-20261103-002：恢复回测/桥既定的 -7% 止损）----
+# 口径出处：回测 scan_rotate「买入日起第 2 个交易日起判、破 cost×(1-7%) 卖」+ 桥自包含版
+# _check_risk 的盘中 tick 触发（get_full_tick lastPrice、T+1 卫生、ret==0 才记防重）。
+# 归属/成本/天数**全部由外部算好**随信封下发（外部各臂账本 → 计划 stop_watch → hub 透传），
+# 本壳只做「取行情 → 比线 → 卖」，绝不扫账户全量持仓（那是别人的票）。
+STOP_LOSS_PCT = 0.07          # 与 P16 系回测/桥同口径（AGENTS：P16 例外 -7%，严于全局 8%）
 
 # passorder 常量（与 G2 自包含版一致：prType=5 最新价，第8参 remark，第9参 2，第11参 C）
 OP_BUY = 23
@@ -71,6 +80,9 @@ _g = {
     "n_legs": 0,
     "pos_ts": 0.0,        # 上次持仓自报时刻
     "pos_sig": None,      # 上次持仓指纹（变化即自报）
+    "stop_sold": set(),   # 当日已触发止损的 code（ret==0 才记，失败下轮重试——桥 _g_risk_sold 口径）
+    "stop_sold_day": "",  # stop_sold 所属交易日（跨日清零，客户端连跑多日不清进程）
+    "last_stop_info": "", # 上次止损评估备注（变化才打日志）
 }
 
 
@@ -535,6 +547,136 @@ def plan_legs(env, today, hhmm, positions, applied_sids, dry_run):
 
 
 # ============================================================
+# 止损腿（2026-11-04，T-20261103-002）
+# ============================================================
+def stop_plan(watch, ticks, positions, sold_codes, sid, stop_pct=None):
+    """把信封 stop_watch + 最新 tick 转成止损卖腿（纯函数，离线可测）。
+
+    watch:      信封里的 stop_watch 列表（code/vol/cost/buy_date/held_days/armed）
+    ticks:      {code: {"lastPrice": float}}（C.get_full_tick 返回形态）
+    positions:  {code: {"vol","can_use","cost"}}（账户持仓，可卖夹取）
+    sold_codes: 当日已触发过止损的 code 集合
+    返回 (legs, notes)：legs 为空时 notes 是留痕原因（不静默）。
+
+    口径（照抄回测 scan_rotate + 桥 _check_risk）：
+      · armed=False（买入起不足 2 个交易日）→ 不评估（回测 day-2 起判）；
+      · cost<=0 / 账户可卖<=0 → 跳过（T+1 卫生，桥 T-20260907-002 同款）；
+      · lastPrice <= cost×(1-STOP_LOSS_PCT) → SELL；
+      · 数量 = min(信封 vol, 账户可卖) 向下取整到整百；夹成 0 则留痕跳过。
+    """
+    pct = STOP_LOSS_PCT if stop_pct is None else stop_pct
+    legs = []
+    notes = []
+    sold = sold_codes or set()
+    for w in watch or []:
+        code = str(w.get("code") or "")
+        try:
+            vol = int(w.get("vol") or 0)
+            cost = float(w.get("cost") or 0.0)
+        except Exception:
+            continue
+        if not code or vol <= 0 or cost <= 0:
+            continue
+        if not w.get("armed"):
+            continue
+        if code in sold:
+            continue
+        tick = (ticks or {}).get(code) or {}
+        try:
+            last = float(tick.get("lastPrice") or 0)
+        except Exception:
+            last = 0.0
+        if last <= 0:
+            continue
+        can = int(((positions or {}).get(code) or {}).get("can_use") or 0)
+        if can <= 0:
+            notes.append("SKIP %s 可卖0(T+1锁定或不在账户)，止损不触发" % code)
+            continue
+        stop_line = cost * (1.0 - pct)
+        if last > stop_line:
+            continue
+        sell_vol = min(vol, can)
+        sell_vol = (sell_vol // 100) * 100
+        if sell_vol <= 0:
+            notes.append("SKIP %s 止损触发但整百夹取后为0(计划%d/可卖%d)" % (code, vol, can))
+            continue
+        legs.append({
+            "action": "SELL", "code": code, "vol": sell_vol, "price": last,
+            # uid（第10参，落 m_strRemark）= <8位token>ST，恰 10 字符：
+            #   · 含完整 token → /report 归属（_log_new_fills 的 mine 判定）可用；
+            #   · ST 后缀避开换仓腿的 "<token>-N" 形态 → 不会把当日计划误判「已执行」。
+            # remark（第8参，人读，实测不落）不带完整 sid，防个别版本落第 8 参时
+            # already_applied(完整 sid) 误拦换仓腿。
+            "remark": "STOP-%s" % _short_token(sid),
+            "uid": "%sST" % _short_token(sid),
+            "reason": "STOP 现价%.3f<=线%.3f(成本%.3f,-%d%%)" % (
+                last, stop_line, cost, int(pct * 100)),
+        })
+        notes.append("HIT %s %d@%.3f 线%.3f" % (code, sell_vol, last, stop_line))
+    return legs, notes
+
+
+def _check_stop(C, env, today, hhmm, positions, orders, sid):
+    """止损腿主循环：盘中全时段监控信封 stop_watch，触线卖出。
+
+    跨重启去重：当日委托 remark 已含 "<token>ST" 的 code 视为已触发（账户委托是
+    真相源）；进程内另有 stop_sold 集合双保险。已知边界：盘中重发计划（mtime 变
+    → 新 sha → 新 token）后旧止损 uid 不再匹配，靠 can_use 夹取兜底，发生频率极低
+    （计划落盘被时间门拦在窗口前）。
+    返回本轮实际下出的止损腿数（调用方据此刷新持仓快照，防同 tick 换仓腿拿旧
+    can_use 重复卖同一只票）。
+    """
+    n_placed = 0
+    if not in_session(hhmm):
+        return 0
+    watch = env.get("stop_watch") or []
+    if not watch:
+        return 0
+    if _g.get("stop_sold_day") != today:
+        _g["stop_sold_day"] = today
+        _g["stop_sold"] = set()
+    _tok = _short_token(sid)
+    for o in orders or []:
+        try:
+            _oc = _obj_code(o)
+            if _oc and (_tok + "ST") in _obj_remark(o):
+                _g["stop_sold"].add(_oc)
+        except Exception:
+            continue
+    ticks = {}
+    try:
+        ticks = C.get_full_tick([str(w.get("code") or "") for w in watch
+                                 if w.get("code")])
+    except Exception as e:
+        _log("STOP tick 取行情失败 %r（本轮不评估）" % (e,))
+        return 0
+    legs, notes = stop_plan(watch, ticks, positions, _g["stop_sold"], sid)
+    if notes:
+        _info = "; ".join(notes)
+        if _info != _g.get("last_stop_info"):
+            _g["last_stop_info"] = _info
+            _log("STOP %s" % _info)
+    for leg in legs:
+        line = "%s %s %d@%.3f uid=%s reason=%s" % (
+            leg["action"], leg["code"], leg["vol"], leg["price"],
+            leg["uid"], leg["reason"])
+        if DRY_RUN:
+            _log("DRY " + line)
+            _g["stop_sold"].add(leg["code"])    # dry 也记，防每 5s 重复刷屏
+            n_placed += 1
+            continue
+        ret, px, prtype = _place(C, leg)
+        _g["legs_side"][leg["code"]] = "SELL"
+        _log("STOP-ORDER ret=%s prtype=%s px=%.2f %s" % (ret, prtype, px, line))
+        n_placed += 1
+        if ret == 0:
+            _g["stop_sold"].add(leg["code"])    # 成功才记，失败下轮重试（桥口径）
+        else:
+            _log("STOP-RETRY-NEXT-TICK %s ret=%s（未记 stop_sold）" % (leg["code"], ret))
+    return n_placed
+
+
+# ============================================================
 # 下单
 # ============================================================
 def _limit_price(leg):
@@ -644,14 +786,32 @@ def handlebar(C):
             return
 
         positions = _extract_positions(_tdd(C, "position"))
-        remarks = _extract_remarks(_tdd(C, "order"))
+        _orders = _tdd(C, "order")
+        remarks = _extract_remarks(_orders)
         applied = set(_g["placed_sids"])
         sid = str(env.get("signal_id") or "")
         # ★ 2026-11-02：userOrderId 只放得下短 uid -> 委托 remark 里可能是短串，
         #   跨重启去重必须同时认「完整 sid」与「短 uid」两种形态。
+        #   ★ 2026-11-04 修：短 uid 一律带腿号后缀（"<token>-N"），裸 token 子串判定
+        #   会把止损单 uid（"<token>ST"）也当「已执行」，触发止损的当天换仓腿全被
+        #   误拦——短串判定收紧为 "<token>-"。
+        _tok = _short_token(sid)
         if sid and (already_applied(sid, remarks)
-                    or already_applied(_short_token(sid), remarks)):
+                    or already_applied(_tok + "-", remarks)):
             applied.add(sid)
+
+        # ---- 止损腿（T-20261103-002）：盘中全时段，先于换仓计划评估 ----
+        # 必须放在 plan_legs 的「非执行窗口/订单为空」早退**之前**，否则 09:58 后
+        # （窗口已过）handlebar 在换仓分支 return，止损永远不跑。
+        # 同 tick 刚止损卖掉的票，换仓腿若也计划卖它，必须拿刷新后的持仓快照
+        # （can_use 已减），否则重复下卖单。
+        _n_stop = 0
+        try:
+            _n_stop = _check_stop(C, env, today, hhmm, positions, _orders, sid)
+        except Exception as e:
+            _log("STOP-EXC %s: %s" % (type(e).__name__, e))
+        if _n_stop:
+            positions = _extract_positions(_tdd(C, "position"))
 
         legs, info = plan_legs(env, today, hhmm, positions, applied, DRY_RUN)
         if not legs:

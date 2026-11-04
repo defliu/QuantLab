@@ -396,6 +396,251 @@ check("T16f 无 sid 时恒 False", mod.already_applied("", ["anything"]) is Fals
 
 mod._log = mod._log_orig
 
+# ============================================================
+# T17 常备止损腿（2026-11-04 立，T-20261103-002）
+# 信封 stop_watch（外部算好归属/成本/armed，hub 只透传）→ 壳侧 tick 评估触线卖出。
+# 口径 = 回测 day-2 armed + 桥 _check_risk（T+1 卫生、ret==0 才记、失败下轮重试）。
+# uid=<token>ST（10 字符）：含完整 token 供 /report 归属，ST 后缀避开换仓腿
+# 「<token>-N」形态（防触发止损的当天换仓腿被误判「已执行」）。
+# ============================================================
+SID2 = "g2-20261104-1a2b3c4d"
+TOK2 = "1a2b3c4d"
+
+WATCH = [
+    {"code": "600000.SH", "vol": 300, "cost": 10.0, "buy_date": "20261028",
+     "held_days": 5, "armed": True},
+    {"code": "000001.SZ", "vol": 200, "cost": 11.49, "buy_date": "20261103",
+     "held_days": 1, "armed": False},
+]
+TICKS_HIT = {"600000.SH": {"lastPrice": 9.20}}      # 9.20 <= 10*0.93=9.30 触线
+POSD2 = {"600000.SH": {"vol": 300, "can_use": 300, "cost": 10.0},
+         "000001.SZ": {"vol": 0, "can_use": 0}}
+
+check("T17 STOP_LOSS_PCT 固定 0.07（P16 例外口径，严于全局 8%）", mod.STOP_LOSS_PCT == 0.07)
+
+# --- 17a 触线出 SELL 腿 ---
+legs, notes = mod.stop_plan(WATCH, TICKS_HIT, POSD2, set(), SID2)
+check("T17a 触线出 1 条 SELL 腿", len(legs) == 1 and legs[0]["action"] == "SELL")
+check("T17a 数量 = min(信封,可卖) 整百", legs[0]["vol"] == 300)
+check("T17a uid = <token>ST 恰 10 字符",
+      legs[0]["uid"] == TOK2 + "ST" and len(legs[0]["uid"]) == 10)
+check("T17a remark = STOP-<token> 且不含完整 sid",
+      legs[0]["remark"] == "STOP-" + TOK2 and SID2 not in legs[0]["remark"])
+check("T17a reason 含 -7%", "-7%" in legs[0]["reason"])
+check("T17a notes 带 HIT 留痕", any(n.startswith("HIT 600000.SH") for n in notes))
+
+# --- 17b 未触线不动 ---
+legs, _ = mod.stop_plan(WATCH, {"600000.SH": {"lastPrice": 9.40}}, POSD2, set(), SID2)
+check("T17b 未触线不出腿", legs == [])
+
+# --- 17c day-1（armed=False）不触发（回测 day-2 起判） ---
+legs, _ = mod.stop_plan([WATCH[1]], {"000001.SZ": {"lastPrice": 5.0}},
+                        {"000001.SZ": {"vol": 200, "can_use": 200}}, set(), SID2)
+check("T17c armed=False 不触发", legs == [])
+
+# --- 17d T+1 可卖 0 → 跳过留痕 ---
+legs, notes = mod.stop_plan(WATCH, TICKS_HIT,
+                            {"600000.SH": {"vol": 300, "can_use": 0}}, set(), SID2)
+check("T17d 可卖0 跳过留痕", legs == [] and any("可卖0" in n for n in notes))
+
+# --- 17e 当日已止损不重复 ---
+legs, _ = mod.stop_plan(WATCH, TICKS_HIT, POSD2, {"600000.SH"}, SID2)
+check("T17e 已止损 code 不重复触发", legs == [])
+
+# --- 17f 整百夹取为 0 → 留痕跳过 ---
+legs, notes = mod.stop_plan(
+    [{"code": "600000.SH", "vol": 300, "cost": 10.0, "armed": True}],
+    TICKS_HIT, {"600000.SH": {"vol": 300, "can_use": 50}}, set(), SID2)
+check("T17f 夹取为0 留痕跳过", legs == [] and any("整百" in n for n in notes))
+
+# --- 17g 非整百向下取整 ---
+legs, _ = mod.stop_plan(
+    [{"code": "600000.SH", "vol": 150, "cost": 10.0, "armed": True}],
+    TICKS_HIT, POSD2, set(), SID2)
+check("T17g 非整百向下取整（150→100）", bool(legs) and legs[0]["vol"] == 100)
+
+# --- 17h 脏条目不抛异常 ---
+try:
+    legs, _ = mod.stop_plan([{"code": "X", "vol": "abc"}], {}, {}, set(), SID2)
+    ok = legs == []
+except Exception:
+    ok = False
+check("T17h 脏条目不抛异常", ok)
+
+# --- 17i 去重语义：止损 uid 绝不能拦换仓腿 ---
+check("T17i already_applied(<token>-, [止损uid]) 为 False",
+      not mod.already_applied(TOK2 + "-", [TOK2 + "ST"]))
+check("T17i already_applied(<token>-, [<token>-1]) 为 True",
+      mod.already_applied(TOK2 + "-", [TOK2 + "-1"]))
+
+
+# --- 17j~o _check_stop 主循环（桩 C + spy _place，强制 live 分支） ---
+class _TickC(object):
+    def __init__(self, ticks, boom=False):
+        self.ticks = ticks
+        self.boom = boom
+
+    def get_full_tick(self, codes):
+        if self.boom:
+            raise RuntimeError("tick boom")
+        return self.ticks
+
+
+class _Ord(object):
+    def __init__(self, code, remark):
+        self.m_strInstrumentID = code.split(".")[0]
+        self.m_strExchangeID = code.split(".")[1]
+        self.m_strRemark = remark
+
+
+def _env_stop(**kw):
+    e = env()
+    e["stop_watch"] = WATCH
+    e.update(kw)
+    return e
+
+
+def _reset_stop():
+    mod._g["stop_sold"] = set()
+    mod._g["stop_sold_day"] = ""
+    mod._g["last_stop_info"] = ""
+
+
+place_calls = []
+_dry_orig = mod.DRY_RUN
+_place_orig = mod._place
+
+
+def _place_ok(C, leg):
+    place_calls.append(dict(leg))
+    return (0, leg["price"], 11)
+
+
+mod.DRY_RUN = False          # 与产物构建方式解耦，钉住 live 分支
+mod._place = _place_ok
+mod._log = _log_spy
+
+_reset_stop()
+check("T17j 非时段止损不跑",
+      mod._check_stop(_TickC(TICKS_HIT), _env_stop(), TODAY, 1200, POSD2, [], SID2) == 0)
+check("T17j stop_watch 空不跑",
+      mod._check_stop(_TickC(TICKS_HIT), _env_stop(stop_watch=[]), TODAY, 1000,
+                      POSD2, [], SID2) == 0)
+
+_reset_stop()
+place_calls[:] = []
+logs[:] = []
+n = mod._check_stop(_TickC(TICKS_HIT), _env_stop(), TODAY, 1000, POSD2, [], SID2)
+check("T17k live 下单 1 腿", n == 1 and len(place_calls) == 1)
+check("T17k 成功记 stop_sold", "600000.SH" in mod._g["stop_sold"])
+check("T17k STOP-ORDER 留痕", any("STOP-ORDER" in x for x in logs))
+
+_reset_stop()
+place_calls[:] = []
+logs[:] = []
+mod._place = lambda C, leg: (-1, 0.0, 11)
+n = mod._check_stop(_TickC(TICKS_HIT), _env_stop(), TODAY, 1000, POSD2, [], SID2)
+check("T17l ret!=0 不记 stop_sold（下轮重试）", n == 1 and "600000.SH" not in mod._g["stop_sold"])
+check("T17l STOP-RETRY 留痕", any("STOP-RETRY" in x for x in logs))
+
+_reset_stop()
+place_calls[:] = []
+mod._place = _place_ok
+n = mod._check_stop(_TickC(TICKS_HIT), _env_stop(), TODAY, 1000, POSD2,
+                    [_Ord("600000.SH", TOK2 + "ST")], SID2)
+check("T17m 跨重启止损去重（当日委托含 <token>ST）", n == 0 and place_calls == [])
+
+_reset_stop()
+place_calls[:] = []
+mod._g["stop_sold_day"] = "20261028"
+mod._g["stop_sold"] = {"600000.SH"}
+n = mod._check_stop(_TickC(TICKS_HIT), _env_stop(), TODAY, 1000, POSD2, [], SID2)
+check("T17n 跨日清零后可再触发", n == 1 and len(place_calls) == 1)
+
+_reset_stop()
+try:
+    n = mod._check_stop(_TickC(None, boom=True), _env_stop(), TODAY, 1000, POSD2, [], SID2)
+    ok = n == 0
+except Exception:
+    ok = False
+check("T17o tick 异常不冒泡返回 0", ok)
+
+# --- 17p 信封带 stop_watch 不影响换仓腿（plan_legs 与止损互不串） ---
+legs, info = mod.plan_legs(_env_stop(), TODAY, 952, POSD2, set(), True)
+check("T17p 信封带 stop_watch 换仓腿照常", len(legs) == 2 and info.startswith("ok"))
+
+mod.DRY_RUN = _dry_orig
+mod._place = _place_orig
+mod._log = mod._log_orig
+
+# --- 17q~t 外部侧生成器（G2 watch / V13 FIFO watch / hub 透传 / mirror 缩放） ---
+
+
+def _load17(name, path):
+    sp = importlib.util.spec_from_file_location(name, path)
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+_rg2 = _load17("p16_rg2_t17", os.path.join(HERE, "rebalance_g2.py"))
+w = _rg2._build_stop_watch({"600000.SH": {"vol": 300, "cost": 10.0, "src": "trade_log"}},
+                           {"600000.SH": "20261029"}, "20261103")
+check("T17q G2 watch armed（10-29 买入至 11-03 已满 2 交易日）",
+      len(w) == 1 and w[0]["armed"] is True and w[0]["held_days"] >= 2
+      and w[0]["vol"] == 300 and w[0]["cost"] == 10.0, str(w))
+w = _rg2._build_stop_watch({"600000.SH": {"vol": 300, "cost": 10.0}}, {}, "20261103")
+check("T17q G2 建仓日缺失 fail-safe 不 armed",
+      len(w) == 1 and w[0]["armed"] is False and w[0]["buy_date"] == "", str(w))
+w = _rg2._build_stop_watch({"600000.SH": {"vol": 300, "cost": 10.0}},
+                           {"600000.SH": "20261102"}, "20261103")
+check("T17q G2 day-1 不 armed", len(w) == 1 and w[0]["armed"] is False, str(w))
+
+import datetime as _dt17
+_rd = _load17("p16_rd_t17", os.path.join(HERE, "rebalance_daily.py"))
+_rows17 = [
+    {"code": "600000.SH", "side": "BUY", "vol": "300", "price": "10.0",
+     "time": "2026-10-29 09:52:00"},
+    {"code": "600000.SH", "side": "SELL", "vol": "100", "price": "10.5",
+     "time": "2026-10-30 09:52:00"},
+]
+_orig_rows17 = _rd.C.load_trade_log_rows
+_rd.C.load_trade_log_rows = lambda: list(_rows17)
+try:
+    w = _rd._build_stop_watch_v13(_dt17.date(2026, 11, 3))
+finally:
+    _rd.C.load_trade_log_rows = _orig_rows17
+check("T17r V13 FIFO 净仓（300-100=200）且成本 10.0",
+      len(w) == 1 and w[0]["vol"] == 200 and abs(w[0]["cost"] - 10.0) < 1e-9
+      and w[0]["buy_date"] == "20261029", str(w))
+check("T17r V13 armed（买入起满 2 交易日）", w[0]["armed"] is True and w[0]["held_days"] >= 2, str(w))
+
+_hub = _load17("p16_hub_t17", os.path.join(HERE, "qmt_signal_hub.py"))
+_plan17 = {
+    "date": "20261103", "account_id": "67014907", "capital": 100000.0, "orders": [],
+    "stop_watch": [
+        {"code": "600000.SH", "vol": 300, "cost": 10.0, "buy_date": "20261029",
+         "held_days": 3, "armed": True},
+        {"code": "X", "vol": "abc"},
+    ],
+}
+_env17 = _hub.build_envelope(_plan17, "raw", "67014907", "p.json", strategy="g2")
+check("T17s hub 透传 stop_watch 且丢脏条目",
+      len(_env17["stop_watch"]) == 1 and _env17["meta"]["n_stop_watch"] == 1
+      and _env17["stop_watch"][0]["code"] == "600000.SH", str(_env17.get("stop_watch")))
+check("T17s hub 信封 schema/sid 不回归",
+      _env17["schema"] == "p16.signal.v1" and _env17["signal_id"].startswith("g2-20261103-"))
+
+_mir = _load17("p16_mirror_t17", os.path.join(HERE, "qmt_signal_mirror.py"))
+w2, drop2 = _mir._scale_watch(_plan17["stop_watch"], 0.2)   # 300*0.2=60 → 0 整百丢弃
+check("T17t mirror 缩放为 0 丢腿留因", w2 == [] and drop2 and drop2[0]["code"] == "600000.SH",
+      str((w2, drop2)))
+w3, _ = _mir._scale_watch(_plan17["stop_watch"], 0.5)       # 300*0.5=150 → 100
+check("T17t mirror 缩放整百（300→100）且 cost 不缩",
+      bool(w3) and w3[0]["vol"] == 100 and w3[0]["cost"] == 10.0, str(w3))
+wd, dd = _mir._scale_watch([{"code": "X", "vol": "abc"}], 1.0)
+check("T17t mirror 脏条目 fail-safe 丢弃", wd == [] and dd == [])
+
 print("")
 if fails:
     print("FAILED %d: %s" % (len(fails), " | ".join(fails)))

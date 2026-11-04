@@ -40,6 +40,28 @@ def _scale_legs(orders, ratio):
     return kept, dropped
 
 
+def _scale_watch(watch, ratio):
+    """止损观察列表按沙箱资金同比例缩股数（2026-11-04，T-20261103-002）。
+
+    成本/天数是每股/日历口径，不缩；只缩 vol。缩到 0 的丢腿留原因——
+    沙箱壳侧还有 can_use 夹取兜底，这里先把量级对齐，防 TRIM 噪音刷屏。
+    """
+    kept, dropped = [], []
+    for w in watch or []:
+        try:
+            vol = int(w.get("vol") or 0)
+        except (TypeError, ValueError):
+            continue          # 脏条目直接丢（与 hub build_envelope 同款 fail-safe：宁可不监控）
+        nv = int(vol * ratio // 100) * 100
+        if nv <= 0:
+            dropped.append({"code": w.get("code"), "reason": "缩放到 0 股", "vol": vol})
+            continue
+        item = dict(w)
+        item["vol"] = nv
+        kept.append(item)
+    return kept, dropped
+
+
 def mirror(src_path, dst_dir, account, capital):
     with io.open(src_path, "r", encoding="utf-8") as f:
         plan = json.load(f)
@@ -49,10 +71,13 @@ def mirror(src_path, dst_dir, account, capital):
         raise SystemExit("[MIRROR-REJECT] 目标资金必须为正")
 
     orders, dropped = _scale_legs(plan.get("orders") or [], ratio)
+    watch, wdrop = _scale_watch(plan.get("stop_watch") or [], ratio)
+    dropped = list(dropped) + list(wdrop)
     out = dict(plan)
     out["account_id"] = str(account)
     out["capital"] = float(capital)
     out["orders"] = orders
+    out["stop_watch"] = watch
     # 卖腿/买腿只是给 md 报告用的视图，按缩放后重建，避免两处口径打架
     out["sells"] = [{"code": o["code"], "vol": o["vol"], "cost": o.get("price", 0)}
                     for o in orders if str(o.get("action", "")).upper() == "SELL"]

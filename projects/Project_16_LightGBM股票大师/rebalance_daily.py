@@ -105,6 +105,67 @@ def _build_last_buy_dates():
     return last
 
 
+def _build_stop_watch_v13(today_d):
+    """V1.3 执行壳止损观察列表（2026-11-04，T-20261103-002）。
+
+    数据源：qmt_trade_log.csv（本策略账本，BUY/SELL 均带 price）→ FIFO 净持仓成本。
+    口径与 G2 一致：armed = 买入起 ≥2 个交易日（回测 day-2 起判），T+1 卫生由
+    壳侧 can_use<=0 跳过兜底。缺 price 的腿不进成本（cost=0 → 壳侧不触发，
+    fail-safe：宁可不止损，不拿脏成本误卖）。账本无记录 → 空列表（壳侧不监控）。
+    """
+    rows = C.load_trade_log_rows()
+    if not rows:
+        return []
+    lots = {}       # code -> [[vol, price], ...] FIFO 队列
+    last_buy = {}
+    for row in rows:
+        code = (row.get("code") or "").strip()
+        if not code:
+            continue
+        try:
+            vol = int(float(row.get("vol") or 0))
+            px = float(row.get("price") or 0)
+        except (TypeError, ValueError):
+            continue
+        side = str(row.get("side") or "").upper()
+        if side == "BUY" and vol > 0:
+            lots.setdefault(code, []).append([vol, px])
+            try:
+                d = _parse_date((row.get("time") or "")[:10].replace("-", ""))
+                if code not in last_buy or d > last_buy[code]:
+                    last_buy[code] = d
+            except Exception:
+                pass
+        elif side == "SELL" and vol > 0:
+            q = lots.setdefault(code, [])
+            rem = vol
+            while rem > 0 and q:
+                take = min(rem, q[0][0])
+                q[0][0] -= take
+                rem -= take
+                if q[0][0] <= 0:
+                    q.pop(0)
+    out = []
+    for code, q in lots.items():
+        net = sum(v for v, _p in q)
+        if net <= 0:
+            continue
+        cost = 0.0
+        base = 0
+        for v, p in q:
+            if p > 0:
+                cost += v * p
+                base += v
+        avg = round(cost / base, 4) if base > 0 else 0.0
+        bd = last_buy.get(code)
+        held = _trading_days_between(bd, today_d) if bd else 0
+        out.append({"code": code, "vol": int(net), "cost": avg,
+                    "buy_date": bd.strftime("%Y%m%d") if bd else "",
+                    "held_days": int(held),
+                    "armed": bool(net > 0 and avg > 0 and held >= 2)})
+    return out
+
+
 def _load_trade_calendar():
     """加载权威交易日历 data/ashare_trade_dates.txt（YYYY-MM-DD 每行一日）。
 
@@ -823,6 +884,8 @@ def main():
         _out = os.path.join(_plan_dir, "rebalance_v13_%s.plan.json" % args.date)
         _payload = {"date": args.date, "account_id": C.ACCOUNT_ID, "capital": round(capital, 2),
                     "tier": args.top, "eff_top": eff_top, "orders": _legs,
+                    # 执行壳止损观察列表（T-20261103-002）：账本 FIFO 成本 + 交易日历天数
+                    "stop_watch": _build_stop_watch_v13(_parse_date(args.date)),
                     "selection_sha256": cand_meta.get("candidate_sha256"),
                     "degraded": cand_meta.get("degraded", ""),
                     "note": "v13 plan-only：供内置执行壳（passorder），未下单"}

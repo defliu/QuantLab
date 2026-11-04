@@ -242,6 +242,23 @@ def build_envelope(plan, raw_text, account_id, plan_path, now=None, strategy="g2
             "reason": str(o.get("reason", "")),
             "strategy_order_id": str(o.get("strategy_order_id", "")),
         })
+    # ★ 2026-11-04（T-20261103-002 止损腿）：透传计划里的 stop_watch（外部按各自
+    #   账本算好的成本/持有天数/armed），hub 只做**归一转发**、不做任何计算——
+    #   归属判定留在生成计划的一侧，壳侧零推断。字段缺失/非法的条目直接丢弃
+    #   （fail-safe：宁可不监控，不拿脏成本误触发）。
+    stop_watch = []
+    for w in plan.get("stop_watch") or []:
+        try:
+            stop_watch.append({
+                "code": str(w.get("code") or ""),
+                "vol": int(w.get("vol") or 0),
+                "cost": float(w.get("cost") or 0.0),
+                "buy_date": str(w.get("buy_date") or ""),
+                "held_days": int(w.get("held_days") or 0),
+                "armed": bool(w.get("armed")),
+            })
+        except Exception:
+            continue
     env = {
         "schema": SCHEMA,
         "signal_id": "%s-%s-%s" % (strategy, trade_date, digest),
@@ -254,10 +271,12 @@ def build_envelope(plan, raw_text, account_id, plan_path, now=None, strategy="g2
         "served_ts": int(now.timestamp()),
         "source": os.path.basename(plan_path),
         "orders": orders,
+        "stop_watch": stop_watch,
         "meta": {
             "n_orders": len(orders),
             "n_sells": len(plan.get("sells") or []),
             "n_buys": len(plan.get("buys") or []),
+            "n_stop_watch": len(stop_watch),
             "written": bool(plan.get("written")),
             "note": str(plan.get("note", "")),
         },

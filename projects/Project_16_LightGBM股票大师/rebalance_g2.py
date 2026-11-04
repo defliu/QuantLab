@@ -463,6 +463,29 @@ def load_g2_ledger(date):
             for c, v in led.items() if v["vol"] > 0}
 
 
+def _build_stop_watch(ledger, hold_dates, date):
+    """执行壳止损腿的观察列表（2026-11-04，T-20261103-002）。
+
+    归属/成本/持有天数**全在外部算好**随计划下发（hub 只透传，壳内零推断）：
+      ledger + hold_dates → [{code, vol, cost, buy_date, held_days, armed}]
+    口径：回测 scan_rotate「买入日起第 2 个交易日起判止损」→ armed = 交易日数 ≥ 2；
+    桥 _check_risk 的 T+1 卫生由壳侧 can_use<=0 跳过兜底。
+    建仓日缺失 → armed=False（fail-safe：不止损也不误卖，人工核查账本）。
+    """
+    out = []
+    for code, ld in (ledger or {}).items():
+        vol = int(ld.get("vol") or 0)
+        cost = float(ld.get("cost") or 0.0)
+        since = str((hold_dates or {}).get(code) or "")
+        held = 0
+        if len(since) == 8 and since.isdigit():
+            held, _cal_ok = _count_trade_days(since, date)
+        out.append({"code": code, "vol": vol, "cost": round(cost, 4),
+                    "buy_date": since, "held_days": int(held),
+                    "armed": bool(vol > 0 and cost > 0 and held >= 2)})
+    return out
+
+
 def load_sellable(date, code):
     """查可卖量（T+1 锁定=0）。连接账户实时查询；失败返回 None（调用方按全量 vol 处理）。
 
@@ -505,6 +528,8 @@ def build_plan(date, capital):
         "candidate_sha256": cand_meta["candidate_sha256"],
         "candidate_asof": cand_meta["candidate_asof"],
         "hold_days": G.HOLD_DAYS, "hold_dates": hold_dates,
+        # 执行壳止损观察列表（T-20261103-002）：成本=账本 FIFO、天数=权威交易日历
+        "stop_watch": _build_stop_watch(ledger, hold_dates, date),
         "sells": [], "buys": [], "skips": [],
     }
     orders = []
