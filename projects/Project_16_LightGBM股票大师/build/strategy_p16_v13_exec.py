@@ -25,7 +25,7 @@ r"""STRATEGY_P16_G2_EXEC —— 外部模型信号的 QMT 内执行壳（2026-10-29 立）。
 `qmt_autodeploy.py --product ... --model STRATEGY_P16_G2_EXEC --qmt-dir D:\QMT交易端模拟`。
 **新模型名需先在客户端手工注册一次**（任意内容的同名策略即可）。
 """
-BUILD_TAG = "20261104-095733"
+BUILD_TAG = "20261104-121808"
 
 import time
 
@@ -67,6 +67,7 @@ ORDER_VERIFY_SEC = 12   # 下单后回查账户委托的超时（查不到=>大概率仍在模拟模式）
 # 本壳的 POS 行是唯一可信持仓源 -> 默认 30 分钟打一次 + 持仓变化立即打。
 POS_DUMP_SEC = 1800
 POS_QUERY_SEC = 30      # 持仓查询节流（handlebar 每 5s 一轮，别每轮都打 QMT 接口）
+PENDING_REPORTS_MAX = 200   # /report 失败重试队列容量上限（防脏数据无限堆积；超出丢最老）
 
 _g = {
     "last_poll": 0.0,
@@ -83,6 +84,8 @@ _g = {
     "stop_sold": set(),   # 当日已触发止损的 code（ret==0 才记，失败下轮重试——桥 _g_risk_sold 口径）
     "stop_sold_day": "",  # stop_sold 所属交易日（跨日清零，客户端连跑多日不清进程）
     "last_stop_info": "", # 上次止损评估备注（变化才打日志）
+    "unattr_seen": set(),   # sid 未就位期间已留痕待归属的成交 key（sid 就位即清空，重回重扫）
+    "pending_reports": [],  # /report 失败的成交重试队列（handlebar 每轮先重试；hub 去重键防双写）
 }
 
 
@@ -306,14 +309,8 @@ def _extract_deals(objs):
     return out
 
 
-def _report_fills(fills):
-    """把新成交 POST 回 hub，由 hub 追加到外部账本（G2: g2_trade_log.csv / V13: qmt_trade_log.csv）。
-
-    为什么：执行壳在 QMT 内置侧下单，外部账本不会自动更新；不回写的话次日计划仍以为空仓
-    → 重复建仓。上报失败只打日志，绝不影响下单主流程。
-    """
-    if not fills:
-        return
+def _post_fills(fills):
+    """把成交 POST 回 hub。成功返回 None，失败返回错误串（不重试、不打印——刷屏由调用方控制）。"""
     try:
         import json as _json
         try:
@@ -332,21 +329,69 @@ def _report_fills(fills):
         body = resp.read()
         resp.close()
         _log("REPORT fills=%d -> %s" % (len(fills), body.decode("utf-8", "replace")[:120]))
+        return None
     except Exception as e:
-        _log("REPORT-FAIL %s" % (str(e)[:120],))
+        return str(e)[:120]
+
+
+def _report_fills(fills):
+    """把新成交 POST 回 hub，由 hub 追加到外部账本（G2: g2_trade_log.csv / V13: qmt_trade_log.csv）。
+
+    为什么：执行壳在 QMT 内置侧下单，外部账本不会自动更新；不回写的话次日计划仍以为空仓
+    → 重复建仓。上报失败只打日志，绝不影响下单主流程。
+    ★ 2026-11-04 修（止损首日审计漏测#2/P2③）：失败不再只打 REPORT-FAIL 就丢——本次 fills
+      进 _g["pending_reports"]，handlebar 每轮先重试（_retry_pending）。重发幂等由 hub
+      append_ledger 去重键（日期+code+side+vol+price）保证，同键回报只落一次账，可放心重发。
+      已知边界：pending 跨零点后重试，账本 time/建仓日按 hub 收到时刻落（与 stop_backfill
+      同性质，SELL 无实害；BUY 建仓日会偏晚——hub 整晚不可达才触发，记录在案不特判）。
+    """
+    if not fills:
+        return
+    err = _post_fills(fills)
+    if err:
+        _g["pending_reports"].extend(fills)
+        if len(_g["pending_reports"]) > PENDING_REPORTS_MAX:
+            _g["pending_reports"] = _g["pending_reports"][-PENDING_REPORTS_MAX:]
+        _log("REPORT-FAIL pending=%d %s（已入重试队列，handlebar 每轮重试）" % (
+            len(_g["pending_reports"]), err))
+
+
+def _retry_pending():
+    """重试 pending_reports 里的成交回报（handlebar 每轮调用）。
+
+    全部成功才清空；失败保留整批下轮再试（整批重发安全：hub 去重键防双写）。
+    刷屏控制：失败每轮只打一行 REPORT-RETRY-FAIL。
+    """
+    pend = _g.get("pending_reports") or []
+    if not pend:
+        return
+    err = _post_fills(pend)
+    if err:
+        _log("REPORT-RETRY-FAIL pending=%d %s" % (len(pend), err))
+        return
+    _g["pending_reports"] = []
+    _log("REPORT-RETRY-OK fills=%d（pending 清空）" % len(pend))
 
 
 def _log_new_fills(C, sid_marker):
     """把当日成交里**属于本 signal_id** 的腿打出来并回写账本。
 
     ★ 归属判定（2026-10-30 修，串账事故）：G2 与 V1.3 共用账号 67014907、各自 capital_base
-    独立，`get_trade_detail_data(acct,'stock','deal')` 返回的是**整个账号当日全部成交**。
-    早期实现不过滤就把别人的成交也 POST 回自己的账本 → 次日计划误以为已建仓/已卖出。
-    现口径（照抄自包含版 `_query_deals` 的教训）：
-      1. 只认 remark 里含本策略 signal_id 的成交（remark = "<sid>-<腿号>"，sid 本身带策略前缀）；
-      2. 当日成交**一条 remark 都没有** 则无法归属，一律不上报（只打一行告警），宁可漏记也不串账；
-      3. 有 remark 但不属于本策略，打 `FILL?` 留痕，**绝不回写**；
-      4. sid_marker 为空（本轮没拿到信号，如重启后），只做 `FILL?` 留痕，不上报。
+      独立，`get_trade_detail_data(acct,'stock','deal')` 返回的是**整个账号当日全部成交**。
+      现口径：
+      1. 只认 remark 里含本策略 signal_id（或其短 token）的成交；
+      2. 当日成交一条 remark 都没有则无法归属，一律不上报（只打一行告警），宁可漏记不串账；
+      3. 有 remark 但不属于本策略，打 `FILL?` 留痕，绝不回写；
+      4. sid_marker 为空（如重启后首 tick），只留痕不上报。
+    ★ 2026-11-04 修（止损首日审计漏测#1/P2④）——归属前置：
+      旧实现把 fills_seen.add 放在归属判定之前、对所有 deal 无差别执行 => 壳重启后首 tick
+      内已存在的本策略成交（last_sid 未就位）被打成 FILL? 且 key 已进 fills_seen，次 tick
+      last_sid 就位后归属可判也被去重跳过——永久漏记（deal 每轮全量返回，唯一让它
+      "回不来"的就是 fills_seen 占位）。现拆成两个语义不同的集合：
+      · fills_seen  = 归属已定的 key（本策略已上报 / 外策略已留痕），永不重扫；
+      · unattr_seen = sid 未就位时已留痕待归属的 key，只防每 tick 重复打 FILL?；
+        sid 一就位立即整体清空，这些成交重回重扫范围（无需暂存列表）。
+      边界保住：外策略成交绝不回写、绝不因重扫被当成本策略重报（mine 判定不变）。
     """
     sid = str(sid_marker or "")
     deals = _extract_deals(_tdd(C, "deal"))
@@ -354,18 +399,29 @@ def _log_new_fills(C, sid_marker):
         return
     any_remark = any(d[3] for d in deals)
     if not any_remark:
-        # 无 remark 字段/全为空 = 无法判断归属。只打一次，避免每 tick 刷屏。
+        # 无 remark 字段/全为空 = 无法判断归属。只打一次，避免每 tick 刷屏。（维持现状）
         if not _g.get("fill_no_remark_warned"):
             _g["fill_no_remark_warned"] = True
             _log("WARN 当日成交无 remark 字段，无法归属到本策略——本次不回写账本（宁可漏记不串账）")
         return
+    if sid and _g["unattr_seen"]:
+        # sid 就位：清空暂存集，待归属成交重回重扫范围（放在 deals 非空检查之后——
+        # 本轮拿不到 deal 时不清，等真有成交可扫时再清，防白清后 API 抖动漏扫）
+        _g["unattr_seen"] = set()
     fresh = []
     foreign = 0
     for code, vol, px, remark, dside in deals:
         key = (code, vol, px, remark)
         if key in _g["fills_seen"]:
             continue
-        _g["fills_seen"].add(key)
+        if not sid:
+            # 归属未定：留痕一次（防每 tick 刷屏），不进 fills_seen、不上报
+            if key in _g["unattr_seen"]:
+                continue
+            _g["unattr_seen"].add(key)
+            _log("FILL? %s %d@%.3f remark=%s（sid未就位，待last_sid就位后重扫归属）" % (
+                code, vol, px, remark or "-"))
+            continue
         mine = bool(sid) and (sid in remark)
         if not mine and sid:
             # ★ 2026-11-02：passorder 第 10 参 userOrderId 只放得下**短 uid**
@@ -374,9 +430,12 @@ def _log_new_fills(C, sid_marker):
             _tok = _short_token(sid)
             mine = bool(_tok) and (_tok in remark)
         if not mine:
+            _g["fills_seen"].add(key)
             foreign += 1
             _log("FILL? %s %d@%.3f remark=%s（非本策略，不回写）" % (code, vol, px, remark or "-"))
             continue
+        # 归属成功才占 fills_seen（/report 失败由 pending 队列重试兜底，不靠重扫）
+        _g["fills_seen"].add(key)
         # 方向：成交对象自带的操作名最可靠；取不到才退回本轮下过的腿方向（重启后为空则按 BUY）
         side = dside or _g["legs_side"].get(code) or "BUY"
         fresh.append({"code": code, "side": side, "vol": vol, "price": px})
@@ -771,6 +830,12 @@ def handlebar(C):
                 _g["off_ts"] = now
                 _log("OFFSESSION hhmm=%s 不下单" % hhmm)
             return
+
+        # ★ 2026-11-04 修（审计漏测#2）：先重试上轮失败的成交回报，再扫新成交
+        try:
+            _retry_pending()
+        except Exception:
+            pass
 
         try:
             _log_new_fills(C, _g.get("last_sid"))

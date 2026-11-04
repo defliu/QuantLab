@@ -196,6 +196,8 @@ class _DealC(object):
 
 def _reset_fills():
     mod._g["fills_seen"] = set()
+    mod._g["unattr_seen"] = set()
+    mod._g["pending_reports"] = []
     mod._g["fill_no_remark_warned"] = False
     mod._g["legs_side"] = {}
 
@@ -663,20 +665,27 @@ _ENV18 = {
 
 
 class _HBC(object):
-    """handlebar 级桩 C：时间 09:55（执行窗口内、连续竞价内），deal/order 可控。"""
+    """handlebar 级桩 C：时间 09:55（执行窗口内、连续竞价内），deal/order/position/tick 可控。"""
 
-    def __init__(self, deals=(), orders=()):
+    def __init__(self, deals=(), orders=(), ticks=None, positions=()):
         self.deals = list(deals)
         self.orders = list(orders)
+        self.ticks = ticks
+        self.positions = list(positions)
 
     def get_current_time(self):
         return "20261104095500"
+
+    def get_full_tick(self, codes):
+        return self.ticks if self.ticks is not None else {}
 
     def get_trade_detail_data(self, acct, k1, k2):
         if k2 == "deal":
             return self.deals
         if k2 == "order":
             return self.orders
+        if k2 == "position":
+            return self.positions
         return []
 
 
@@ -713,6 +722,89 @@ try:
     check("T18b FILL 留痕", any(x.startswith("FILL 300223.SZ") for x in _log18))
     check("T18b 不再误判「非本策略」",
           not any("非本策略" in x and "300223" in x for x in _log18))
+
+    # ---- T18c 壳重启窗口的止损成交不再永久漏记（审计漏测#1，钉住修复①）----
+    # 形态：壳重启（归属状态空、last_sid=None）首 tick 已有本策略止损成交。
+    # 修前：key 无差别进 fills_seen → 次 tick last_sid 就位也被去重跳过（永久漏记）。
+    # 修后：sid 未就位只进 unattr_seen 留痕一次；last_sid 就位后清空重扫，补报 SELL。
+    _SID18C = "g2-20261104-5e6f7a8b"
+    mod.fetch = lambda url, timeout: (dict(_ENV18, signal_id=_SID18C), None)
+    mod._g["last_sid"] = None
+    mod._g["fills_seen"] = set()
+    mod._g["unattr_seen"] = set()
+    mod._g["pending_reports"] = []
+    mod._g["placed_sids"] = set()
+    mod._g["last_poll"] = 0
+    _rep18[:] = []
+    _log18[:] = []
+    d18c_mine = D("300223.SZ", 100, 102.910, "5e6f7a8bST", opt="证券卖出")
+    d18c_fore = D("000906.SZ", 5200, 5.2, "deadbeef-1", opt="证券买入")
+    # tick 1：重启首 tick，成交已在、last_sid 未就位
+    mod.handlebar(_HBC(deals=[d18c_mine, d18c_fore]))
+    check("T18c 重启首 tick 本策略成交不回写", _rep18 == [], str(_rep18))
+    check("T18c 首 tick 留痕 FILL?（sid未就位）",
+          any("FILL? 300223.SZ" in x and "sid未就位" in x for x in _log18), str(_log18))
+    check("T18c 首 tick 成交 key 不进 fills_seen（可重扫）",
+          not mod._g["fills_seen"], str(mod._g["fills_seen"]))
+    # tick 2：last_sid 已就位（上一 tick 拿到信封即落），暂存清空、deal 重扫补报
+    mod._g["last_poll"] = 0
+    mod.handlebar(_HBC(deals=[d18c_mine, d18c_fore]))
+    check("T18c 次 tick 止损成交补报 1 笔 SELL",
+          len(_rep18) == 1 and _rep18[0][0]["code"] == "300223.SZ"
+          and _rep18[0][0]["side"] == "SELL", str(_rep18))
+    check("T18c 补报后 FILL 留痕", any(x.startswith("FILL 300223.SZ") for x in _log18))
+    check("T18c 外策略成交绝不被当本策略重报",
+          not any(f["code"] == "000906.SZ" for r in _rep18 for f in r), str(_rep18))
+    check("T18c 外策略成交（非本策略）留痕恰好一次",
+          len([x for x in _log18 if "FILL? 000906.SZ" in x and "非本策略" in x]) == 1,
+          str(_log18))
+    # tick 3：补报后不重复（fills_seen 占位生效）；外策略不刷屏
+    mod._g["last_poll"] = 0
+    mod.handlebar(_HBC(deals=[d18c_mine, d18c_fore]))
+    check("T18c 补报后不重复上报", len(_rep18) == 1, str(_rep18))
+    check("T18c 外策略成交两 tick 间不刷屏",
+          len([x for x in _log18 if "FILL? 000906.SZ" in x]) == 2, str(_log18))
+    # 注：外策略全程恰 2 条 FILL?（tick1 sid未就位 1 条 + tick2 非本策略 1 条，跨 sid 状态
+    #     各留一次；tick3 零新增）——这是设计内行为，非刷屏。
+
+    # ---- T18d 0 腿信封 + 非空 stop_watch 并存（审计漏测#3）----
+    # 交叉形态：T18a 的 stop_watch 空、T17p 的 orders 非空，交叉未钉；生产 11-04 09:40
+    # 实弹走过该路径，此处离线钉住：止损照常触发、0 腿不出换仓单。
+    _SID18D = "g2-20261104-9a8b7c6d"
+    _ENV18D = {
+        "schema": "p16.signal.v1",
+        "signal_id": _SID18D,
+        "trade_date": "20261104",
+        "account_id": "67014907",
+        "orders": [],
+        "stop_watch": [
+            {"code": "600000.SH", "vol": 300, "cost": 10.0, "buy_date": "20261028",
+             "held_days": 5, "armed": True},
+        ],
+    }
+    mod.fetch = lambda url, timeout: (_ENV18D, None)
+    mod._g["last_sid"] = None
+    mod._g["fills_seen"] = set()
+    mod._g["unattr_seen"] = set()
+    mod._g["pending_reports"] = []
+    mod._g["stop_sold"] = set()
+    mod._g["stop_sold_day"] = ""
+    mod._g["last_poll"] = 0
+    _rep18[:] = []
+    _log18[:] = []
+    _place18[:] = []
+    mod.handlebar(_HBC(ticks={"600000.SH": {"lastPrice": 9.20}},   # 9.20 <= 10*0.93 触线
+                       positions=[_Pos("600000", "SH", 300, 300, 10.0)]))
+    check("T18d 0 腿信封下止损照常触发下单",
+          len(_place18) == 1 and _place18[0]["code"] == "600000.SH"
+          and _place18[0]["action"] == "SELL", str(_place18))
+    check("T18d 止损腿 uid 带 ST 后缀",
+          bool(_place18) and _place18[0]["uid"] == "9a8b7c6dST", str(_place18))
+    check("T18d 仅 1 笔止损单、无换仓单",
+          len(_place18) == 1 and _place18[0]["uid"].endswith("ST"), str(_place18))
+    check("T18d 止损记 stop_sold", "600000.SH" in mod._g["stop_sold"])
+    check("T18d 0 腿也落 last_sid", mod._g.get("last_sid") == _SID18D)
+    check("T18d STOP-ORDER 留痕", any("STOP-ORDER" in x for x in _log18), str(_log18))
 finally:
     mod.fetch = _fetch18
     mod._log = _log18o
