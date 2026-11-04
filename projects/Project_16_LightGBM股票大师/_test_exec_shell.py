@@ -641,6 +641,87 @@ check("T17t mirror 缩放整百（300→100）且 cost 不缩",
 wd, dd = _mir._scale_watch([{"code": "X", "vol": "abc"}], 1.0)
 check("T17t mirror 脏条目 fail-safe 丢弃", wd == [] and dd == [])
 
+# ============================================================
+# T18 last_sid 归属（2026-11-04 修）：0 腿计划不得断掉止损成交回写
+# 事故回放（当日实盘）：G2 计划 0 腿（候选池 1 只<红线 60）→ `if not legs: return`
+#   提前退出 → last_sid 永不更新 → 止损成交 remark=<token>ST 被 _log_new_fills
+#   判「FILL? 非本策略，不回写」→ 账本漏记当日止损卖出（300223.SZ 100@102.910）。
+# 修法：拿到信封即落 last_sid（不等换仓腿下完）。本组测试跑 handlebar 全流程。
+# ============================================================
+
+import copy as _copy18
+
+_SID18 = "g2-20261104-12d3356e"
+_ENV18 = {
+    "schema": "p16.signal.v1",
+    "signal_id": _SID18,
+    "trade_date": "20261104",
+    "account_id": "67014907",
+    "orders": [],          # ← 事故形态：0 腿
+    "stop_watch": [],
+}
+
+
+class _HBC(object):
+    """handlebar 级桩 C：时间 09:55（执行窗口内、连续竞价内），deal/order 可控。"""
+
+    def __init__(self, deals=(), orders=()):
+        self.deals = list(deals)
+        self.orders = list(orders)
+
+    def get_current_time(self):
+        return "20261104095500"
+
+    def get_trade_detail_data(self, acct, k1, k2):
+        if k2 == "deal":
+            return self.deals
+        if k2 == "order":
+            return self.orders
+        return []
+
+
+_g18_snap = _copy18.deepcopy(mod._g)
+_fetch18 = mod.fetch
+_log18o = mod._log
+_rep18o = mod._report_fills
+_place18o = mod._place
+_dry18o = mod.DRY_RUN
+_log18 = []
+_rep18 = []
+_place18 = []
+mod.fetch = lambda url, timeout: (_ENV18, None)
+mod._log = lambda m: _log18.append(str(m))
+mod._report_fills = lambda fills: _rep18.append(list(fills))
+mod._place = lambda C, leg: (_place18.append(dict(leg)), (0, leg["price"], 11))[1]
+mod.DRY_RUN = False
+try:
+    # tick 1：0 腿信封 —— 修前 last_sid 在这一轮不会更新
+    mod._g["last_poll"] = 0
+    mod.handlebar(_HBC())
+    check("T18a 0 腿计划也落 last_sid", mod._g.get("last_sid") == _SID18,
+          "last_sid=%r" % mod._g.get("last_sid"))
+    check("T18a 0 腿计划不下单", _place18 == [])
+
+    # tick 2：止损成交回来（remark=<token>ST，卖出）——上一 tick 的 last_sid 必须已就位
+    d18 = D("300223.SZ", 100, 102.910, "12d3356eST", opt="证券卖出")
+    mod._g["last_poll"] = 0
+    mod.handlebar(_HBC(deals=[d18], orders=[_Ord("300223.SZ", "12d3356eST")]))
+    check("T18b 止损成交归属上报 1 笔",
+          len(_rep18) == 1 and len(_rep18[0]) == 1
+          and _rep18[0][0]["code"] == "300223.SZ"
+          and _rep18[0][0]["side"] == "SELL", str(_rep18))
+    check("T18b FILL 留痕", any(x.startswith("FILL 300223.SZ") for x in _log18))
+    check("T18b 不再误判「非本策略」",
+          not any("非本策略" in x and "300223" in x for x in _log18))
+finally:
+    mod.fetch = _fetch18
+    mod._log = _log18o
+    mod._report_fills = _rep18o
+    mod._place = _place18o
+    mod.DRY_RUN = _dry18o
+    mod._g.clear()
+    mod._g.update(_g18_snap)
+
 print("")
 if fails:
     print("FAILED %d: %s" % (len(fails), " | ".join(fails)))

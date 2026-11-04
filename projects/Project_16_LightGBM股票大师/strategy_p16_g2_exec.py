@@ -796,6 +796,14 @@ def handlebar(C):
         #   会把止损单 uid（"<token>ST"）也当「已执行」，触发止损的当天换仓腿全被
         #   误拦——短串判定收紧为 "<token>-"。
         _tok = _short_token(sid)
+        # ★ 2026-11-04 修（当日实盘事故）：last_sid 必须在「拿到信封」这一刻就落，
+        #   不能等换仓腿下完才落——0 腿计划（候选池<红线）会在 `if not legs: return`
+        #   提前退出，last_sid 永远是空 → 止损成交被 `_log_new_fills(C, None)` 判成
+        #   「非本策略，不回写」，账本漏记当日止损卖出（300223.SZ 100@102.910 实证）。
+        #   注意 _log_new_fills 在 fetch 之前调用，本 tick 设置、下一 tick 生效——
+        #   止损成交最块也要数秒后回扫，跨 tick 足够覆盖。
+        if sid:
+            _g["last_sid"] = sid
         if sid and (already_applied(sid, remarks)
                     or already_applied(_tok + "-", remarks)):
             applied.add(sid)
@@ -838,7 +846,6 @@ def handlebar(C):
                      "请在客户端停止策略并以「实盘」重新启动" % leg["remark"])
         if sid:
             _g["placed_sids"].add(sid)
-            _g["last_sid"] = sid
     except Exception as e:
         # 绝不冒泡到 QMT 引擎
         _log("HANDLEBAR-EXC %s: %s" % (type(e).__name__, e))
