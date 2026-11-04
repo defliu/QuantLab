@@ -62,7 +62,10 @@ TARGETS = [
 MODEL_META = {
     "STRATEGY_P16_G2_EXEC": ("主号", "67014907", "G2 执行壳（hub /signal/g2）", "live"),
     "STRATEGY_P16_V13_EXEC": ("主号", "67014907", "V13 执行壳（hub /signal/v13，无风控）", "live"),
-    "STRATEGY_P16_G2_SELFCONTAINED": ("沙箱", "67014907", "G2 全内置信号版（被动）", "passive"),
+    # ★ 2026-11-04 订正：沙箱客户端 D:\QMT交易端模拟 的账号是 70180771，
+    #   不是 67014907（那是主号）。此前此处写错，导致凡按本表展示账号的地方
+    #   （含盘后报告持仓分组）把主号与沙箱并成同一账号。仅人读元数据，不参与判定。
+    "STRATEGY_P16_G2_SELFCONTAINED": ("沙箱", "70180771", "G2 全内置信号版（被动）", "passive"),
     "STRATEGY_P16_G2_EXEC_SBX": ("沙箱", "70180771", "G2 执行壳灰度（DRY_RUN）", "dry_run"),
 }
 
@@ -284,6 +287,41 @@ def inventory(date_str=None):
             "last_ts": None,
         })
     return rows
+
+
+def ledger_holdings(ledger_csv):
+    """从策略账本 CSV 反推净持仓 {code: vol}（只保留 >0）。
+
+    ★ 2026-11-04（盘后报告持仓口径修正）：执行壳 POS 自报是**整个账号**的持仓，
+      G2 与 V1.3 共用 67014907，不能按模型切分。要回答「各策略持仓」必须用各自
+      账本的 BUY-SELL 净额反推（与 push_strategy_metrics_card._ledger_positions
+      同口径，但这里只取数量，不算成本，避免报告层依赖浮动盈亏）。
+
+    兼容两种列序：
+      G2  g2_trade_log.csv : time,account_id,code,side,vol,price,order_id,remark,reason
+      V13 qmt_trade_log.csv: time,code,side,vol,price,score,order_id,account_id
+    只读文件；缺失/解析失败返回 {}（调用方据此标「账本不可用」，不猜空仓）。
+    """
+    import csv as _csv
+    import io as _io
+    if not ledger_csv or not os.path.isfile(ledger_csv):
+        return {}
+    vols = {}
+    try:
+        with _io.open(ledger_csv, encoding="utf-8-sig", errors="replace", newline="") as f:
+            for r in _csv.DictReader(f):
+                code = (r.get("code") or "").strip()
+                side = (r.get("side") or "").strip().upper()
+                try:
+                    vol = int(float(r.get("vol") or 0))
+                except (TypeError, ValueError):
+                    continue
+                if not code or vol <= 0 or side not in ("BUY", "SELL"):
+                    continue
+                vols[code] = vols.get(code, 0) + (vol if side == "BUY" else -vol)
+    except Exception:
+        return {}
+    return {k: v for k, v in vols.items() if v > 0}
 
 
 def positions_payload(date_str, models):

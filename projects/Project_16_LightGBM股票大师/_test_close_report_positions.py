@@ -1,0 +1,166 @@
+# coding=utf-8
+"""盘后报告「各策略持仓」口径修正回归（2026-11-04）。
+
+钉住四类问题：
+  1. 执行壳 POS 自报是**账户级**（G2/V1.3 共用 67014907），不能按模型重复冠名；
+     报告须按账号分组、每账号只报一次，沙箱独立一组（70180771）。
+  2. vol=0 清仓残留行不算持仓；主号有效 4 只、沙箱 3 只。
+  3. 各策略账本净持仓（G2 2 只 / V1.3 2 只）单列，沙箱票不被主号账本套标。
+  4. V1.3 hub 账本当日行数的日期格式（YYYY-MM-DD vs YYYYMMDD）必须归一；
+     陈旧对账产物里 vol=0 的孤儿假阳性不再计入 issues。
+
+纯离线：临时目录 + monkeypatch，不推卡、不写真实账本。
+"""
+import importlib.util
+import io
+import json
+import os
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+fails = []
+
+
+def check(name, cond, detail=""):
+    if cond:
+        print("  OK   " + name)
+    else:
+        print("  FAIL " + name + ((" | " + detail) if detail else ""))
+        fails.append(name)
+
+
+def load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, filename))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+TC = load("tc_pos", "check_running_tag.py")
+CL = load("cl_pos", "p16_close_report.py")
+
+# ---------- P1 ledger_holdings：两种列序 + 净额 ----------
+tmp = tempfile.mkdtemp()
+g2_csv = os.path.join(tmp, "g2.csv")
+with io.open(g2_csv, "w", encoding="utf-8-sig", newline="") as f:
+    f.write("time,account_id,code,side,vol,price,order_id,remark,reason\n")
+    f.write("2026-10-30 10:10:11,67014907,603529.SH,BUY,300,19.26,,x,b\n")
+    f.write("2026-10-30 10:10:11,67014907,603529.SH,BUY,500,19.27,,x,b\n")
+    f.write("2026-10-30 10:10:11,67014907,300223.SZ,BUY,100,113.83,,x,b\n")
+    f.write("2026-11-04 09:58:41,67014907,300223.SZ,SELL,100,102.91,,x,stop_backfill\n")
+    f.write("2026-11-02 09:50:00,67014907,603986.SH,BUY,100,258.95,,x,b\n")
+g2h = TC.ledger_holdings(g2_csv)
+check("P1 G2 账本净持仓 = 2 只", g2h == {"603529.SH": 800, "603986.SH": 100}, str(g2h))
+check("P1 清仓票 300223.SZ 净额归零不出现", "300223.SZ" not in g2h)
+
+v13_csv = os.path.join(tmp, "v13.csv")
+with io.open(v13_csv, "w", encoding="utf-8-sig", newline="") as f:
+    f.write("time,code,side,vol,price,score,order_id,account_id\n")
+    f.write("2026-10-19 09:53:52,002011.SZ,SELL,7600,10.78,SELL_STOP,x,67014907\n")
+    f.write("2026-11-04 09:46:11,603165.SH,BUY,3400,11.79,,,67014907\n")
+    f.write("2026-11-04 09:46:11,603558.SH,BUY,3500,11.52,,,67014907\n")
+v13h = TC.ledger_holdings(v13_csv)
+check("P1 V13 账本净持仓 = 2 只", v13h == {"603165.SH": 3400, "603558.SH": 3500}, str(v13h))
+check("P1 账本缺失返回空 dict 不崩", TC.ledger_holdings(os.path.join(tmp, "nope.csv")) == {})
+
+# ---------- P2 _v13_ledger_line 日期归一 ----------
+_orig_ledger = CL.V13_LEDGER
+CL.V13_LEDGER = v13_csv
+try:
+    txt, bad = CL._v13_ledger_line()
+    check("P2 带连字符日期能读到当日 2 行", "当日 2 行" in txt, txt)
+    check("P2 BUY 2 / SELL 0", "BUY 2 / SELL 0" in txt, txt)
+    check("P2 不再吊「需查 /report 链」", "需查执行壳 /report 链" not in txt, txt)
+    check("P2 不判异常", bad is False)
+finally:
+    CL.V13_LEDGER = _orig_ledger
+
+# 用无连字符日期也认
+v13_csv2 = os.path.join(tmp, "v13_b.csv")
+with io.open(v13_csv2, "w", encoding="utf-8-sig", newline="") as f:
+    f.write("time,code,side,vol,price,score,order_id,account_id\n")
+    f.write("20261104 09:46:11,603165.SH,BUY,3400,11.79,,,67014907\n")
+CL.V13_LEDGER = v13_csv2
+try:
+    txt2, _ = CL._v13_ledger_line()
+    check("P2 无连字符日期也认", "当日 1 行" in txt2, txt2)
+finally:
+    CL.V13_LEDGER = _orig_ledger
+
+# ---------- P3 _reconcile_line 陈旧 vol=0 孤儿兼容 ----------
+recon = {
+    "connected": True, "fills_total": 1, "generated_at": "2026-11-04 15:47:50",
+    "fills": [{"code": "300223.SZ"}], "ledger": {"603529.SH": 800},
+    "account_positions": {"300223.SZ": 0, "603529.SH": 800},
+    "pending": [],
+    "orphans": [{"code": "300223.SZ", "vol": 0,
+                 "hint": "账户有票但三账本均无记录"}],
+    "issues": ["孤儿持仓: 300223.SZ 账户 0 股无任何账本归属（不纳管，人工裁决）"],
+}
+rp = os.path.join(tmp, "reconcile_g2_20261104.json")
+with io.open(rp, "w", encoding="utf-8") as f:
+    json.dump(recon, f, ensure_ascii=False)
+txt3, bad3 = CL._reconcile_line("G2", rp)
+check("P3 陈旧 vol=0 孤儿不计入 issues（不判异常）", bad3 is False, txt3)
+check("P3 显示「孤儿 0」", "孤儿 0" in txt3, txt3)
+check("P3 注明已忽略残留", "已忽略 1 条 vol=0 清仓残留孤儿" in txt3, txt3)
+check("P3 显示产物生成时间", "15:47:50" in txt3, txt3)
+
+# 真有量的孤儿必须照常报（不削弱语义）
+recon["orphans"] = [{"code": "600000.SH", "vol": 200, "hint": "真孤儿"}]
+recon["issues"] = ["孤儿持仓: 600000.SH 账户 200 股无任何账本归属（不纳管，人工裁决）"]
+with io.open(rp, "w", encoding="utf-8") as f:
+    json.dump(recon, f, ensure_ascii=False)
+txt4, bad4 = CL._reconcile_line("G2", rp)
+check("P3 真孤儿(vol>0)仍报 issues", bad4 is True and "孤儿 1" in txt4, txt4)
+check("P3 真孤儿不显示「已忽略」", "已忽略" not in txt4, txt4)
+
+# ---------- P4 报告源码口径（按账号分组 / vol0 / 归属）----------
+cl_src = io.open(os.path.join(HERE, "p16_close_report.py"), encoding="utf-8").read()
+check("P4 标题写明「按账号 / 账户级快照」",
+      "【持仓（按账号；执行壳 POS 自报为账户级快照）】" in cl_src)
+check("P4 按 qmt_dir 分组", "next((x for x in _groups if x[1] == qmt_dir)" in cl_src)
+check("P4 排除 vol=0", "int(v.get(\"vol\") or 0) > 0" in cl_src)
+check("P4 沙箱不被主号账本套标", "if not is_prod:" in cl_src and "沙箱灰度/被动" in cl_src)
+check("P4 单列各策略账本净持仓", "【各策略账本净持仓】" in cl_src)
+check("P4 存档 accounts/strategies 视图", '"accounts"' in cl_src and '"strategies"' in cl_src)
+check("P4 存档保留 models 兼容键", "TC.positions_payload(D, _pos_archive)" in cl_src)
+check("P4 V13 账本用 DictReader 且日期归一", 'replace("-", "")' in cl_src)
+check("P4 MODEL_META 沙箱账号已订正",
+      TC.MODEL_META["STRATEGY_P16_G2_SELFCONTAINED"][1] == "70180771")
+
+# ---------- P5 真实报告产物（本轮 --no-push 生成）----------
+report = os.path.join(HERE, "data", "schedules", "p16_close_%s.md" % CL.D)
+if os.path.isfile(report):
+    body = io.open(report, encoding="utf-8").read()
+    check("P5 报告主号有效持仓 4 只", "账号 67014907" in body and "有效持仓 4 只" in body)
+    check("P5 报告沙箱账号 70180771", "账号 70180771" in body)
+    check("P5 报告不再按 4 个模型重复列持仓",
+          body.count("【持仓（按账号") == 1)
+    check("P5 vol=0 残留被忽略", "忽略 1 条 vol=0 清仓残留" in body)
+    check("P5 各策略账本净持仓 2/2", "G2：2 只" in body and "V1.3：2 只" in body)
+    check("P5 V1.3 当日 2 行", "hub 账本当日 2 行" in body)
+    check("P5 对账孤儿 0 / issues 0", "孤儿 0 ｜ issues 0" in body)
+
+# ---------- P6 存档 JSON 向后兼容 ----------
+arch = os.path.join(HERE, "data", "real", "positions_qmt_%s.json" % CL.D)
+if os.path.isfile(arch):
+    d = json.load(io.open(arch, encoding="utf-8"))
+    check("P6 旧键仍在（date/source/found/models）",
+          all(k in d for k in ("date", "source", "found", "models")))
+    check("P6 found=True", d["found"] is True)
+    check("P6 models 保留 4 个模型兼容副本", len(d["models"]) == 4)
+    check("P6 models 条目标注 scope=account_level",
+          all(m.get("scope") == "account_level" for m in d["models"].values()))
+    check("P6 accounts 按客户端去重 = 2", len(d.get("accounts", {})) == 2,
+          str(list(d.get("accounts", {}).keys())))
+    check("P6 strategies 含 G2/V1.3", set(d.get("strategies", {})) == {"G2", "V1.3"})
+
+print("")
+if fails:
+    print("FAILED %d: %s" % (len(fails), " | ".join(fails)))
+    sys.exit(1)
+print("ALL PASS")
+sys.exit(0)

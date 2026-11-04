@@ -122,6 +122,21 @@ def _reconcile_line(name, path):
     issues = d.get("issues") or []
     pending = d.get("pending") or []
     orphans = d.get("orphans") or []
+    # ★ 2026-11-04（盘后报告口径修正）：`reconcile_g2.py` 已于今日修复「QMT position
+    #   的 vol=0 清仓残留行不再判孤儿」（c3d0949），但 15:45 的对账产物可能仍是修复前
+    #   生成的**陈旧 json**，里面还留着「孤儿持仓: xxx 账户 0 股…」。报告层做兼容：
+    #   vol<=0 的孤儿条目与其 issues 行都不计入（不是真有孤儿），并注明产物时间。
+    #   不改产物本身，也不猜空仓——真有量(vol>0)的孤儿照常报。
+    stale_zero_orphans = [o for o in orphans
+                          if isinstance(o, dict) and int(o.get("vol") or 0) <= 0]
+    if stale_zero_orphans:
+        zero_codes = set(o.get("code") for o in stale_zero_orphans)
+        orphans = [o for o in orphans if not (
+            isinstance(o, dict) and int(o.get("vol") or 0) <= 0)]
+        issues = [x for x in issues if not (
+            "孤儿持仓" in str(x) and "账户 0 股" in str(x)
+            and any(c and c in str(x) for c in zero_codes))]
+    gen_at = str(d.get("generated_at") or "")
     # ★ 2026-10-30 CC 复核 §4.2：`source_unavailable` 必须**接进渲染**，不能只写不读。
     #   它是产物里明确的「当日快照文件不存在」标记，比 `empty_all` 启发式更准——
     #   后者会把「文件在、positions 真空仓」也误判成「数据源不可读」。
@@ -142,10 +157,14 @@ def _reconcile_line(name, path):
             txt += " ※成交/账本/持仓三者全空"
         return (txt, True)
 
+    suffix = ("（" + "; ".join(str(x)[:40] for x in issues[:3]) + "）") if issues else ""
+    if gen_at:
+        suffix += " ｜产物 %s" % gen_at
+    if stale_zero_orphans:
+        suffix += "（已忽略 %d 条 vol=0 清仓残留孤儿，修复后产物不再产生）" % len(stale_zero_orphans)
     return ("  %s：成交 %s ｜ pending %d ｜ 孤儿 %d ｜ issues %d%s" % (
         name, d.get("fills_total", "?"), len(pending), len(orphans), len(issues),
-        ("（" + "; ".join(str(x)[:40] for x in issues[:3]) + "）") if issues else ""),
-        bool(issues))
+        suffix), bool(issues))
 
 
 def _v13_ledger_line():
@@ -164,16 +183,23 @@ def _v13_ledger_line():
         return ("  V1.3：✘ hub 账本缺失（%s 不存在）" % os.path.basename(V13_LEDGER), True)
     n = buy = sell = 0
     try:
-        with io.open(V13_LEDGER, encoding="utf-8-sig") as f:
-            for line in f:
-                parts = line.strip().split(",")
-                if len(parts) >= 3 and parts[0].startswith(D):
-                    n += 1
-                    side = parts[2].strip().upper()
-                    if side == "BUY":
-                        buy += 1
-                    elif side == "SELL":
-                        sell += 1
+        # ★ 2026-11-04（盘后报告持仓/对账口径修正）：账本 time 列是
+        #   `2026-11-04 09:46:11`（带连字符），而 D 是 `20261104`。
+        #   旧实现 `parts[0].startswith(D)` 永远不匹配 ⇒ 当日 2 笔 BUY 恒读成 0 行，
+        #   报告天天显示「V1.3 hub 账本当日 0 行」并吊一句「需查 /report 链」。
+        #   用去连字符后前 8 位比较，两种写法都认。
+        import csv as _csv
+        with io.open(V13_LEDGER, encoding="utf-8-sig", errors="replace", newline="") as f:
+            for r in _csv.DictReader(f):
+                t = (r.get("time") or "").strip().replace("-", "")
+                if not t.startswith(D):
+                    continue
+                n += 1
+                side = (r.get("side") or "").strip().upper()
+                if side == "BUY":
+                    buy += 1
+                elif side == "SELL":
+                    sell += 1
     except Exception as e:
         return ("  V1.3：✘ hub 账本读取失败 %s" % str(e)[:60], True)
     txt = "  V1.3：hub 账本当日 %d 行（BUY %d / SELL %d）" % (n, buy, sell)
@@ -292,38 +318,116 @@ def main():
         lines.append("  [WARN] 运行态核对失败：%s" % (str(e)[:80],))
     lines.append("")
 
-    # ★ 持仓（2026-11-02 新增）：xtquant 在 2.1.33 已死，外部拿不到持仓；
-    #   执行壳内置侧每轮打 `POS <code> vol= can= cost=`，这里解析最后一次快照。
+    # ★ 持仓（2026-11-02 新增，2026-11-04 口径修正）：xtquant 在 2.1.33 已死，
+    #   外部拿不到持仓；执行壳内置侧每轮打 `POS <code> vol= can= cost=`。
+    #   **关键口径**：执行壳源码自己写明「返回的是整个账号的持仓（G2 与 V13 共用
+    #   67014907），不是本策略的账本」。旧实现按 TC.TARGETS 的 4 个模型各解析一遍
+    #   同一份日志，于是主号 G2/V13 都显示同一份 5 只、沙箱两个壳都显示同一份 3 只
+    #   ⇒ 看起来像「各策略持仓」，其实是把账户级快照重复冠了 4 次。
+    #   现改为：**按账号分组、每个账号只报一次**（账户级真相），并另列
+    #   「各策略账本净持仓」（用各自账本 BUY-SELL 反推）回答真正的问题。
     #   **查询失败 ≠ 空仓**：found=False 时必须报「查不到」，不能报「0 持仓」。
-    lines.append("【持仓（执行壳自报）】")
+    lines.append("【持仓（按账号；执行壳 POS 自报为账户级快照）】")
     # ★ 2026-11-02：**落盘存档**。POS 行只打在 FormulaOutput（按日滚动、会被清理），
     #   持仓是账本核对/次日规划的输入，必须独立留档：
     #     data/real/positions_qmt_<date>.json —— 当日最后一次快照 + 来源与失败标记。
     #   解析失败（POS-ERR）时也要落盘并标 err，**不能写成一个空持仓**。
     _pos_archive = {}
+    _accounts_view = {}
+    _strategies_view = {}
     try:
         import check_running_tag as TC
-        _pos_seen = False
+        # (账号, 客户端目录, 该账号下的模型列表) —— **按客户端目录去重**，不再逐模型重复。
+        # ★ 不能用 MODEL_META 的账号字段做分组键：那里 SELFCONTAINED 仍写着 67014907
+        #   （历史遗留，实际沙箱是 70180771），会把主号与沙箱并成一组。账号只用于展示，
+        #   分组与存档键一律用 qmt_dir（唯一且真实）。
+        _groups = []
         for model, qmt_dir in TC.TARGETS:
+            g = next((x for x in _groups if x[1] == qmt_dir), None)
+            if g is None:
+                g = [qmt_dir, qmt_dir, []]
+                _groups.append(g)
+            g[2].append(model)
+
+        # 各策略账本净持仓（回答「各策略持仓」的真正来源）
+        _ledgers = [
+            ("G2", os.path.join(r"D:\QMT_POOL\g2_bridge", "g2_trade_log.csv")),
+            ("V1.3", os.path.join(HERE, "data", "qmt_trade_log.csv")),
+        ]
+        _owner = {}
+        for sname, lpath in _ledgers:
+            holds = TC.ledger_holdings(lpath)
+            _strategies_view[sname] = {"ledger": lpath, "ok": bool(holds) or os.path.isfile(lpath),
+                                       "positions": holds}
+            for code in holds:
+                _owner.setdefault(code, []).append(sname)
+
+        _pos_seen = False
+        for _key, qmt_dir, models in _groups:
+            is_prod = "国金QMT" in qmt_dir
+            # 账号仅用于展示：MODEL_META 里沙箱 SELFCONTAINED 仍写 67014907（历史遗留），
+            # 按客户端目录给出正确的账号标注。
+            acct = "67014907" if is_prod else "70180771"
+            label = "主号" if is_prod else "沙箱"
             pos, meta = TC.latest_positions(qmt_dir, D)
             if not meta["found"]:
+                # 存档保留「查不到」标记，绝不写成空持仓
+                _pos_archive[models[0]] = {
+                    "client": qmt_dir, "ts": None, "n": 0, "positions": {},
+                    "err": meta.get("err") or "当日无 POS 自报行", "account": acct,
+                    "scope": "account_level", "models": models,
+                }
                 continue
             _pos_seen = True
-            _pos_archive[model] = {
-                "client": qmt_dir, "ts": meta["ts"], "n": meta["n"],
-                "positions": pos, "err": meta.get("err") or "",
+            # 排除 vol=0 清仓残留行：QMT position 对已清仓票仍留一行 vol=0，
+            # 它不是持仓，旧报告把它算进「5 只」。
+            eff = {c: v for c, v in pos.items() if int(v.get("vol") or 0) > 0}
+            zero = sorted(c for c, v in pos.items() if int(v.get("vol") or 0) <= 0)
+            _accounts_view[qmt_dir] = {
+                "account": acct, "label": label, "client": qmt_dir,
+                "ts": meta["ts"], "n": len(eff), "positions": eff,
+                "vol0_excluded": zero, "models": models,
             }
-            if meta["n"] == 0:
-                lines.append("  %s：空仓（自报 %s）" % (model, meta["ts"] or "-"))
-                continue
-            lines.append("  %s：%d 只（自报 %s）" % (model, meta["n"], meta["ts"] or "-"))
-            for code in sorted(pos):
-                v = pos[code]
-                lines.append("    %s vol=%d can=%d cost=%.4f" % (
-                    code, v["vol"], v["can"], v["cost"]))
+            # 存档：models 键保持向后兼容（每个模型一份同账号快照），但标注 scope
+            for model in models:
+                _pos_archive[model] = {
+                    "client": qmt_dir, "ts": meta["ts"], "n": len(eff),
+                    "positions": eff, "err": meta.get("err") or "",
+                    "account": acct, "scope": "account_level",
+                    "shared_with": [m for m in models if m != model],
+                }
+            lines.append("  账号 %s（%s；%s 共用）：有效持仓 %d 只（自报 %s）" % (
+                acct, label, " / ".join(models), len(eff), meta["ts"] or "-"))
+            if not eff:
+                lines.append("    空仓（账户级）")
+            for code in sorted(eff):
+                v = eff[code]
+                # ★ 账本归属只对**主号**账户生效：G2/V1.3 账本是 67014907 的。
+                #   沙箱 70180771 是灰度/被动账户，同代码（如 603529.SH）是另一份持仓，
+                #   拿主号账本去标会张冠李戴。
+                if not is_prod:
+                    own = "沙箱灰度/被动（不计入主号策略账本）"
+                else:
+                    own = "/".join(_owner.get(code, [])) or "无账本归属（待裁决）"
+                lines.append("    %s vol=%d can=%d cost=%.4f → %s" % (
+                    code, v["vol"], v["can"], v["cost"], own))
+            if zero:
+                lines.append("    （忽略 %d 条 vol=0 清仓残留：%s）" % (
+                    len(zero), ", ".join(zero)))
         if not _pos_seen:
             lines.append("  ⚠ 当日日志无 POS 自报行（执行壳 < 20261102-084035 或未启动）；"
                          "仓位请以 QMT 客户端为准，本报告不推测。")
+        lines.append("")
+        lines.append("【各策略账本净持仓】（仅主号 67014907；沙箱灰度不计业绩）")
+        for sname, info in _strategies_view.items():
+            if not info["ok"]:
+                lines.append("  %s：账本不可读（%s）" % (sname, info["ledger"]))
+                continue
+            h = info["positions"]
+            lines.append("  %s：%d 只%s" % (
+                sname, len(h),
+                ("（" + " / ".join("%s %d" % (c, v) for c, v in sorted(h.items())) + "）") if h else "（空仓）"))
+        lines.append("  ⚠ 上两节口径不同：账号级=客户端真实持仓（策略共用）；账本级=各自成交净额反推。")
     except Exception as e:
         lines.append("  [WARN] 持仓解析失败：%s" % (str(e)[:80],))
     lines.append("")
@@ -332,17 +436,25 @@ def main():
     try:
         import json as _json
         _pos_path = os.path.join(REAL, "positions_qmt_%s.json" % D)
-        _payload = TC.positions_payload(D, _pos_archive)
+        _payload = TC.positions_payload(D, _pos_archive)   # 键 date/source/found/models 不变
+        # ★ 追加两个只读视图（不改既有键，下游按 models 读取仍兼容）：
+        #   accounts  = 按账号去重的账户级快照（推荐下游改读这个）
+        #   strategies= 各策略账本净持仓
+        _payload["accounts"] = _accounts_view
+        _payload["strategies"] = _strategies_view
+        _payload["scope_note"] = ("models 为账户级快照按模型名的兼容副本，"
+                                  "同账号模型内容相同；请以 accounts / strategies 为准")
         _tmp = _pos_path + ".tmp"
         with open(_tmp, "w", encoding="utf-8") as _f:
             _json.dump(_payload, _f, ensure_ascii=False, indent=2, default=str)
         os.replace(_tmp, _pos_path)
-        lines.append("【持仓存档】%s（found=%s，%d 个模型）" % (
-            os.path.basename(_pos_path), bool(_pos_archive), len(_pos_archive)))
+        lines.append("【持仓存档】%s（found=%s，%d 个账号 / %d 个模型兼容副本 / %d 个策略）" % (
+            os.path.basename(_pos_path), bool(_accounts_view), len(_accounts_view),
+            len(_pos_archive), len(_strategies_view)))
     except Exception as e:
         lines.append("【持仓存档】写入失败：%s" % (str(e)[:80],))
     lines.append("")
-    lines.append("【口径】计划=09:42/09:40 纯脚本任务（V13/G2）；成交=客户端 FormulaOutput 的 [P16SIG][EXEC] 行；对账=G2 reconcile 活口径产物 + V1.3 hub 账本（xtquant 死通道源已于 2026-11-03 停用）。")
+    lines.append("【口径】计划=09:42/09:40 纯脚本任务（V13/G2）；成交=客户端 FormulaOutput 的 [P16SIG][EXEC] 行；对账=G2 reconcile 活口径产物 + V1.3 hub 账本（xtquant 死通道源已于 2026-11-03 停用）；持仓=账号级 POS 自报（策略共用，非各策略独立账本）+ 各策略账本净额反推（2026-11-04 修正）。")
     if problems:
         lines.append("")
         lines.append("【需关注】")
