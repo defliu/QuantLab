@@ -101,7 +101,18 @@ switch ($Mode) {
         $nf = "$proj\data\cache\nightly_check_$date.md"
         if (Test-Path $nf) {
             $txt = Get-Content $nf -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-            if ($txt -match "FAIL") { $triggerInfo = "夜间检修含 FAIL（$nf）" }
+            # ★ 2026-11-04（T-20261104-004 B6）：旧判据 `$txt -match "FAIL"` 会命中
+            #   报告表格里任意一行的 `**FAIL**` 字样，甚至「FAIL 0 / WARN 7」这行标题，
+            #   ⇒ 即使 0 个 FAIL 也每天把 DE 调起来（11-03/11-04 连续两天无 md 空转）。
+            #   改为解析结论行的数字：`**结论**：FAIL N / WARN M`，仅 N>0 才触发。
+            if ($txt -match '\*\*结论\*\*：FAIL\s+(\d+)') {
+                $nFail = [int]$Matches[1]
+                if ($nFail -gt 0) { $triggerInfo = "夜间检修含 FAIL $nFail 项（$nf）" }
+                else { Add-Content -Path $log -Value "[$((Get-Date).ToString('HH:mm:ss'))] 夜间检修 FAIL=0，不触发 DE" -Encoding UTF8 }
+            } elseif ($txt -match "\*\*FAIL\*\*") {
+                # 兜底：结论行格式变了但有 FAIL 行 ⇒ 仍触发（宁可多查不可漏报）
+                $triggerInfo = "夜间检修报告含 FAIL 行（结论行格式未识别，$nf）"
+            }
         } else {
             $triggerInfo = "夜间检修报告缺失（$nf）"
         }

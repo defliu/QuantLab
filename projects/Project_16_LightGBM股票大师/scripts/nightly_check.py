@@ -77,6 +77,22 @@ def log(mod, item, status, note=""):
     print("[%s] [%s] %s %s" % (status, mod, item, note))
 
 
+def resolve(mod, item, status, note=""):
+    """把已记录的检查项改成新状态（2026-11-04 T-20261104-004 B5）。
+
+    用于「修复腿成功后把原 FAIL 降级」：原实现只追加一条「修复 PASS」，
+    原 FAIL 仍留在 RESULT ⇒ `write_report()` 的 FAIL 计数恒含它 ⇒ rc=1，
+    连锁把 01:30 的 DE 夜间分析每天调起来分析一个**已自愈**的 FAIL（11-03/11-04
+    连续两天无 md 报告）。降级为 WARN 保留痕迹但不计 FAIL、不触发 DE。
+    """
+    for i, r in enumerate(RESULT):
+        if r[0] == mod and r[1] == item:
+            RESULT[i] = (mod, item, status, note)
+            print("[%s→%s] [%s] %s %s" % (r[2], status, mod, item, note))
+            return True
+    return False
+
+
 def run(cmd, cwd=None, timeout=900):
     """subprocess 运行，返回 (ok, output)。统一 UTF-8 解码（P1-10，修 GBK 崩溃）。"""
     try:
@@ -269,8 +285,14 @@ def check_b(fix):
             if fix:
                 ok, out = run([PY, "refresh_panel_v3.py"], timeout=1800)
                 nd = panel_max_date()
-                log("B", "B1 修复-重刷面板", "PASS" if ok and nd and nd >= latest else "FAIL",
+                fixed = bool(ok and nd and nd >= latest)
+                log("B", "B1 修复-重刷面板", "PASS" if fixed else "FAIL",
                     "刷新后 %s" % nd)
+                if fixed:
+                    # ★ B5：修复成功 ⇒ 原 FAIL 降级为「已自愈 WARN」，保留痕迹但不计 FAIL。
+                    #   否则 rc=1 连锁触发 01:30 DE 夜间分析（分析一个已不存在的问题）。
+                    resolve("B", "B1 面板最新日", "WARN",
+                            "面板 %s 落后，已自动重刷至 %s（自愈，非故障）" % (pdate, nd))
     else:
         log("B", "B1 面板最新日", "WARN", "面板读取失败")
     # B2 verify（T-20260923-005：识别门禁拒绝后的设计内 WARN，不再误报 FAIL）
@@ -529,8 +551,18 @@ def check_e():
             log("E", "E2 桥心跳 %s" % name, "PASS", "最近 %s 距今 %.0fh build=%s" % (
                 lh, age / 3600, (data or {}).get("build_tag", "?")))
         else:
-            log("E", "E2 桥心跳 %s" % name, "WARN", "最近 %s 距今 %.0fh（>阈值 %dh，桥可能停）" % (
-                lh, (age or 0) / 3600, threshold / 3600))
+            # ★ 2026-11-04（T-20261104-004 B5）：`heart_*.json` 文件桥 10-15 起全部停写，
+            #   ENS 2026-10-30 已搁置、G2/V13 现走内置执行壳（日志 [P16SIG][EXEC] INIT）。
+            #   旧文案「桥可能停」是结构性假警（每天都报 443h），会淹没真故障。
+            #   G2 那条已由 `_log_heart` 走日志 PASS；这里只处理剩余两条，明写「已下线」。
+            if name == "ENS":
+                log("E", "E2 桥心跳 %s" % name, "WARN",
+                    "ENS 2026-10-30 已搁置，文件桥停写属结构性下线（非故障，不判「桥可能停」）")
+            else:
+                log("E", "E2 桥心跳 %s" % name, "WARN",
+                    "文件桥 heart_*.json 10-15 起停写（最近 %s 距今 %.0fh）属结构性下线；"
+                    "现役判活看执行壳 [P16SIG][EXEC] INIT / check_bridge_heartbeat.py，非桥故障"
+                    % (lh, (age or 0) / 3600))
     # E2b 盘中静默停跑（2026-10-20 T-20261020-001 新增，覆盖今日实测事故形态）
     # 事故：G2/ENS 在 08:52 初始化完成后被手动停止，直到收盘无任何输出；
     # E2 用「48h 阈值」判 PASS，夜间体检完全看不见「当天盘中死了 4 小时」。

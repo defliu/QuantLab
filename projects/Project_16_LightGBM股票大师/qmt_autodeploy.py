@@ -63,6 +63,23 @@ BLOCK_START = (9, 0)
 BLOCK_END = (15, 5)
 SANDBOX_DIR = r"D:\QMT交易端模拟"
 
+# ★★ 绝对禁区（AGENTS QMT 红线）：交易版是真钱账户，一根手指都别碰。
+#   check_running_tag.py 已有 FORBIDDEN_DIR 硬拒；本部署器会**写文件 + 重启客户端**，
+#   风险更高，必须在 main() 最前面独立拦一道，不能只靠调用方自觉。
+#   比对前归一（normcase+normpath+abspath+去尾分隔符），并按「目录+分隔符」前缀判，
+#   防 D:\国金证券QMT交易端2 这类相似目录被误放行/误拦。
+FORBIDDEN_DIR = r"D:\国金证券QMT交易端"
+
+
+def is_forbidden_client(qmt_dir):
+    """True ⇒ 目标是交易版（或其任意子目录），必须硬拒。"""
+    if not qmt_dir:
+        return False
+    a = os.path.normcase(os.path.normpath(os.path.abspath(qmt_dir))).rstrip(os.sep)
+    b = os.path.normcase(os.path.normpath(os.path.abspath(FORBIDDEN_DIR))).rstrip(os.sep)
+    return a == b or a.startswith(b + os.sep)
+
+
 TAG_RE = re.compile(r"""BUILD_TAG\s*=\s*["']([0-9A-Za-z._\-]+)["']""")
 
 
@@ -380,6 +397,11 @@ def main():
     ap.add_argument("--timeout", type=int, default=300, help="等待 BUILD_TAG 的超时秒数")
     ap.add_argument("--dry-run", action="store_true", help="只做校验与打印，不落盘不重启")
     args = ap.parse_args()
+
+    # 0) ★ 绝对禁区护栏（先于一切文件/进程操作）：交易版是真钱账户，永不触碰。
+    if is_forbidden_client(args.qmt_dir):
+        fail(3, "禁止对交易版客户端 D:\\国金证券QMT交易端 执行任何部署/重启/写入"
+                "（真钱账户，AGENTS 绝对红线）；本脚本不会读写其目录下任何文件")
 
     if not os.path.isdir(args.qmt_dir):
         fail(6, "QMT 目录不存在: %s" % args.qmt_dir)

@@ -45,9 +45,29 @@ check("G11 10:00 is inside the block window", ad.in_block_window(t_in))
 check("G12 20:00 is outside", not ad.in_block_window(t_out))
 check("G13 production sandbox constant unchanged", ad.SANDBOX_DIR == S)
 
+# ★ 2026-11-04（T-20261104-004 A7）：交易版绝对禁区硬护栏。
+#   与 check_running_tag.FORBIDDEN_DIR 同款归一，覆盖各种路径形态 + 前缀陷阱。
+T = r"D:\国金证券QMT交易端"
+check("F1 交易版根目录硬拒", ad.is_forbidden_client(T))
+check("F2 正斜杠归一", ad.is_forbidden_client("D:/国金证券QMT交易端"))
+check("F3 尾分隔符归一", ad.is_forbidden_client(T + "\\"))
+check("F4 尾正斜杠归一", ad.is_forbidden_client("D:/国金证券QMT交易端/"))
+check("F5 子目录也硬拒", ad.is_forbidden_client(T + r"\python"))
+check("F6 大小写不敏感", ad.is_forbidden_client("d:\\国金证券QMT交易端"))
+check("F7 相似前缀目录不误拒（X2）", not ad.is_forbidden_client(T + "X"))
+check("F8 相似前缀 2 不误拒", not ad.is_forbidden_client(r"D:\国金证券QMT交易端模拟"))
+check("F9 沙箱不误拒", not ad.is_forbidden_client(S))
+check("F10 主号不误拒", not ad.is_forbidden_client(r"D:\国金QMT交易端模拟"))
+check("F11 空/None 不崩", not ad.is_forbidden_client("") and not ad.is_forbidden_client(None))
+check("F12 FORBIDDEN_DIR 常量与 AGENTS 一致", ad.FORBIDDEN_DIR == T)
+check("F13 main 里护栏在 isdir 之前（源码顺序）",
+      open(ad.__file__, encoding="utf-8").read().index("if is_forbidden_client(args.qmt_dir)")
+      < open(ad.__file__, encoding="utf-8").read().index('if not os.path.isdir(args.qmt_dir)'))
+
+_N = 13 + 13
 print("")
 if fails:
     print("FAILED %d: %s" % (len(fails), " | ".join(fails)))
     sys.exit(1)
-print("ALL PASS (%d checks)" % 13)
+print("ALL PASS (%d checks)" % _N)
 sys.exit(0)

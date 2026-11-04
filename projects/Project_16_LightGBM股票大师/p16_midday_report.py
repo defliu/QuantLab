@@ -60,6 +60,14 @@ ORDER_RE = re.compile(r"(BUY|SELL)\s+([0-9]{6}\.[A-Z]{2})\s+(\d+)@([0-9.]+)")
 #   而旧正则要求「代码紧跟 数字@价」，中间夹一个 BUY 就命中失败 ⇒ 部署新产物后
 #   **所有成交在午间/盘后报告里读成 0 腿**。方向组设为可选，两种格式都能解析。
 FILL_RE = re.compile(r"([0-9]{6}\.[A-Z]{2})(?:\s+(BUY|SELL))?\s+(\d+)@([0-9.]+)")
+# ★ 2026-11-04（T-20261104-004 A2）：121808 起执行壳带**止损腿**，它的委托/成交 remark
+#   是 `<8位token>ST`（换仓腿是 `<token>-N`），见 build/strategy_p16_g2_exec.py:670/719。
+#   止损成交必须从「计划 vs 成交」对齐里分离，否则：
+#     · 同 code 恰好也在换仓计划里被 SELL ⇒ 止损成交量叠加导致假 ✔；
+#     · 计划 0 腿时报告却显示「成交 1 腿」，读报告的人以为计划漏了。
+#   旧版（090931）止损成交因归属缺陷打的是 `FILL? ... remark=xxxST（非本策略，不回写）`，
+#   121808 的 fills_seen 归属前置修好后变成正常 `FILL ... remark=xxxST` ⇒ 本分流才生效。
+STOP_MARK_RE = re.compile(r"(?:uid|remark)=[0-9A-Za-z]*ST(?![0-9A-Za-z])")
 # 归属态判据：reqid 行里 `...\python\<模型>.py_NNN`。取模型名做**等值比较**，
 # 不用子串匹配（`_G2_EXEC` 会吃掉 `_G2_EXEC_SBX`）。
 MODEL_RE = re.compile(r"\\python\\([A-Za-z0-9_]+)\.py_\d+")
@@ -179,10 +187,21 @@ def _summarize_events(evts):
     旧实现不带方向，导致「计划 SELL 100 / 成交 BUY 800」被判成 ✔ 完成——
     而今天 G2 计划恰好被 19:22 补跑覆盖成了 1 腿 SELL，报告就渲染出一个假 ✔。
     方向推断规则：同一 code 在本模型事件流里最近一条 ORDER 的 action；推断不到记 "?"。
+
+    ★ 2026-11-04（T-20261104-004 A2）：**止损腿与换仓腿分流**。返回签名保持 5 元组不变
+      （`p16_close_report.py` 与 `_test_reports_port.py` 共 5 处解包，改签名会全线崩），
+      止损信息塞进 `counts` 的下划线内部键：
+        · `_STOP_FILL`          正常 `FILL` 但 remark 带 ST（121808 起）→ 不进 fills，避免污染对齐；
+        · `_STOP_FILL_FOREIGN`  旧版缺陷的 `FILL? ...ST（非本策略，不回写）`→ 仍计入 foreign_fills
+                                （保持既有「他人成交留痕」口径），另外单独计数供报告提示需回填。
+      事件类计数（`STOP`=HIT / `STOP-ORDER` / `STOP-EXC` / `STOP-RETRY-NEXT-TICK`）由
+      `counts[kind] += 1` 天然产生，之前只是渲染层没用，不是「静默丢弃」。
     """
     orders, fills, counts = [], [], {}
     init_tag = ""
     foreign_fills = 0
+    stop_fills = 0
+    stop_fills_foreign = 0
     side_by_code = {}
     pending_init = False      # 上一事件是「INIT 但未带 TAG」⇒ 等后续 CONT 续行里的 BUILD_TAG
     pending_skipped = 0       # 已跳过多少条未命中 TAG 的 CONT（上限 3，防无限悬置）
@@ -226,6 +245,12 @@ def _summarize_events(evts):
         elif kind == "FILL":
             m = FILL_RE.search(rest)
             if m:
+                # ★ 2026-11-04 A2：止损成交（remark 带 `<token>ST`）**不并入换仓 fills**。
+                #   它不是当日计划腿，并进去会撑高「成交 N 腿」、并可能把同 code 的
+                #   SELL 计划腿误判 ✔。单独计数，报告里以「止损成交」呈现。
+                if STOP_MARK_RE.search(rest):
+                    stop_fills += 1
+                    continue
                 code = m.group(1)
                 # 方向优先级（2026-10-31 CC 复核 N1）：
                 #   ① 新产物在 FILL 行自带 side（最可靠，单笔成交的真实方向）
@@ -234,7 +259,13 @@ def _summarize_events(evts):
                 side = (m.group(2) or "").upper() or side_by_code.get(code, "?")
                 fills.append((code, int(m.group(3)), float(m.group(4)), side))
         elif kind == "FILL?":
+            # 旧版（090931）止损成交因 last_sid 未绑定被判「非本策略，不回写」：
+            # 仍算 foreign_fills（保持既有口径），另单列提示「需 stop_backfill 回填」。
+            if STOP_MARK_RE.search(rest):
+                stop_fills_foreign += 1
             foreign_fills += 1
+    counts["_STOP_FILL"] = stop_fills
+    counts["_STOP_FILL_FOREIGN"] = stop_fills_foreign
     return init_tag, orders, fills, counts, foreign_fills
 
 
@@ -243,6 +274,32 @@ def _fmt_plan(plan):
         return "计划文件缺失"
     legs = plan.get("orders") or []
     return "%d 腿" % len(legs)
+
+
+def _fmt_stop(counts):
+    """止损腿摘要（2026-11-04 A2）。无止损事件时返回空串，报告不额外占行。
+
+    `counts` 里 `STOP`=HIT 触线、`STOP-ORDER`=委托、`STOP-EXC`=异常、
+    `STOP-RETRY-NEXT-TICK`=下单失败下轮重试；下划线键由 `_summarize_events` 分流产生。
+    """
+    hit = counts.get("STOP", 0)
+    placed = counts.get("STOP-ORDER", 0)
+    filled = counts.get("_STOP_FILL", 0)
+    foreign = counts.get("_STOP_FILL_FOREIGN", 0)
+    exc = counts.get("STOP-EXC", 0)
+    retry = counts.get("STOP-RETRY-NEXT-TICK", 0)
+    if not (hit or placed or filled or foreign or exc or retry):
+        return ""
+    parts = ["止损 触线%d/委托%d/成交%d" % (hit, placed, filled)]
+    # 只有「本模型自己发出过止损委托/触线」时，`FILL? ...ST 不回写` 才是账本漏记需回填。
+    # 反例（2026-11-04 实测）：V13 执行壳也会扫到 G2 的止损成交（同账号 67014907 当日
+    # 全部 deal），因 remark 带别人的 tokenST 判成「非本策略」——那是**他人成交留痕**，
+    # 不是 V13 漏记，不能提示回填（会误导去补 V13 账本）。该情形已计入 foreign_fills。
+    if foreign and (placed or hit):
+        parts.append("未回写%d（旧版归属缺陷，需回填）" % foreign)
+    if exc or retry:
+        parts.append("异常%d/重试%d" % (exc, retry))
+    return " ｜ " + " ｜ ".join(parts)
 
 
 def _hhmm():
@@ -284,13 +341,14 @@ def main():
         plan = _load_plan(plan_path)
         evts = _scan_log(log_dir, model)
         tag, orders, fills, counts, foreign = _summarize_events(evts)
-        lines.append("【%s】%s计划 %s ｜ %s下单 %d 腿 ｜ 成交 %d 腿%s" % (
+        lines.append("【%s】%s计划 %s ｜ %s下单 %d 腿 ｜ 成交 %d 腿%s%s" % (
             name,
             ("INIT %s " % tag) if tag else "**无 INIT** ",
             _fmt_plan(plan),
             "DRY " if dry else "",
             len(orders), len(fills),
-            (" ｜ 他人成交留痕 %d 条" % foreign) if foreign else ""))
+            (" ｜ 他人成交留痕 %d 条" % foreign) if foreign else "",
+            _fmt_stop(counts)))
         # 计划 vs 成交（★ 必须带方向：SELL 计划的成交不能拿 BUY 成交来抵）
         if plan and plan.get("orders"):
             filled = {}

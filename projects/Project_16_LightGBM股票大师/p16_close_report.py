@@ -219,11 +219,12 @@ def main():
         #   `[P16SIG][EXEC] FILL`，`[11:16]` 取到 `EC] F`，字符串比较恒 False ⇒ 续行全丢。
         _evts = [e for e in M._scan_log(log_dir, model) if e[2][11:16] <= "15:10"]
         tag, orders, fills, counts, foreign = M._summarize_events(_evts)
-        lines.append("【%s】%s计划 %s ｜ %s下单 %d 腿 ｜ 成交 %d 腿 ｜ 窗口外SKIP %d / TRIM %d / 取信号失败 %d%s" % (
+        lines.append("【%s】%s计划 %s ｜ %s下单 %d 腿 ｜ 成交 %d 腿 ｜ 窗口外SKIP %d / TRIM %d / 取信号失败 %d%s%s" % (
             name, ("INIT %s " % tag) if tag else "**无 INIT** ", M._fmt_plan(plan),
             "DRY " if dry else "", len(orders), len(fills),
             counts.get("SKIP", 0), counts.get("TRIM", 0), counts.get("REJECT", 0),
-            (" ｜ 他人成交留痕 %d 条" % foreign) if foreign else ""))
+            (" ｜ 他人成交留痕 %d 条" % foreign) if foreign else "",
+            M._fmt_stop(counts)))
         if plan and plan.get("orders"):
             filled = {}
             for code, vol, px, side in fills:

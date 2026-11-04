@@ -195,6 +195,14 @@ def check_shell(name, client_dir, model, route_key, plan_dir, plan_tpl, health):
     if "0950" <= _hhmm() <= "1000" and inited and not planned and not empty_plan:
         problems.append("执行窗口内未见 PLAN 行（hub 无信号或校验被拒）")
 
+    # ★ 2026-11-04（T-20261104-004 A2）：121808 起执行壳带 -7% 止损腿。
+    #   `STOP-EXC` = 止损腿抛异常（该轮完全没评估止损）⇒ 属真实风控缺口，必须告警；
+    #   `STOP-RETRY-NEXT-TICK` 是 passorder 失败后的设计内下轮重试，不当故障。
+    #   止损本身成交/触线不在这里报（由午间/盘后报告的「止损」段呈现）。
+    n_stop_exc = sum(1 for ln in lines if "[P16SIG][EXEC] STOP-EXC" in ln)
+    if n_stop_exc:
+        problems.append("止损腿异常 %d 次（STOP-EXC，该轮未评估止损，查执行壳日志）" % n_stop_exc)
+
     if problems:
         return "ALERT", " | ".join(problems)
     if inited and planned:

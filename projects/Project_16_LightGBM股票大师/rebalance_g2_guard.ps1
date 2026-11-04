@@ -81,8 +81,12 @@ try {
     $tradeLog = "D:\QMT_POOL\g2_bridge\g2_trade_log.csv"
     if (Test-Path $tradeLog) {
         $datePrefix2 = $Date.Substring(0,4) + "-" + $Date.Substring(4,2) + "-" + $Date.Substring(6,2)
-        $trows = Import-Csv $tradeLog | Where-Object { $_.time -like "$datePrefix2*" }
-        if ($trows) { $already = $true; Log "  账本 g2_trade_log.csv 当日有 $($trows.Count) 条成交 → G2 已下单，跳过" }
+        # ★ 2026-11-04（T-20261104-004 B7）：用 @(...) 强制数组。
+        #   Import-Csv 只有 1 行时返回单个 PSCustomObject（不是数组），`.Count` 为空
+        #   ⇒ 2026-11-04 10:07 日志打出「当日有  条成交」（数量缺失），虽不影响跳过
+        #   判定（$trows 非空即 true），但读日志的人会以为账本解析坏了。
+        $trows = @(Import-Csv $tradeLog | Where-Object { $_.time -like "$datePrefix2*" })
+        if ($trows.Count -gt 0) { $already = $true; Log "  账本 g2_trade_log.csv 当日有 $($trows.Count) 条成交 → G2 已下单，跳过" }
     }
     # 标记2：正式 plan json 存在（非 .dryrun）→ 当日 rebalance_g2 已执行（含 NOOP 无买卖也算执行，T-20260915-001 修正）
     if (-not $already) {

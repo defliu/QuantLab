@@ -41,6 +41,17 @@ import time
 import numpy as np
 import pandas as pd
 
+# ★ 2026-11-04（T-20261104-004 B2）：中文/`•` 等字符在 GBK 控制台下会抛
+#   UnicodeEncodeError —— 实测 20:15 崩在 `_push` 的 `print("[PUSH] ...")`，
+#   位于 subprocess.run 之前 ⇒ 飞书告警卡根本没发出去，脚本退 1（本该 warn 退 2）。
+#   与 check_v13_health.py 同款护栏（那边已有、所以 V13 20:25 只退 2 不崩）。
+#   AGENTS「判定脚本 print 中文状态串前先 reconfigure(errors='replace')」条款。
+try:
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+except Exception:
+    pass
+
 # ---- 路径（与 deploy_predict_g2.py / data_config.py 同源）----
 P16 = r"D:\QuantLab\projects\Project_16_LightGBM股票大师"
 SELECT_DIR = os.path.join(P16, "data", "selections", "g2")

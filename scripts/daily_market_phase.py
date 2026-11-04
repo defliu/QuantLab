@@ -77,17 +77,38 @@ def open_days(pro, start, end):
 
 
 def fetch_day(pro, ymd):
-    """单日全市场: daily + stk_limit + adj_factor → astock 同构行。"""
+    """单日全市场: daily + stk_limit + adj_factor → astock 同构行。
+
+    ★ 2026-11-04（T-20261104-004 B1）：Tushare 返 0 行**不再 raise**。
+      实测 2026-11-04 20:30 因 `daily 20260727 返回 0 行` 直接抛 RuntimeError，
+      整轮 exit=1、当日标签全丢。这是「补历史空洞日」的常态（供应商尚未发布/数据空洞），
+      不是致命错误：返回 None，由调用方把该日从窗口剔除（见 prune_window）。
+    """
     d = retry_call(pro.daily, trade_date=ymd,
                    fields="ts_code,close,high,pre_close")
     if len(d) == 0:
-        raise RuntimeError("tushare daily %s 返回 0 行（未发布或非交易日）" % ymd)
+        print("      [WARN] tushare daily %s 返回 0 行（未发布/数据空洞），跳过该日" % ymd)
+        return None
     sl = retry_call(pro.stk_limit, trade_date=ymd, fields="ts_code,up_limit")
     af = retry_call(pro.adj_factor, trade_date=ymd, fields="ts_code,adj_factor")
     row = d.merge(sl, on="ts_code", how="left").merge(af, on="ts_code", how="left")
     row["trade_date"] = pd.to_datetime(ymd, format="%Y%m%d")
     time.sleep(CALL_SLEEP)
     return row[["trade_date", "ts_code", "close", "high", "pre_close", "up_limit", "adj_factor"]]
+
+
+def prune_window(window, skipped, target):
+    """按无数据日剔除窗口 → (新窗口, 是否整轮跳过)。
+
+    纯函数（不碰 IO），便于离线回归。规则：
+      · **目标日无数据 ⇒ 整轮 SKIP**：末日标签是权威值，缺它就不该落盘半成品；
+      · 仅历史预热日缺失 ⇒ 从窗口剔除，末日仍是 target，`daily.loc[window]` 不会 KeyError；
+      · 剔除后窗口为空也 SKIP。
+    """
+    if target in skipped:
+        return [], True
+    kept = [d for d in window if d not in set(skipped)]
+    return kept, (not kept)
 
 
 def phase_streak(phase_series):
@@ -194,17 +215,35 @@ def main():
         # 剔除无效日的 astock 残行(防与 Tushare 补数重复)
         base = base[~base["_ymd"].isin(missing)]
     frames = [base.drop(columns=["_ymd"])]
+    skipped = []
     if missing:
         print("      astock 有效覆盖 %d/%d 日, Tushare 补 %d 日: %s"
               % (len(covered), len(window), len(missing), ", ".join(missing[:12]) +
                  ("..." if len(missing) > 12 else "")))
         for d in missing:
-            frames.append(fetch_day(pro, d))
+            row = fetch_day(pro, d)
+            if row is None:
+                # ★ B1：旧实现这里 raise ⇒ 整轮 exit=1。改为记下、剔除、继续。
+                skipped.append(d)
+                continue
+            frames.append(row)
             src_map[d] = "tushare"
+        window, skip_whole = prune_window(window, skipped, target)
+        if skip_whole:
+            print("[SKIP] 目标日 %s（或整个窗口）无可用数据：%s —— 不落盘半成品（末日标签不可缺）"
+                  % (target, ", ".join(skipped[:12]) +
+                     ("..." if len(skipped) > 12 else "")))
+            return 0
+        if skipped:
+            print("      [WARN] %d 日无数据已从窗口剔除（预热期缩短，末日标签仍权威）: %s"
+                  % (len(skipped), ", ".join(skipped[:12]) +
+                     ("..." if len(skipped) > 12 else "")))
     data = pd.concat(frames, ignore_index=True)
     data["ts_code"] = data["ts_code"].astype("category")
     n_src_tushare = sum(1 for d in window if src_map.get(d) == "tushare")
     src_desc = "astock %d 日 + Tushare %d 日" % (len(window) - n_src_tushare, n_src_tushare)
+    if skipped:
+        src_desc += "（跳过无数据 %d 日）" % len(skipped)
 
     print("[3/4] 指标 + state + phase（口径与 backfill_market_phase.py 一致）...")
     data["change_pct"] = data["close"] / data["pre_close"] - 1.0
