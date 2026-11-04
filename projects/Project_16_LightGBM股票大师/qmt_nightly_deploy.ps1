@@ -121,6 +121,20 @@ $rc = $LASTEXITCODE
 $out | ForEach-Object { Add-Content -Path $log -Value "$_" -Encoding UTF8 }
 Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] qmt_nightly loop exit=$rc" -Encoding UTF8
 
+# ---- 主号 EXEC 双壳「盘上跟版 + 运行态 TAG 巡检」（2026-11-04，T-20261104-004 A1）----
+# 沙箱闭环只部署 SELFCONTAINED，主号 live 的两个 EXEC 执行壳原本没有任何自动跟版腿。
+# 这里在沙箱闭环之后补一条：**只 --no-restart 落盘、绝不重启主号**（重启会把运行模式
+# 重置回「模拟」，且打断当日证据链；加载交给既有的 20:54 客户端自重启）。
+# 结果单独落 prod_exec_sync_<date>.json，**不改 $rc / latest.json / deploy.result**，
+# 夜间闭环 PASS 判据与补跑护栏完全不受影响；演练只对比不落盘。
+$syncArgs = @("$dir/qmt_prod_exec_sync.py")
+if ($Rehearsal) { $syncArgs += "--dry-run" }
+# 不传 --no-push：真实闭环需要「有新落盘 / 运行态 STALE」时推提醒卡（脚本内部当日去重）。
+$syncOut = & $py @syncArgs 2>&1
+$syncRc = $LASTEXITCODE
+$syncOut | ForEach-Object { Add-Content -Path $log -Value "$_" -Encoding UTF8 }
+Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] prod-exec-sync exit=$syncRc（不计入闭环 rc）" -Encoding UTF8
+
 # ---- 结论回显（供 agent 直接读日志尾部定位）----
 # 注意：UTF-8 控制台编码必须保持到这里，否则下面这次 python 输出又被当 GBK 解 → 中文乱码。
 # 演练（-Rehearsal）不写 latest.json（qmt_nightly.py 里已拦），所以这里演练时要改读

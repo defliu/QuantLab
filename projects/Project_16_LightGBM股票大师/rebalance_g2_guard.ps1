@@ -1,15 +1,20 @@
 ﻿# coding: utf-8
 # ============================================================
-# Project_16 G2 每日换仓兜底（T-20260915-001 延续，2026-09-15 建）
-# 背景：G2 换仓仅 TRAE 任务 30344e79（09:50）+ DE 只读核验（10:10，不下单不补跑）。
-#       TRAE 会话中断（V1.3 09-15 同类事故）时无 Windows 兜底能补跑。本脚本补上：
-#         - 幂等：当日已换仓（桥 cmd/orders_<date>.json 已写 或 rebalance_g2_<date>.json written=true）→ 跳过
-#         - 兜底：未换仓 → dry-run 校验（桥存活/候选新鲜/宁缺毋滥）→ --live 写桥
-#         - exit code 检查：失败不写锁 + 飞书告警（人工可重跑）
-#         - in-flight 扫描（T-20261009-001，对齐 V1.x T-20261008-009）：发现 rebalance_g2.py 仍在跑 →
-#           等待（≤20 分钟）后再判定；超时疑似挂死 → 放弃兜底 + 告警（绝不并发写桥）
-# 触发时点 10:07：TRAE 09:50 任务 ~10:00 完成，10:07 可区分已执行/未执行；避开 10:05 V13 guard、10:10 DE 核验。
-# G2 候选由 Quant_P16_G2Candidates_Night（20:05）预生成 top10 → 补跑无需实时取数（比 V1.3 guard_backfill 更简单）。
+# Project_16 G2 每日换仓**只读巡检**（T-20260915-001 建；2026-11-04 B7 改为不再下单）
+#
+# ★ 现役架构（2026-11-04 口径）：下单只在 QMT 内置执行壳 STRATEGY_P16_G2_EXEC 完成
+#   （09:40 计划 → hub 58610 /signal/g2 → 执行壳 passorder）。xtquant 外部腿在
+#   客户端 2.1.33 上已不可用，`rebalance_g2.py --live` 见 g2_exec_shell_live 即 [ABORT]。
+#   本脚本的 --live 兜底腿已删除（T-20261104-004 B7）：那会白跑一次 ABORT 并推
+#   「补跑失败」假告警卡，极端情况下还有与执行壳重复下单的风险。
+#
+#   现在的职责（纯只读）：
+#     - 执行壳接管闸：data/schedules/g2_exec_shell_live 存在 ⇒ 整轮跳过（正常路径）；
+#     - 幂等复核：账本当日成交 / 正式 plan json / 兜底锁 → 已执行则跳过；
+#     - 若都没证据 ⇒ 只读核对 09:40 计划文件 + 推 warning 卡，请人工查执行壳/hub，
+#       **绝不外部下单、不写锁**；
+#     - in-flight 扫描保留（防误判「正在跑」），但不再触发任何下单。
+# 触发时点 10:07：避开 10:05 V13 guard、10:10 DE 核验。
 # 用法:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File rebalance_g2_guard.ps1             # 今日
 #   powershell ... -File rebalance_g2_guard.ps1 -Date 20260915 -CheckOnly                  # 只检测不执行
@@ -48,6 +53,20 @@ try {
     & $py "is_trade_day.py" --json *> $null
     if ($LASTEXITCODE -ne 0) { Log "非 A 股交易日，跳过 [$Date]"; exit 0 }
     Log "确认 A 股交易日，检查 G2 09:50 换仓是否已执行 [$Date]"
+
+    # ---- 执行壳接管闸（★ 2026-11-04，T-20261104-004 B7）----
+    # STRATEGY_P16_G2_EXEC 上线后，下单在 QMT 内置侧完成（计划 09:40 → hub 58610
+    # /signal/g2 → 执行壳 passorder），xtquant 外部腿在 2.1.33 已死，
+    # `rebalance_g2.py --live` 被 data/schedules/g2_exec_shell_live 接管闸直接 ABORT。
+    # 旧实现没有这道闸 ⇒ 在「账本当日无成交 + 正式 json 不存在 + 无锁」时会走到
+    # :145 的 --live 兜底死腿，白跑一次 ABORT 并推「补跑失败」假告警卡。
+    # 与 V13 guard（rebalance_daily_guard.ps1:56-65）同款：标记存在即整轮跳过。
+    $takeover = Join-Path $proj (Join-Path "data" (Join-Path "schedules" "g2_exec_shell_live"))
+    if (Test-Path $takeover) {
+        Log "执行壳已接管 G2 下单（标记 g2_exec_shell_live 存在）=> 本 guard 不再兜底，跳过"
+        Pop-Location
+        exit 0
+    }
 
     # ---- in-flight 进程扫描（T-20261009-001，对齐 V1.x T-20261008-009）：标记检查看不见「正在跑」的换仓 ----
     # 2026-10-08 V1.x 事故形态：TRAE 09:50 任务迟到时 orders/plan 标记尚未落盘，guard 按「无标记」
@@ -127,56 +146,28 @@ try {
     $latestCand = ($candFiles | Select-Object -First 1).Name
     Log "  最新候选: $latestCand"
 
-    if ($CheckOnly) { Log "[CheckOnly] 检测完成：G2 需兜底，将 dry-run 校验后 rebalance_g2.py --date $Date --live（本次仅检测，不执行）"; exit 0 }
+    if ($CheckOnly) { Log "[CheckOnly] 检测完成：G2 未见执行标记，但执行壳已接管下单；本 guard 只读告警、绝不外部下单"; exit 0 }
 
-    # 第一步：dry-run 校验（候选新鲜/门控 均内置；文件桥已作废，不再查桥存活）
-    Log "  >> python rebalance_g2.py --date $Date (dry-run 校验)"
-    & $py "rebalance_g2.py" --date $Date 2>&1 | ForEach-Object { Log $_ }
-    $rc = $LASTEXITCODE
-    Log "  >> dry-run exit=$rc"
-    if ($rc -ne 0) {
-        $msg = "G2 $Date guard 补跑 dry-run 校验失败（exit=$rc），未下单未写锁。请人工核查（候选新鲜/门控）。"
-        Log "!! $msg"
-        & $py "push_alert_card.py" --title "G2 guard 补跑 dry-run 失败" --body $msg --level error 2>&1 | ForEach-Object { Log $_ }
-        Pop-Location
-        exit 1
-    }
-
-    # 第二步：--live 真实下单（xtquant 直连 67014907，2026-10-22 起）
-    Log "  >> python rebalance_g2.py --date $Date --live"
-    & $py "rebalance_g2.py" --date $Date --live 2>&1 | ForEach-Object { Log $_ }
-    $rc2 = $LASTEXITCODE
-    Log "  >> live exit=$rc2"
-    if ($rc2 -ne 0) {
-        $msg = "G2 $Date guard 补跑 rebalance_g2 --live 失败（exit=$rc2），未写锁供人工重试。请核对 g2_trade_log.csv 与账户持仓。"
-        Log "!! $msg"
-        & $py "push_alert_card.py" --title "G2 guard 补跑 rebalance 失败" --body $msg --level error 2>&1 | ForEach-Object { Log $_ }
-        Pop-Location
-        exit 1
-    } else {
-        New-Item -ItemType File -Path $lock -Force | Out-Null
-        # P2-5（2026-11-03 对账告警）：live exit=0 ≠ 已下单——NOOP（零买卖指令）也 exit 0，
-        # 旧文案一律打「已真实下单」会误导复盘。按 plan orders 数 + 账本当日成交如实区分。
-        $nOrders = 0
-        try {
-            $planJson2 = Join-Path $dataDir "rebalance_g2\rebalance_g2_$Date.json"
-            if (Test-Path $planJson2) {
-                $plan2 = Get-Content $planJson2 -Raw -Encoding UTF8 | ConvertFrom-Json
-                if ($plan2.orders) { $nOrders = @($plan2.orders).Count }
-            }
-        } catch { Log "  !! 读取 plan json 失败（不影响锁与退出码）: $_" }
-        $nFills = 0
-        if (Test-Path $tradeLog) {
-            $frows = Import-Csv $tradeLog | Where-Object { $_.time -like "$datePrefix2*" }
-            if ($frows) { $nFills = @($frows).Count }
-        }
-        if ($nOrders -eq 0) {
-            Log "  G2 补跑完成：NOOP（无买卖指令，未下单）"
-        } else {
-            Log "  G2 补跑成功：计划 $nOrders 条指令，账本当日成交 $nFills 条"
-        }
-    }
-    Log "[guard] 完成"
+    # ★ 2026-11-04（T-20261104-004 B7）：**删除 --live 兜底死腿**。
+    # 旧实现在这里跑 `rebalance_g2.py --date $Date --live`（xtquant 外部下单）。
+    # 现役架构下单只在 QMT 内置执行壳完成；xtquant 在 2.1.33 上不可用，且
+    # rebalance_g2.py 见到 g2_exec_shell_live 标记就 [ABORT] ⇒ 这段必然失败并推
+    # 「补跑失败」假告警卡。即使接管标记被误删，也**绝不**从 Windows 侧外部下单
+    # （那条路已废，且会与执行壳重复下单）。改为只读核对 + 明确告警：
+    #   1) 查 09:40 的 .plan.json 是否存在；
+    #   2) 查当天执行壳日志里该模型的 INIT/PLAN/ORDER/FILL；
+    #   3) 推一张 warning 卡说明「请查执行壳/hub，不要重跑外部 --live」。
+    $planFile = Join-Path $dataDir "rebalance_g2\rebalance_g2_$Date.plan.json"
+    $planExists = Test-Path $planFile
+    Log "  09:40 计划文件存在=$planExists（$planFile）"
+    $msg = ("G2 $Date guard 未见『已执行』标记，但下单已由 QMT 内置执行壳 " +
+            "STRATEGY_P16_G2_EXEC 接管（hub 58610 /signal/g2）。本 guard 不做外部 --live 兜底，" +
+            "避免与执行壳重复下单。请人工核对：①09:40 计划文件（存在=$planExists）；" +
+            "②主号 FormulaOutput 日志里该模型的 INIT/PLAN/ORDER/FILL；" +
+            "③data/schedules/g2_exec_shell_live 标记是否被误删。")
+    Log "!! $msg"
+    & $py "push_alert_card.py" --title "G2 guard 未见证据（执行壳接管，未外部下单）" --body $msg --level warning 2>&1 | ForEach-Object { Log $_ }
+    Log "[guard] 完成（只读核对，未下单未写锁）"
     Pop-Location
     exit 0
 } catch {
