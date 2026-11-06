@@ -1087,9 +1087,9 @@
       "size": 31231
     },
     "zh/content/部署与运维/环境搭建与部署配置.md": {
-      "mtime": 1793692994,
-      "sha256": "1c9a29fe6834b55123ccec22587dd3cd1e5080b6c7045f6db4da8ca6214d12cc",
-      "size": 70428
+      "mtime": 1793948426,
+      "sha256": "bb38370993b9528e704666279fc0c98b51aab81217b343313abff3f4b2a1985f",
+      "size": 73770
     },
     "zh/content/项目概述/系统架构设计/因子框架设计/FactorBase基类体系.md": {
       "mtime": 1787907362,
@@ -1168,9 +1168,9 @@
     }
   },
   "last_append": {
-    "at": "2026-11-06T13:16:58",
+    "at": "2026-11-06T15:00:26",
     "drift_forced": false,
-    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md"
+    "file": "zh/content/部署与运维/环境搭建与部署配置.md"
   },
   "root": "repowiki",
   "schema": 1,
