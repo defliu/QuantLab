@@ -1,0 +1,2431 @@
+{
+  "boundaries": {
+    "credentials_touched": false,
+    "forbidden_actions": [
+      "部署",
+      "重启客户端",
+      "真实下单",
+      "git push",
+      "写生产账本 / D:/QMT_POOL 状态目录 / hub /report / QMT python 目录",
+      "触碰 D:/国金证券QMT交易端"
+    ],
+    "outputs_only_results_date_hash": true,
+    "production_writes": false,
+    "read_only_inputs": true,
+    "real_client_forbidden": "D:/国金证券QMT交易端",
+    "real_client_touched": false
+  },
+  "config": {
+    "bytes": 13580,
+    "config_sha8": "36902729",
+    "expected_sha8": "36902729",
+    "has_self_hash": false,
+    "locked_match": true,
+    "path": "projects/Project_16_LightGBM股票大师/specs/P16止损后复入规则冻结配置_20261105.json",
+    "qmt_config_stop_loss_constant_ok": true,
+    "schema": "p16.stop_reentry.validation_config.v1",
+    "sha256": "369027299b1d2f21f19100533d82440715a728717e76623677f11c1d5f9d4cf0",
+    "stop_loss_pct": -0.07
+  },
+  "continuation_date": "2026-11-06",
+  "decision_owner": "诚哥拍板；本脚本不自动改 -7%，不自动 GO",
+  "generated_at": "2026-11-06T07:15:10+08:00",
+  "group1_oos_forward_gpsj": {
+    "arms": [
+      "G2",
+      "ENS",
+      "V1x"
+    ],
+    "astock": {
+      "coverage": {
+        "data_source": "astock",
+        "db_mtime": "2026-11-05T17:40:44",
+        "dedup_count": 0,
+        "max_date": "2026-11-05",
+        "min_date": "2009-01-05",
+        "n_codes": 5859,
+        "n_rows_after_dedup": 14840482
+      },
+      "error": "",
+      "ok": true
+    },
+    "buffer_rule_matrix": [
+      {
+        "arm": "G2",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R0",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R0",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R0",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R1",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R1",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R1",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R2",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R2",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R2",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R3",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R3",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R3",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R4",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R4",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "G2",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R4",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R0",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R0",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R0",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R1",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R1",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R1",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R2",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R2",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R2",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R3",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R3",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R3",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R4",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R4",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "ENS",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R4",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R0",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R0",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R0",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R1",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R1",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R1",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R2",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R2",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R2",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R3",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R3",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R3",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.0,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R4",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.02,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R4",
+        "status": "INSUFFICIENT_NOT_RUN"
+      },
+      {
+        "arm": "V1x",
+        "buffer": 0.05,
+        "reason": "缺 5 年逐日 source=forward 信号/复入事件档；不生成历史信号、不事后挑参",
+        "rule": "R4",
+        "status": "INSUFFICIENT_NOT_RUN"
+      }
+    ],
+    "buffers": [
+      0.0,
+      0.02,
+      0.05
+    ],
+    "forward_event_gate": {
+      "candidate_ledgers_not_events": [
+        {
+          "file": "projects/Project_16_LightGBM股票大师/data/real/paper_forward_live.csv",
+          "has_all_required_fields": false,
+          "missing_required_fields": [
+            "account_id",
+            "arm",
+            "entry_date",
+            "entry_price",
+            "stop_date",
+            "stop_price",
+            "reentry_date",
+            "reentry_price"
+          ],
+          "note": "候选纸面台账；source=forward 行不是 STOP 后复入事件。",
+          "row_count_ex_header": 249,
+          "source_forward_rows": 248,
+          "verdict": "候选台账，不是 STOP 后复入事件"
+        },
+        {
+          "file": "projects/Project_16_LightGBM股票大师/data/real/paper_forward_exit_live.csv",
+          "has_all_required_fields": false,
+          "missing_required_fields": [
+            "account_id",
+            "arm",
+            "entry_date",
+            "entry_price",
+            "stop_date",
+            "stop_price",
+            "reentry_date",
+            "reentry_price"
+          ],
+          "note": "出场变体对照；不是 STOP 后复入事件。",
+          "row_count_ex_header": 22,
+          "source_forward_rows": 0,
+          "verdict": "候选台账，不是 STOP 后复入事件"
+        },
+        {
+          "file": "projects/Project_16_LightGBM股票大师/data/real/paper_shadow_b21_picks.csv",
+          "has_all_required_fields": false,
+          "missing_required_fields": [
+            "account_id",
+            "arm",
+            "entry_price",
+            "stop_date",
+            "stop_price",
+            "reentry_date",
+            "reentry_price",
+            "rule"
+          ],
+          "note": "21f 影子候选/入台账；source 列不是 STOP 后复入事件。",
+          "row_count_ex_header": 139,
+          "source_forward_rows": 12,
+          "verdict": "候选台账，不是 STOP 后复入事件"
+        },
+        {
+          "file": "projects/Project_16_LightGBM股票大师/data/real/sold_forward_live.csv",
+          "has_all_required_fields": false,
+          "missing_required_fields": [
+            "account_id",
+            "arm",
+            "entry_date",
+            "entry_price",
+            "stop_date",
+            "stop_price",
+            "reentry_date",
+            "reentry_price"
+          ],
+          "note": "卖出后 T+1/T+3/T+5 前向收益跟踪；不是复入成交事件。",
+          "row_count_ex_header": 126,
+          "source_forward_rows": 0,
+          "verdict": "候选台账，不是 STOP 后复入事件"
+        }
+      ],
+      "min_reentry_events": 30,
+      "real_csv_audit": {
+        "csv_file_count": 25,
+        "csv_files": [
+          {
+            "columns": [
+              "N",
+              "mode",
+              "n_trades",
+              "daily_excess",
+              "win_rate",
+              "pl_ratio",
+              "mdd",
+              "calmar",
+              "avg_hold",
+              "mean_ret",
+              "std_ret",
+              "pct_lt_stop",
+              "turnover",
+              "skip_down",
+              "delist",
+              "reasons",
+              "label"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/exit_ablation_20260906_thr58.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 16,
+            "source_counts": {
+              "(blank)": 16
+            }
+          },
+          {
+            "columns": [
+              "N",
+              "mode",
+              "n_trades",
+              "daily_excess",
+              "win_rate",
+              "pl_ratio",
+              "mdd",
+              "calmar",
+              "avg_hold",
+              "mean_ret",
+              "std_ret",
+              "pct_lt_stop",
+              "turnover",
+              "skip_down",
+              "delist",
+              "reasons",
+              "label",
+              "thr"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/exit_ablation_20260907_thr58-60.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 32,
+            "source_counts": {
+              "(blank)": 32
+            }
+          },
+          {
+            "columns": [
+              "thr",
+              "N",
+              "mode",
+              "label",
+              "delta_pp",
+              "t",
+              "mark"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/exit_ablation_20260907_thr58-60_significance.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 28,
+            "source_counts": {
+              "(blank)": 28
+            }
+          },
+          {
+            "columns": [
+              "N",
+              "slip",
+              "filter_limitup",
+              "n_trades",
+              "win_rate",
+              "profit_loss_ratio",
+              "max_drawdown",
+              "daily_excess",
+              "n_skip_exec",
+              "n_skip_zt",
+              "gap_mean",
+              "gap_median",
+              "buy_zt_ratio"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/expA_backtest.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 24,
+            "source_counts": {
+              "(blank)": 24
+            }
+          },
+          {
+            "columns": [
+              "open",
+              "close",
+              "open_next",
+              "up_limit_next",
+              "vol_next",
+              "limit_up_t",
+              "oneword_next",
+              "ts_code",
+              "trade_date",
+              "overnight_gap",
+              "open2open"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/expB_diag_v33.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 1032,
+            "source_counts": {
+              "(blank)": 1032
+            }
+          },
+          {
+            "columns": [
+              "open",
+              "close",
+              "open_next",
+              "up_limit_next",
+              "vol_next",
+              "limit_up_t",
+              "oneword_next",
+              "ts_code",
+              "trade_date",
+              "overnight_gap",
+              "open2open"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/expB_diag_v3enh.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 1032,
+            "source_counts": {
+              "(blank)": 1032
+            }
+          },
+          {
+            "columns": [
+              "open",
+              "close",
+              "open_next",
+              "open_next2",
+              "up_limit_next",
+              "vol_next",
+              "limit_up_t",
+              "oneword_next",
+              "ts_code",
+              "trade_date",
+              "T_intraday",
+              "overnight_gap",
+              "exec1"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/expC_diag_v34.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 1032,
+            "source_counts": {
+              "(blank)": 1032
+            }
+          },
+          {
+            "columns": [
+              "open",
+              "close",
+              "open_next",
+              "open_next2",
+              "up_limit_next",
+              "vol_next",
+              "limit_up_t",
+              "oneword_next",
+              "ts_code",
+              "trade_date",
+              "T_intraday",
+              "overnight_gap",
+              "exec1"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/expC_diag_v34_N3.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 1032,
+            "source_counts": {
+              "(blank)": 1032
+            }
+          },
+          {
+            "columns": [
+              "open",
+              "close",
+              "open_next",
+              "open_next2",
+              "up_limit_next",
+              "vol_next",
+              "limit_up_t",
+              "oneword_next",
+              "ts_code",
+              "trade_date",
+              "T_intraday",
+              "overnight_gap",
+              "exec1"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/expC_diag_v34_N5.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 1032,
+            "source_counts": {
+              "(blank)": 1032
+            }
+          },
+          {
+            "columns": [
+              "open",
+              "close",
+              "open_next",
+              "open_next2",
+              "up_limit_next",
+              "vol_next",
+              "limit_up_t",
+              "oneword_next",
+              "ts_code",
+              "trade_date",
+              "T_intraday",
+              "overnight_gap",
+              "exec1"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/expC_diag_v34_t5.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 1032,
+            "source_counts": {
+              "(blank)": 1032
+            }
+          },
+          {
+            "columns": [
+              "open",
+              "close",
+              "open_next",
+              "open_next2",
+              "up_limit_next",
+              "vol_next",
+              "limit_up_t",
+              "oneword_next",
+              "ts_code",
+              "trade_date",
+              "T_intraday",
+              "overnight_gap",
+              "exec1"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/expC_diag_v3enh.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 1032,
+            "source_counts": {
+              "(blank)": 1032
+            }
+          },
+          {
+            "columns": [
+              "trade_date",
+              "real_top2",
+              "proxy_top2",
+              "n_overlap",
+              "n_real",
+              "n_proxy"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/expD_diag_v34real.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 516,
+            "source_counts": {
+              "(blank)": 516
+            }
+          },
+          {
+            "columns": [
+              "date",
+              "code",
+              "rank",
+              "total_new",
+              "prob_ab",
+              "caliber"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/paper_forward_ab_v3enh.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 200,
+            "source_counts": {
+              "(blank)": 200
+            }
+          },
+          {
+            "columns": [
+              "date",
+              "code",
+              "rank",
+              "total_new",
+              "ens",
+              "pv",
+              "pg",
+              "caliber"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/paper_forward_ens.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 176,
+            "source_counts": {
+              "(blank)": 176
+            }
+          },
+          {
+            "columns": [
+              "date",
+              "code",
+              "rank",
+              "entry_day",
+              "entry",
+              "none_ret",
+              "none_exit",
+              "none_reason",
+              "none_hold",
+              "fixed_ret",
+              "fixed_exit",
+              "fixed_reason",
+              "fixed_hold",
+              "live_trail_ret",
+              "live_trail_exit",
+              "live_trail_reason",
+              "live_trail_hold",
+              "atr20_ret",
+              "atr20_exit",
+              "atr20_reason",
+              "atr20_hold"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/paper_forward_exit_live.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 22,
+            "source_counts": {
+              "(blank)": 22
+            }
+          },
+          {
+            "columns": [
+              "date",
+              "code",
+              "total_new",
+              "prob",
+              "entry",
+              "exit",
+              "ret",
+              "hold",
+              "rank",
+              "ret_net",
+              "source",
+              "caliber"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 1,
+              "stop_backfill": 0
+            },
+            "forward_rows": 248,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/paper_forward_live.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 249,
+            "source_counts": {
+              "backfill": 1,
+              "forward": 248
+            }
+          },
+          {
+            "columns": [
+              "选股日",
+              "次日",
+              "代码",
+              "total_new",
+              "open",
+              "close",
+              "open→close%"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/paper_forward_nextday_20260825.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 12,
+            "source_counts": {
+              "(blank)": 12
+            }
+          },
+          {
+            "columns": [
+              "选股日",
+              "次日",
+              "代码",
+              "open→close%"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/paper_forward_nextday_final_20260825.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 12,
+            "source_counts": {
+              "(blank)": 12
+            }
+          },
+          {
+            "columns": [
+              "buy_date",
+              "sell_date",
+              "code",
+              "entry",
+              "exit",
+              "ret",
+              "total_new",
+              "prob",
+              "hold"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/paper_forward_trades.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 810,
+            "source_counts": {
+              "(blank)": 810
+            }
+          },
+          {
+            "columns": [
+              "buy_date",
+              "sell_date",
+              "code",
+              "entry",
+              "exit",
+              "ret",
+              "total_new",
+              "prob",
+              "hold"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/paper_forward_trades_N10.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 806,
+            "source_counts": {
+              "(blank)": 806
+            }
+          },
+          {
+            "columns": [
+              "date",
+              "n_universe",
+              "n_qualified",
+              "top_prob",
+              "tier_t0",
+              "tier_open"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/paper_shadow_b21_days.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 53,
+            "source_counts": {
+              "(blank)": 53
+            }
+          },
+          {
+            "columns": [
+              "date",
+              "source",
+              "rank",
+              "code",
+              "prob",
+              "tier_t0",
+              "tier_open",
+              "deploy_t0",
+              "deploy_open",
+              "entered",
+              "skip_reason",
+              "entry_date",
+              "entry_open",
+              "ret5",
+              "ret10",
+              "ret15",
+              "mfe15",
+              "mae15",
+              "caliber"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 127,
+              "stop_backfill": 0
+            },
+            "forward_rows": 12,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/paper_shadow_b21_picks.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 139,
+            "source_counts": {
+              "backfill": 127,
+              "forward": 12
+            }
+          },
+          {
+            "columns": [
+              "N",
+              "PK_OUT",
+              "n_trades",
+              "daily_excess",
+              "win_rate",
+              "pl_ratio",
+              "mdd",
+              "avg_hold",
+              "med_hold",
+              "mean_ret",
+              "turnover",
+              "n_skip",
+              "skip_down",
+              "delist"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "code",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/pkout_ablation_20260905_thr58.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 8,
+            "source_counts": {
+              "(blank)": 8
+            }
+          },
+          {
+            "columns": [
+              "time",
+              "code",
+              "vol",
+              "price",
+              "acct",
+              "src",
+              "exit",
+              "T1_open",
+              "T1_close",
+              "T1_open_ret",
+              "T1_close_ret",
+              "T3_open",
+              "T3_close",
+              "T3_open_ret",
+              "T3_close_ret",
+              "T5_open",
+              "T5_close",
+              "T5_open_ret",
+              "T5_close_ret",
+              "reason"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 2,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/sold_forward_live.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 126,
+            "source_counts": {
+              "(blank)": 126
+            }
+          },
+          {
+            "columns": [
+              "date",
+              "code",
+              "en",
+              "current_ret",
+              "current_reason",
+              "current_hold",
+              "act8_ret",
+              "act8_reason",
+              "act8_hold",
+              "act8_floor_ret",
+              "act8_floor_reason",
+              "act8_floor_hold",
+              "act5_floor_ret",
+              "act5_floor_reason",
+              "act5_floor_hold",
+              "act8_floor_nb_ret",
+              "act8_floor_nb_reason",
+              "act8_floor_nb_hold"
+            ],
+            "excluded_marker_rows": {
+              "STOP_FIRST_DAY_LEGACY": 0,
+              "backfill": 0,
+              "stop_backfill": 0
+            },
+            "forward_rows": 0,
+            "has_all_required_fields": false,
+            "missing_required_fields": [
+              "account_id",
+              "arm",
+              "entry_date",
+              "entry_price",
+              "stop_date",
+              "stop_price",
+              "reentry_date",
+              "reentry_price",
+              "rule",
+              "buffer",
+              "vol",
+              "source",
+              "skip_reason"
+            ],
+            "path": "projects/Project_16_LightGBM股票大师/data/real/trail_semantics_analysis.csv",
+            "reentry_events": 0,
+            "row_count_ex_header": 647,
+            "source_counts": {
+              "(blank)": 647
+            }
+          }
+        ],
+        "event_archive_file_count": 0,
+        "event_archive_files": [],
+        "forward_rows_not_events": 260,
+        "forward_rows_total": 260,
+        "gate": "INSUFFICIENT",
+        "min_reentry_events": 30,
+        "real_dir": "projects/Project_16_LightGBM股票大师/data/real",
+        "reentry_event_count": 0
+      },
+      "required_fields": [
+        "account_id",
+        "arm",
+        "code",
+        "entry_date",
+        "entry_price",
+        "stop_date",
+        "stop_price",
+        "reentry_date",
+        "reentry_price",
+        "rule",
+        "buffer",
+        "vol",
+        "source",
+        "skip_reason"
+      ],
+      "source": "source=forward",
+      "verdict": "source=forward STOP 后复入事件不足 30 笔，INSUFFICIENT / NO-GO"
+    },
+    "gpsj": {
+      "caveat": "单源结论（仅 astock），未经备用源交叉验证",
+      "duckdb_spec": false,
+      "gpsj_db_env": null,
+      "gpsj_db_exists": false,
+      "gpsj_db_path": "E:/huicexitong/runtime/sj/gpsj.duckdb",
+      "is_available": false,
+      "is_available_called": false,
+      "reader_file": "data/gpsj_reader.py",
+      "reader_file_exists": true,
+      "reason": "duckdb 模块缺失；data/gpsj_reader.py 顶层 import duckdb 会触发 ModuleNotFoundError: No module named 'duckdb'；GPSJ_DB_PATH 未设置；gpsj DB 路径不存在或不是文件: E:/huicexitong/runtime/sj/gpsj.duckdb",
+      "single_source_caveat_required": true,
+      "status": "SKIP"
+    },
+    "historical_paper_scripts_not_run": "只借用 T+1 open / N+1 open / 一字跌停 / DELIST / STOP/TP/TRAIL 口径；未运行会覆盖旧 results 报告的两份历史 paper 脚本。",
+    "oos": {
+      "calendar_gate": "INSUFFICIENT",
+      "calibration_window": "2019-01-01~2023-12-31",
+      "no_oos_tuning": true,
+      "no_silent_shortening": true,
+      "observed_oos_span_years": 2.84,
+      "oos_window": "2024-01-01~数据实际最新日",
+      "required_years": 5,
+      "verdict": "未完成，INSUFFICIENT / NO-GO"
+    },
+    "rules": [
+      "R0",
+      "R1",
+      "R2",
+      "R3",
+      "R4"
+    ],
+    "single_source_caveat": "单源结论（仅 astock），未经备用源交叉验证"
+  },
+  "group2_production_chain": {
+    "abort_503_summary": {
+      "hard_abort_token_lines": 0,
+      "http_503_indicator_lines": 0,
+      "not_production_replay": "ABORT/503 真题路径未在 11-05 发生；不外推成生产链路通过结论。",
+      "observed_production_abort_503": false,
+      "raw_503_lines": 1,
+      "retry_token_lines": 0,
+      "statement": "未观察到生产 ABORT/503 事件，离线回归已过",
+      "timestamp_ms_503_lines": 1
+    },
+    "chain_20_45": {
+      "all_mtime_20261105_2045": true,
+      "files": [
+        {
+          "exists": true,
+          "mtime": "2026-11-05T20:45:04.221016+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_23_每日模拟盘/results/chain_g2_trades.csv",
+          "size": 473
+        },
+        {
+          "exists": true,
+          "mtime": "2026-11-05T20:45:04.231025+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_23_每日模拟盘/results/chain_g2_nav.csv",
+          "size": 823
+        },
+        {
+          "exists": true,
+          "mtime": "2026-11-05T20:45:04.225022+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_23_每日模拟盘/state/chain_g2_state.json",
+          "size": 537
+        },
+        {
+          "exists": true,
+          "mtime": "2026-11-05T20:45:04.368087+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_23_每日模拟盘/results/chain_v13_trades.csv",
+          "size": 469
+        },
+        {
+          "exists": true,
+          "mtime": "2026-11-05T20:45:04.379089+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_23_每日模拟盘/results/chain_v13_nav.csv",
+          "size": 823
+        },
+        {
+          "exists": true,
+          "mtime": "2026-11-05T20:45:04.374082+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_23_每日模拟盘/state/chain_v13_state.json",
+          "size": 893
+        }
+      ],
+      "generator_conclusion": "20:45 chain_* 由 run_paper_daily.ps1 → run_paper.py --mode step → PaperEngine(run_key=chain) 生成；tools/derive_chain_nav.py 只写 results/derived/derived_*_nav.csv，不是 chain_* 生成器。",
+      "generator_evidence": {
+        "derive_chain_nav_writes_derived_only": true,
+        "engine_run_key_prefix": true,
+        "paper_yaml_run_key_chain": true,
+        "run_paper_daily_step": true
+      },
+      "strategies": {
+        "g2": {
+          "nav_header": [
+            "date",
+            "total_asset",
+            "cash",
+            "market_value",
+            "n_positions"
+          ],
+          "nav_last_line": "2026-11-05,98522.6,40467.6,58055.0,2",
+          "nav_last_rows": [
+            [
+              "2026-11-03",
+              "96527.07",
+              "20321.07",
+              "76206.0",
+              "3"
+            ],
+            [
+              "2026-11-04",
+              "98865.6",
+              "40467.6",
+              "58398.0",
+              "2"
+            ],
+            [
+              "2026-11-05",
+              "98522.6",
+              "40467.6",
+              "58055.0",
+              "2"
+            ]
+          ],
+          "nav_path": "projects/Project_23_每日模拟盘/results/chain_g2_nav.csv",
+          "state": {
+            "cash": 40467.5987535,
+            "last_date": "2026-11-05",
+            "n_trades": 6,
+            "position_count": 2,
+            "positions": {
+              "603529.SH": {
+                "buy_date": "2026-10-30",
+                "buy_px": 19.1573,
+                "cost": 28770.72,
+                "last_px": 21.16,
+                "peak": 21.2,
+                "vol": 1500
+              },
+              "603986.SH": {
+                "buy_date": "2026-11-03",
+                "buy_px": 261.8833,
+                "cost": 26220.02,
+                "last_px": 263.15,
+                "peak": 274.28,
+                "vol": 100
+              }
+            }
+          },
+          "state_path": "projects/Project_23_每日模拟盘/state/chain_g2_state.json",
+          "trades_header": [
+            "date",
+            "code",
+            "side",
+            "vol",
+            "price",
+            "amount",
+            "fee",
+            "pnl",
+            "reason",
+            "hold_days"
+          ],
+          "trades_last_line": "2026-11-04,300223.SZ,SELL,200,100.91,20182.0,35.47,-2428.68,STOP,3",
+          "trades_last_rows": [
+            [
+              "2026-11-02",
+              "603986.SH",
+              "SELL",
+              "100",
+              "262.96",
+              "26296.0",
+              "44.97",
+              "-2112.98",
+              "STOP",
+              "1"
+            ],
+            [
+              "2026-11-03",
+              "603986.SH",
+              "BUY",
+              "100",
+              "261.8833",
+              "26188.33",
+              "31.69",
+              "0.0",
+              "PLAN_BUY",
+              "0"
+            ],
+            [
+              "2026-11-04",
+              "300223.SZ",
+              "SELL",
+              "200",
+              "100.91",
+              "20182.0",
+              "35.47",
+              "-2428.68",
+              "STOP",
+              "3"
+            ]
+          ],
+          "trades_path": "projects/Project_23_每日模拟盘/results/chain_g2_trades.csv"
+        },
+        "v13": {
+          "nav_header": [
+            "date",
+            "total_asset",
+            "cash",
+            "market_value",
+            "n_positions"
+          ],
+          "nav_last_line": "2026-11-05,99745.36,13200.36,86545.0,4",
+          "nav_last_rows": [
+            [
+              "2026-11-03",
+              "96275.6",
+              "19356.6",
+              "76919.0",
+              "3"
+            ],
+            [
+              "2026-11-04",
+              "98235.36",
+              "13200.36",
+              "85035.0",
+              "4"
+            ],
+            [
+              "2026-11-05",
+              "99745.36",
+              "13200.36",
+              "86545.0",
+              "4"
+            ]
+          ],
+          "nav_path": "projects/Project_23_每日模拟盘/results/chain_v13_nav.csv",
+          "state": {
+            "cash": 13200.363136999993,
+            "last_date": "2026-11-05",
+            "n_trades": 6,
+            "position_count": 4,
+            "positions": {
+              "000906.SZ": {
+                "buy_date": "2026-11-02",
+                "buy_px": 5.2156,
+                "cost": 27153.94,
+                "last_px": 5.31,
+                "peak": 5.37,
+                "vol": 5200
+              },
+              "301173.SZ": {
+                "buy_date": "2026-11-02",
+                "buy_px": 28.3749,
+                "cost": 25568.31,
+                "last_px": 28.69,
+                "peak": 28.82,
+                "vol": 900
+              },
+              "600489.SH": {
+                "buy_date": "2026-11-04",
+                "buy_px": 19.0971,
+                "cost": 15298.11,
+                "last_px": 21.02,
+                "peak": 21.46,
+                "vol": 800
+              },
+              "603558.SH": {
+                "buy_date": "2026-11-04",
+                "buy_px": 11.4242,
+                "cost": 16015.03,
+                "last_px": 11.64,
+                "peak": 11.72,
+                "vol": 1400
+              }
+            }
+          },
+          "state_path": "projects/Project_23_每日模拟盘/state/chain_v13_state.json",
+          "trades_header": [
+            "date",
+            "code",
+            "side",
+            "vol",
+            "price",
+            "amount",
+            "fee",
+            "pnl",
+            "reason",
+            "hold_days"
+          ],
+          "trades_last_line": "2026-11-04,600489.SH,BUY,800,19.0971,15277.68,20.43,0.0,PLAN_BUY,0",
+          "trades_last_rows": [
+            [
+              "2026-11-04",
+              "603986.SH",
+              "SELL",
+              "100",
+              "252.0",
+              "25200.0",
+              "43.09",
+              "-2764.24",
+              "STOP",
+              "3"
+            ],
+            [
+              "2026-11-04",
+              "603558.SH",
+              "BUY",
+              "1400",
+              "11.4242",
+              "15993.88",
+              "21.15",
+              "0.0",
+              "PLAN_BUY",
+              "0"
+            ],
+            [
+              "2026-11-04",
+              "600489.SH",
+              "BUY",
+              "800",
+              "19.0971",
+              "15277.68",
+              "20.43",
+              "0.0",
+              "PLAN_BUY",
+              "0"
+            ]
+          ],
+          "trades_path": "projects/Project_23_每日模拟盘/results/chain_v13_trades.csv"
+        }
+      }
+    },
+    "executed": {
+      "projects/Project_16_LightGBM股票大师/data/rebalance_g2/rebalance_g2_20261105.executed.json": {
+        "_snapshot": {
+          "account_id": "67014907",
+          "date": "20261105",
+          "first_written_at": "2026-11-05 09:40:03",
+          "signal_id_sha8": "900052d3",
+          "snapshot_of": "rebalance_g2_20261105.plan.json",
+          "strategy": "g2"
+        },
+        "account_id": "67014907",
+        "capital": 93501.0,
+        "date": "20261105",
+        "eff_top": null,
+        "note": "g2 候选池 2 只（红线 60）",
+        "order_count": 1,
+        "orders": [
+          {
+            "action": "BUY",
+            "code": "600230.SH",
+            "price": 12.24,
+            "reason": "g2选股Top1(total=67.5)",
+            "strategy_order_id": "P16_20261105_0001",
+            "vol": 2400
+          }
+        ],
+        "stat": {
+          "exists": true,
+          "mtime": "2026-11-05T09:40:03.127351+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_16_LightGBM股票大师/data/rebalance_g2/rebalance_g2_20261105.executed.json",
+          "size": 2533
+        },
+        "stop_watch": [
+          {
+            "armed": true,
+            "buy_date": "20261030",
+            "code": "603529.SH",
+            "cost": 19.2662,
+            "held_days": 4,
+            "vol": 800
+          },
+          {
+            "armed": true,
+            "buy_date": "20261102",
+            "code": "603986.SH",
+            "cost": 258.95,
+            "held_days": 3,
+            "vol": 100
+          }
+        ],
+        "stop_watch_count": 2,
+        "tier": 2
+      },
+      "projects/Project_16_LightGBM股票大师/data/rebalance_v13/rebalance_v13_20261105.executed.json": {
+        "_snapshot": {
+          "account_id": "67014907",
+          "date": "20261105",
+          "first_written_at": "2026-11-05 09:42:07",
+          "signal_id_sha8": "70cd0350",
+          "snapshot_of": "rebalance_v13_20261105.plan.json",
+          "strategy": "v13"
+        },
+        "account_id": "67014907",
+        "capital": 83611.93,
+        "date": "20261105",
+        "eff_top": 5,
+        "note": "v13 plan-only：供内置执行壳（passorder），未下单",
+        "order_count": 3,
+        "orders": [
+          {
+            "action": "SELL",
+            "code": "603558.SH",
+            "price": 11.64,
+            "reason": "减仓超配",
+            "vol": 1200
+          },
+          {
+            "action": "BUY",
+            "code": "600489.SH",
+            "price": 20.91,
+            "reason": "新晋",
+            "vol": 1300
+          },
+          {
+            "action": "BUY",
+            "code": "600546.SH",
+            "price": 11.2,
+            "reason": "新晋",
+            "vol": 2400
+          }
+        ],
+        "stat": {
+          "exists": true,
+          "mtime": "2026-11-05T09:42:07.252291+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_16_LightGBM股票大师/data/rebalance_v13/rebalance_v13_20261105.executed.json",
+          "size": 1260
+        },
+        "stop_watch": [
+          {
+            "armed": false,
+            "buy_date": "20261104",
+            "code": "603165.SH",
+            "cost": 11.79,
+            "held_days": 1,
+            "vol": 3400
+          },
+          {
+            "armed": false,
+            "buy_date": "20261104",
+            "code": "603558.SH",
+            "cost": 11.52,
+            "held_days": 1,
+            "vol": 3500
+          }
+        ],
+        "stop_watch_count": 2,
+        "tier": 2
+      }
+    },
+    "hub_logs": {
+      "projects/Project_16_LightGBM股票大师/data/schedules/qmt_signal_hub.log": {
+        "date_line_count": 3,
+        "date_lines": [
+          "[2026-11-05 09:15:04] SPAWN port=58610 launcherPid=19252 out=D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\schedules\\qmt_signal_hub_58610.out.log",
+          "[2026-11-05 09:15:05] OK port=58610 已监听 planDir=D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2 account=67014907",
+          "[2026-11-05 15:10:01] STOP port=58610 pid=11436 已停"
+        ],
+        "http_503": {
+          "http_503_indicator_lines": 0,
+          "raw_503_examples": [],
+          "raw_503_lines": 0,
+          "timestamp_ms_503_lines": 0
+        },
+        "stat": {
+          "exists": true,
+          "mtime": "2026-11-05T15:10:01.857450+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_16_LightGBM股票大师/data/schedules/qmt_signal_hub.log",
+          "size": 22680
+        },
+        "token_line_counts": {
+          "/report": 0,
+          "2026-11-05": 3,
+          "503": 0,
+          "OK port=58610": 17,
+          "REPORT-RETRY": 0,
+          "SPAWN": 38,
+          "STOP port=58610": 20,
+          "[ABORT]": 0,
+          "append_ledger": 0,
+          "ledger_aborted": 0,
+          "账本": 0,
+          "账本原子写失败": 0,
+          "账本备份失败": 0
+        }
+      },
+      "projects/Project_16_LightGBM股票大师/data/schedules/qmt_signal_hub_58610.out.log": {
+        "date_line_count": 0,
+        "date_lines": [],
+        "http_503": {
+          "http_503_indicator_lines": 0,
+          "raw_503_examples": [],
+          "raw_503_lines": 0,
+          "timestamp_ms_503_lines": 0
+        },
+        "stat": {
+          "exists": true,
+          "mtime": "2026-11-05T09:50:08.491496+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_16_LightGBM股票大师/data/schedules/qmt_signal_hub_58610.out.log",
+          "size": 20614
+        },
+        "token_line_counts": {
+          "/report": 0,
+          "2026-11-05": 0,
+          "503": 0,
+          "OK port=58610": 0,
+          "REPORT-RETRY": 0,
+          "SPAWN": 0,
+          "STOP port=58610": 0,
+          "[ABORT]": 0,
+          "append_ledger": 0,
+          "ledger_aborted": 0,
+          "账本": 0,
+          "账本原子写失败": 0,
+          "账本备份失败": 0
+        }
+      }
+    },
+    "ledgers": {
+      "D:/QMT_POOL/g2_bridge/g2_trade_log.csv": {
+        "columns": [
+          "time",
+          "account_id",
+          "code",
+          "side",
+          "vol",
+          "price",
+          "order_id",
+          "remark",
+          "reason"
+        ],
+        "day_row_count": 1,
+        "day_rows": [
+          {
+            "account_id": "67014907",
+            "code": "600230.SH",
+            "order_id": "",
+            "price": "12.22",
+            "reason": "exec_shell",
+            "remark": "exec:g2-20261105-900052d3",
+            "side": "BUY",
+            "time": "2026-11-05 09:50:08",
+            "vol": "2400"
+          }
+        ],
+        "exec_shell_day_row_count": 1,
+        "exec_shell_day_rows": [
+          {
+            "account_id": "67014907",
+            "code": "600230.SH",
+            "order_id": "",
+            "price": "12.22",
+            "reason": "exec_shell",
+            "remark": "exec:g2-20261105-900052d3",
+            "side": "BUY",
+            "time": "2026-11-05 09:50:08",
+            "vol": "2400"
+          }
+        ],
+        "row_count_ex_header": 6,
+        "stat": {
+          "exists": true,
+          "mtime": "2026-11-05T09:50:08.490402+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "D:/QMT_POOL/g2_bridge/g2_trade_log.csv",
+          "sha256": "e9aeb9edeb16f005a5152ff5657241a1f3663a6cd48fc2ef9b933aa790aa2d1d",
+          "size": 678
+        },
+        "stop_backfill_row_count": 1,
+        "stop_backfill_rows": [
+          {
+            "account_id": "67014907",
+            "code": "300223.SZ",
+            "order_id": "",
+            "price": "102.91",
+            "reason": "stop_backfill",
+            "remark": "exec:g2-20261104-12d3356e",
+            "side": "SELL",
+            "time": "2026-11-04 09:58:41",
+            "vol": "100"
+          }
+        ],
+        "stop_first_day_legacy_row_count": 0
+      },
+      "projects/Project_16_LightGBM股票大师/data/qmt_trade_log.csv": {
+        "columns": [
+          "time",
+          "code",
+          "side",
+          "vol",
+          "price",
+          "score",
+          "order_id",
+          "account_id"
+        ],
+        "day_row_count": 3,
+        "day_rows": [
+          {
+            "account_id": "67014907",
+            "code": "600546.SH",
+            "order_id": "src=exec_shell|sid=v13-20261105-70c",
+            "price": "11.2",
+            "score": "",
+            "side": "BUY",
+            "time": "2026-11-05 09:46:08",
+            "vol": "2400"
+          },
+          {
+            "account_id": "67014907",
+            "code": "603558.SH",
+            "order_id": "src=exec_shell|sid=v13-20261105-70c",
+            "price": "11.61",
+            "score": "",
+            "side": "SELL",
+            "time": "2026-11-05 09:46:08",
+            "vol": "1200"
+          },
+          {
+            "account_id": "67014907",
+            "code": "600489.SH",
+            "order_id": "src=exec_shell|sid=v13-20261105-70c",
+            "price": "20.97",
+            "score": "",
+            "side": "BUY",
+            "time": "2026-11-05 09:56:26",
+            "vol": "1300"
+          }
+        ],
+        "exec_shell_day_row_count": 3,
+        "exec_shell_day_rows": [
+          {
+            "account_id": "67014907",
+            "code": "600546.SH",
+            "order_id": "src=exec_shell|sid=v13-20261105-70c",
+            "price": "11.2",
+            "score": "",
+            "side": "BUY",
+            "time": "2026-11-05 09:46:08",
+            "vol": "2400"
+          },
+          {
+            "account_id": "67014907",
+            "code": "603558.SH",
+            "order_id": "src=exec_shell|sid=v13-20261105-70c",
+            "price": "11.61",
+            "score": "",
+            "side": "SELL",
+            "time": "2026-11-05 09:46:08",
+            "vol": "1200"
+          },
+          {
+            "account_id": "67014907",
+            "code": "600489.SH",
+            "order_id": "src=exec_shell|sid=v13-20261105-70c",
+            "price": "20.97",
+            "score": "",
+            "side": "BUY",
+            "time": "2026-11-05 09:56:26",
+            "vol": "1300"
+          }
+        ],
+        "row_count_ex_header": 144,
+        "stat": {
+          "exists": true,
+          "mtime": "2026-11-05T09:56:26.499130+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "projects/Project_16_LightGBM股票大师/data/qmt_trade_log.csv",
+          "sha256": "9f39642248b033c9999f0af6d269f4ca9f29738803e8da24b006608ace50cfde",
+          "size": 10187
+        },
+        "stop_backfill_row_count": 0,
+        "stop_backfill_rows": [],
+        "stop_first_day_legacy_row_count": 0
+      }
+    },
+    "offline_regression_evidence": {
+      "base_commit": "e46649e874c6b74b85d4d57770156f1f6d21ab6f",
+      "note": "前序 e46649e 已跑六套离线回归与三份 QMT 产物合规检查；本轮未复跑生产链测试，只新增只读验收脚本并运行。",
+      "prior_report": "projects/Project_16_LightGBM股票大师/results/P16止损首日口径与短期闭环复核_20261105.md",
+      "prior_report_exists": true,
+      "six_regression_suites_recorded": false,
+      "three_qmt_products_recorded": false
+    },
+    "production_ledger_note": "生产账本 11-05 新增行是外部现链/定时链写入；本脚本只读，未回滚、未提交、未改动。",
+    "qmt_formula_logs": {
+      "D:/QMT交易端模拟/userdata/log/XtClient_FormulaOutput_20261105.log": {
+        "http_503": {
+          "http_503_indicator_lines": 0,
+          "raw_503_examples": [],
+          "raw_503_lines": 0,
+          "timestamp_ms_503_lines": 0
+        },
+        "init_pairs": [
+          {
+            "line": "2026-11-05 08:52:31,007 [INFO] [0x00003c14] reqid = 0D:\\QMT浜ゆ槗绔ā鎷焅python\\STRATEGY_P16_G2_EXEC_SBX.py_00030012, output = [P16SIG][EXEC] INIT BUILD_TAG=20261103-155705 account=70180771 dry_run=True url=http://127.0.0.1:58610/signal/g2sbx capital=20000",
+            "model": "STRATEGY_P16_G2_EXEC_SBX.py",
+            "tag": "20261103-155705"
+          }
+        ],
+        "line_count": 1114,
+        "stat": {
+          "exists": true,
+          "mtime": "2026-11-05T14:59:13.589865+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "D:/QMT交易端模拟/userdata/log/XtClient_FormulaOutput_20261105.log",
+          "size": 85784
+        },
+        "token_line_counts": {
+          "FILL ": 0,
+          "FILL?": 0,
+          "INIT BUILD_TAG=": 1,
+          "ORDER ": 0,
+          "REPORT fills=": 0,
+          "REPORT-FAIL": 0,
+          "REPORT-RETRY": 0,
+          "REPORT-RETRY-FAIL": 0,
+          "REPORT-RETRY-OK": 0,
+          "STOP HIT": 0,
+          "STOP-ORDER": 0,
+          "[ABORT]": 0,
+          "[P16SIG][EXEC] INIT": 1,
+          "ledger_aborted": 0,
+          "unattr": 0,
+          "账本原子写失败": 0,
+          "账本备份失败": 0
+        }
+      },
+      "D:/国金QMT交易端模拟/userdata/log/XtClient_FormulaOutput_20261105.log": {
+        "http_503": {
+          "http_503_indicator_lines": 0,
+          "raw_503_examples": [
+            "2026-11-05 09:50:08,503 [INFO] [0x00001c64] reqid = 0D:\\鍥介噾QMT浜ゆ槗绔ā鎷焅python\\STRATEGY_P16_G2_EXEC.py_00030011, output = [P16SIG][EXEC] FILL 600230.SH BUY 2400@12.220 remark=900052d3-1"
+          ],
+          "raw_503_lines": 1,
+          "timestamp_ms_503_lines": 1
+        },
+        "init_pairs": [
+          {
+            "line": "2026-11-05 08:52:26,423 [INFO] [0x00001c64] reqid = 0D:\\鍥介噾QMT浜ゆ槗绔ā鎷焅python\\STRATEGY_P16_G2_EXEC.py_00030011, output = [P16SIG][EXEC] INIT BUILD_TAG=20261104-121808 account=67014907 dry_run=False url=http://127.0.0.1:58610/signal/g2 capital=100000",
+            "model": "STRATEGY_P16_G2_EXEC.py",
+            "tag": "20261104-121808"
+          },
+          {
+            "line": "2026-11-05 08:52:26,439 [INFO] [0x00001c64] reqid = 0D:\\鍥介噾QMT浜ゆ槗绔ā鎷焅python\\STRATEGY_P16_V13_EXEC.py_00030012, output = [P16SIG][EXEC] INIT BUILD_TAG=20261104-121808 account=67014907 dry_run=False url=http://127.0.0.1:58610/signal/v13 capital=100000",
+            "model": "STRATEGY_P16_V13_EXEC.py",
+            "tag": "20261104-121808"
+          }
+        ],
+        "line_count": 405,
+        "stat": {
+          "exists": true,
+          "mtime": "2026-11-05T14:58:05.972544+08:00",
+          "mtime_day": "2026-11-05",
+          "path": "D:/国金QMT交易端模拟/userdata/log/XtClient_FormulaOutput_20261105.log",
+          "size": 26639
+        },
+        "token_line_counts": {
+          "FILL ": 4,
+          "FILL?": 4,
+          "INIT BUILD_TAG=": 2,
+          "ORDER ": 4,
+          "REPORT fills=": 3,
+          "REPORT-FAIL": 0,
+          "REPORT-RETRY": 0,
+          "REPORT-RETRY-FAIL": 0,
+          "REPORT-RETRY-OK": 0,
+          "STOP HIT": 0,
+          "STOP-ORDER": 0,
+          "[ABORT]": 0,
+          "[P16SIG][EXEC] INIT": 2,
+          "ledger_aborted": 0,
+          "unattr": 0,
+          "账本原子写失败": 0,
+          "账本备份失败": 0
+        }
+      }
+    }
+  },
+  "group3_go_evidence": {
+    "conclusion": "按预注册门槛，证据不足，无法 GO；固定 -7% 不变，本脚本不改实盘参数。",
+    "gates": [
+      [
+        "冻结 hash / 零改参",
+        "PASS",
+        "config_sha8=36902729；脚本运行前后不改冻结配置"
+      ],
+      [
+        "5 年 OOS 完成",
+        "INSUFFICIENT / NO-GO",
+        "冻结 OOS 窗口仅约 2.84 年且缺逐日 source=forward 档"
+      ],
+      [
+        "source=forward 复入事件 >=30",
+        "INSUFFICIENT / NO-GO",
+        "审计计数 0 笔；候选台账不是复入事件"
+      ],
+      [
+        "gpsj 交叉验证",
+        "SKIP",
+        "duckdb 模块缺失；data/gpsj_reader.py 顶层 import duckdb 会触发 ModuleNotFoundError: No module named 'duckdb'；GPSJ_DB_PATH 未设置；gpsj DB 路径不存在或不是文件: E:/huicexitong/runtime/sj/gpsj.duckdb"
+      ],
+      [
+        "11-05 生产 ABORT/503 证据",
+        "OBSERVED_NONE",
+        "未观察到生产 ABORT/503 事件，离线回归已过"
+      ],
+      [
+        "GO 拍板",
+        "PENDING",
+        "GO/NO-GO 证据链只交诚哥拍板"
+      ]
+    ]
+  },
+  "outputs": {
+    "commit_base": "e46649e874c6b74b85d4d57770156f1f6d21ab6f",
+    "commit_task": "COMMIT_HASH_PENDING",
+    "evidence_json": "projects/Project_16_LightGBM股票大师/results/P16止损后复入三组验证_36902729_20261105.evidence.json",
+    "report": "projects/Project_16_LightGBM股票大师/results/P16止损后复入三组验证_36902729_20261105.md",
+    "script": "research/reentry_oos_validate_20261105.py"
+  },
+  "preset_date": "20261105",
+  "schema": "p16.stop_reentry.three_group_validation.v1",
+  "status": "INSUFFICIENT_NO_GO_EVIDENCE_ONLY"
+}

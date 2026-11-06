@@ -1,0 +1,245 @@
+{
+  "schema": "p16.stop_reentry.validation_config.v1",
+  "task_id": "T-20261105-003",
+  "preset_date": "2026-11-05",
+  "continuation_date": "2026-11-06",
+  "purpose": "三组只读验收：复入 OOS/前向数据门槛、11-05 生产链证据、GO/NO-GO 证据链。结论只交诚哥拍板；不自动改固定 -7% 止损。",
+  "hash_policy": "外部以本文件 UTF-8 字节计算 sha256 前 8 位作为 config_sha8；本文件不得包含自身 hash。运行后零改参，报告文件名与正文引用同一 hash。",
+  "boundaries": {
+    "do_not_change": [
+      "qmt_config.STOP_LOSS_PCT=-0.07",
+      "现网执行壳、hub、账本、资金池、计划、QMT python 目录",
+      "真实交易客户端目录和凭据"
+    ],
+    "forbidden_actions": [
+      "部署",
+      "重启客户端",
+      "真实下单",
+      "git push",
+      "写生产账本 / D:/QMT_POOL 状态目录 / hub /report / QMT python 目录",
+      "触碰 D:/国金证券QMT交易端"
+    ],
+    "allowed_outputs": [
+      "specs/ 下规则配置",
+      "research/ 下只读验收脚本",
+      "results/ 下带日期与 config_sha8 的只读派生文件",
+      "看板 / 知识卡 / 窄范围 commit"
+    ]
+  },
+  "fixed_stop": {
+    "symbol": "STOP_LOSS_PCT",
+    "value": -0.07,
+    "trigger": "账本 FIFO 成本 × (1 - 0.07)，QMT 执行壳盘中 lastPrice 触线；5 秒轮询；交易窗口 09:30-11:30 / 13:00-14:57；不收盘确认。",
+    "current_exec_shell_exit_clock": "当前执行壳只有 STOP；旧自包含产物才有 TP(+15%) / TRAIL(8% 激活 + 保本底线)，必须按 build TAG / 日志分代，不得混出场时钟。",
+    "source": "projects/Project_16_LightGBM股票大师/qmt_config.py；strategy_p16_g2_exec.py；specs/止损后复入验证任务书_20261105.md"
+  },
+  "rules": {
+    "R0": "当前口径：触发固定 -7% 止损后不再入场，持有到期或按该臂原出场规则结束；成本、滑点、涨跌停/停牌、退市处理、到期日必须与复入组一致。",
+    "R1": "T+1 开盘弱确认复入：若 T 日收盘价重新站上止损线，且 T+1 不是一字涨停/停牌、没有退市/ST 口径冲突，则 T+1 开盘按 STOP 成交同等股数复入；持有到原到期日，不延长持有期；若 T+1 开盘相对 STOP 成交价高开超过 5%，记 SKIP_CHASE，不追高。",
+    "R2": "T+2 开盘确认复入：若 T+1 收盘价高于止损线乘 (1 + buffer)，则 T+2 开盘按 STOP 成交同等股数复入；三个 buffer 全部报告，不允许只报最优；若 T+2 高开超过 STOP 成交价 5%，记 SKIP_CHASE。",
+    "R3": "资金/额度复入：在 R1/R2 基础上，按该臂独立 capital_base 和当日已有持仓校验资金；资金不足即 SKIP_CAPITAL，不得静默缩量、不得占用其他策略额度。",
+    "R4": "空仓/信号闸门：复入不产生新选股 alpha，只回补同一 code；若该 code 已由同一臂再次买入、或已进入禁入期/黑名单，则 SKIP_DUP；不得把复入写成重新跑评分卡。"
+  },
+  "buffer_grid": [0.0, 0.02, 0.05],
+  "skip_rules": {
+    "SKIP_CHASE": "相对于 STOP 成交价高开超过 5% 则跳过，不追高。",
+    "SKIP_CAPITAL": "按每臂独立 capital_base 校验，资金不足跳过；不静默缩量、不跨策略借额度。",
+    "SKIP_DUP": "同臂已再次买入 / 禁入期 / 黑名单则跳过。",
+    "excluded_or_single_group": [
+      "backfill",
+      "stop_backfill",
+      "STOP_FIRST_DAY_LEGACY"
+    ],
+    "STOP_FIRST_DAY_LEGACY_note": "11-04 300223.SZ 是固定止损上线首日对前期存量深套票的一次性扫损，不得混入稳态止损绩效、whipsaw 比例或复入验证主样本；不得追高回补。"
+  },
+  "arms": {
+    "G2": {
+      "hold_days": 15,
+      "top_n": 3,
+      "select_top": 10,
+      "redline": 60.0,
+      "capital_base": 100000.0,
+      "account_id": "67014907",
+      "sources": [
+        "projects/Project_16_LightGBM股票大师/g2_config.py",
+        "config/capital_allocation.yaml key=g2_bridge",
+        "projects/Project_16_LightGBM股票大师/backtest_b21_strategy.py"
+      ],
+      "exit_clock_note": "当前执行壳仅 STOP；历史自包含有 STOP→TP(+15%)→TRAIL(8% 激活/8% 回撤/保本)，按 build TAG 分代。"
+    },
+    "ENS": {
+      "hold_days": 10,
+      "top_n": 5,
+      "select_top": 10,
+      "redline": 60.0,
+      "capital_base": 100000.0,
+      "account_id": "67014907",
+      "sources": [
+        "projects/Project_16_LightGBM股票大师/g2_ens_config.py",
+        "config/capital_allocation.yaml key=p16_ensemble_bridge",
+        "projects/Project_16_LightGBM股票大师/backtest_b21_strategy.py"
+      ],
+      "exit_clock_note": "历史桥版本出场规则，不得借 G2 执行壳 STOP 口径替代。"
+    },
+    "V1x": {
+      "hold_days": 5,
+      "top_n": 5,
+      "redline": 58.0,
+      "capital_base": 100000.0,
+      "account_id": "67014907",
+      "sources": [
+        "projects/Project_16_LightGBM股票大师/qmt_config.py START_CAPITAL=100000",
+        "projects/Project_16_LightGBM股票大师/rebalance_daily.py REDLINE/TOP_N/HOLD_DAYS",
+        "projects/Project_16_LightGBM股票大师/v13_paper_parallel.py",
+        "build/strategy_p16_v13_exec.py CAPITAL_BASE=100000.0"
+      ],
+      "exit_clock_note": "历史 xtquant 与后续执行壳混有不同口径，必须按 build TAG / 日志分代。config/capital_allocation.yaml 无显式 V1.x 行，不得发明分配表条目。"
+    }
+  },
+  "costs": {
+    "COMM_RATE": 0.0002,
+    "COMM_MIN": 5.0,
+    "STAMP_RATE": 0.0005,
+    "TRANS_RATE": 0.00001,
+    "source": "projects/Project_16_LightGBM股票大师/qmt_config.py",
+    "note": "qmt_config.py 中过户费注释一处写仅沪市、一处写沪深双边；冻结配置只记录实际 TRANS_RATE 常量，不采用注释推断新费用制度。"
+  },
+  "execution_caliber": {
+    "entry": "T+1 开盘入场；信号日 T 收盘候选。",
+    "maturity": "持有 N 个交易日后，j-buy_i >= N+1 时以开盘价到期卖出。",
+    "limit_handling": "T+1 一字跌停禁买/顺延；一字涨停、停牌、退市按项目既有脚本处理；复入侧不得事后挑参。",
+    "delist_days": 60,
+    "delist_loss": 0.5,
+    "stop": -0.07,
+    "take_profit": 0.15,
+    "trailing_pct": 0.08,
+    "trailing_activate_pct": 0.08,
+    "paper_script_sources": [
+      "research/paper_hold_exit_diag_20261008.py",
+      "research/paper_stop_scan_verify_20261009.py"
+    ],
+    "do_not_run_note": "两份历史 paper 脚本会写既有 results/ 报告，本轮只借用其 T+1 open / N+1 open / 一字跌停 / DELIST / STOP/TP/TRAIL 口径，不直接运行覆盖旧报告。"
+  },
+  "oos": {
+    "calibration_window": "2019-01-01~2023-12-31",
+    "oos_window": "2024-01-01~数据实际最新日",
+    "required_years": 5,
+    "per_arm_reporting": true,
+    "full_buffer_grid": true,
+    "no_silent_shortening": true,
+    "no_oos_tuning": true,
+    "primary_data_source": "D:/astock/daily/stock_daily.parquet",
+    "primary_coverage_rule": "以 data/astock_reader.py::AstockParquetReader.coverage() 运行时输出为准，财务字段 PIT 安全按 ann_date / f_ann_date。",
+    "gpsj_rule": "先调 data/gpsj_reader.py is_available()；可用则随机抽 1 个自然年做同区间 CAGR / 最大回撤对照，差异 >1pp 需排查；不可用则 [SKIP] 并显著标注「单源结论（仅 astock），未经备用源交叉验证」。",
+    "known_import_issue": "data/gpsj_reader.py 顶层 import duckdb；脚本必须先捕获 ModuleNotFoundError: No module named 'duckdb'，不可把导入失败误报成交叉验证 PASS。"
+  },
+  "forward_event_gate": {
+    "min_reentry_events": 30,
+    "source": "source=forward",
+    "event_required_fields": [
+      "account_id",
+      "arm",
+      "code",
+      "entry_date",
+      "entry_price",
+      "stop_date",
+      "stop_price",
+      "reentry_date",
+      "reentry_price",
+      "rule",
+      "buffer",
+      "vol",
+      "source",
+      "skip_reason"
+    ],
+    "candidate_ledgers_not_events": [
+      {
+        "file": "data/real/paper_forward_live.csv",
+        "observed_columns": ["date", "code", "total_new", "prob", "entry", "exit", "ret", "hold", "rank", "ret_net", "source", "caliber"],
+        "note": "候选纸面台账；source=forward 行不是 STOP 后复入事件。"
+      },
+      {
+        "file": "data/real/paper_forward_exit_live.csv",
+        "observed_columns": ["date", "code", "rank", "entry_day", "entry", "none_ret", "none_exit", "none_reason", "none_hold", "fixed_ret", "fixed_exit", "fixed_reason", "fixed_hold", "live_trail_ret", "live_trail_exit", "live_trail_reason", "live_trail_hold", "atr20_ret", "atr20_exit", "atr20_reason", "atr20_hold"],
+        "note": "出场变体对照；不是 STOP 后复入事件。"
+      },
+      {
+        "file": "data/real/paper_shadow_b21_picks.csv",
+        "observed_columns": ["date", "source", "rank", "code", "prob", "tier_t0", "tier_open", "deploy_t0", "deploy_open", "entered", "skip_reason", "entry_date", "entry_open", "ret5", "ret10", "ret15", "mfe15", "mae15", "caliber"],
+        "note": "21f 影子候选/入台账；source 列不是 STOP 后复入事件。"
+      },
+      {
+        "file": "data/real/sold_forward_live.csv",
+        "observed_columns": ["time", "code", "vol", "price", "acct", "src", "exit", "T1_open", "T1_close", "T1_open_ret", "T1_close_ret", "T3_open", "T3_close", "T3_open_ret", "T3_close_ret", "T5_open", "T5_close", "T5_open_ret", "T5_close_ret", "reason"],
+        "note": "卖出后 T+1/T+3/T+5 前向收益跟踪；不是复入成交事件。"
+      }
+    ],
+    "audit_conclusion": "当前 data/real/*.csv 未发现含 stop_date / stop_price / reentry_date / reentry_price / rule / buffer 的 STOP 后复入事件档；若复入事件不足 30 笔，结论为 INSUFFICIENT / NO-GO，不得用候选台账、backfill、stop_backfill 或历史回测复算冒充 source=forward。"
+  },
+  "go_gates": [
+    "规则配置 hash 在跑前锁定，OOS 与前向期间零改参；任何事后挑参直接 NO-GO。",
+    "无未来函数：T 日信号 / T+1 或 T+2 开盘成交；宇宙 PIT 安全；涨跌停、停牌、ST、退市处理可复算。",
+    "5 年 OOS 通过，且不是单月、单年、单臂或单一 buffer 的刀尖结果；buffer 网格附近方向稳定。",
+    "复入事件合计 >=30 笔，配对 t > 2，95% 置信下界 > 0；成本后收益为正。",
+    "最大回撤不比 R0 恶化超过 2pp，换手和资金占用不绕过组合风控红线；SKIP_CAPITAL / SKIP_CHASE / SKIP_DUP 不得被私自剔除。",
+    "分池分臂每臂单独可解释；任一臂样本不足标 INSUFFICIENT，不得合并成实盘结论。",
+    "纸面 / 影子前向只认 source=forward，且合计 >=30 笔；STOP_FIRST_DAY_LEGACY 与 backfill 已排除或单列。",
+    "gpsj 可用则完成备用源交叉验证；不可用则显著标注单源结论。",
+    "诚哥明确拍板，并完成构建、部署、重启、日志 INIT TAG 回读与模拟盘核对清单后，才允许讨论实盘参数。"
+  ],
+  "production_chain_evidence_sources": {
+    "executed_plans": [
+      "projects/Project_16_LightGBM股票大师/data/rebalance_g2/rebalance_g2_20261105.executed.json",
+      "projects/Project_16_LightGBM股票大师/data/rebalance_v13/rebalance_v13_20261105.executed.json"
+    ],
+    "ledgers": [
+      "projects/Project_16_LightGBM股票大师/data/qmt_trade_log.csv",
+      "D:/QMT_POOL/g2_bridge/g2_trade_log.csv"
+    ],
+    "qmt_formula_logs": [
+      "D:/国金QMT交易端模拟/userdata/log/XtClient_FormulaOutput_20261105.log",
+      "D:/QMT交易端模拟/userdata/log/XtClient_FormulaOutput_20261105.log"
+    ],
+    "hub_logs": [
+      "data/schedules/qmt_signal_hub_58610.out.log",
+      "data/schedules/qmt_signal_hub.log"
+    ],
+    "abort_tokens": [
+      "REPORT-RETRY",
+      "REPORT-RETRY-OK",
+      "REPORT-RETRY-FAIL",
+      "REPORT-FAIL",
+      "ledger_aborted",
+      "[ABORT]",
+      "账本原子写失败",
+      "账本备份失败"
+    ],
+    "chain_20_45_generator": {
+      "driver": "projects/Project_23_每日模拟盘/run_paper_daily.ps1",
+      "command": "run_paper.py --mode step",
+      "run_key": "chain",
+      "engine": "projects/Project_23_每日模拟盘/paper/engine.py::PaperEngine",
+      "config": "projects/Project_23_每日模拟盘/config/paper.yaml",
+      "not_generator": "projects/Project_23_每日模拟盘/tools/derive_chain_nav.py 只写 results/derived/derived_*_nav.csv。"
+    },
+    "chain_files": [
+      "projects/Project_23_每日模拟盘/results/chain_g2_trades.csv",
+      "projects/Project_23_每日模拟盘/results/chain_g2_nav.csv",
+      "projects/Project_23_每日模拟盘/state/chain_g2_state.json",
+      "projects/Project_23_每日模拟盘/results/chain_v13_trades.csv",
+      "projects/Project_23_每日模拟盘/results/chain_v13_nav.csv",
+      "projects/Project_23_每日模拟盘/state/chain_v13_state.json"
+    ]
+  },
+  "reporting": {
+    "results_only": true,
+    "report_filename_template": "results/P16止损后复入三组验证_<config_sha8>_20261105.md",
+    "report_must_state": [
+      "5 年 OOS 是否按预注册门槛完成；不足写 INSUFFICIENT / NO-GO",
+      "source=forward STOP 后复入事件数量；不足写 INSUFFICIENT / NO-GO",
+      "gpsj 是否交叉验证；不可用写单源结论（仅 astock）",
+      "11-05 真实交易日证据；无生产 ABORT/503 事件写未观察到，不写生产验证通过",
+      "GO/NO-GO 证据链只交诚哥拍板；固定 -7% 不变"
+    ]
+  }
+}
