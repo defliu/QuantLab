@@ -1,0 +1,262 @@
+{
+  "date": "20261106",
+  "generated_at": "2026-11-06 16:51:26",
+  "source": "exec_shell POS self-report（FormulaOutput）",
+  "found": true,
+  "models": {
+    "STRATEGY_P16_G2_EXEC": {
+      "client": "D:\\国金QMT交易端模拟",
+      "ts": "2026-11-06 14:31:29",
+      "n": 7,
+      "positions": {
+        "600230.SH": {
+          "vol": 2400,
+          "can": 2400,
+          "cost": 12.2307
+        },
+        "600489.SH": {
+          "vol": 1300,
+          "can": 1300,
+          "cost": 20.989
+        },
+        "600546.SH": {
+          "vol": 2400,
+          "can": 2400,
+          "cost": 11.2102
+        },
+        "603165.SH": {
+          "vol": 3400,
+          "can": 3400,
+          "cost": 11.7995
+        },
+        "603529.SH": {
+          "vol": 800,
+          "can": 800,
+          "cost": 19.2894
+        },
+        "603558.SH": {
+          "vol": 2300,
+          "can": 2300,
+          "cost": 11.4891
+        },
+        "603986.SH": {
+          "vol": 100,
+          "can": 100,
+          "cost": 259.1897
+        }
+      },
+      "err": "",
+      "account": "67014907",
+      "scope": "account_level",
+      "shared_with": [
+        "STRATEGY_P16_V13_EXEC"
+      ]
+    },
+    "STRATEGY_P16_V13_EXEC": {
+      "client": "D:\\国金QMT交易端模拟",
+      "ts": "2026-11-06 14:31:29",
+      "n": 7,
+      "positions": {
+        "600230.SH": {
+          "vol": 2400,
+          "can": 2400,
+          "cost": 12.2307
+        },
+        "600489.SH": {
+          "vol": 1300,
+          "can": 1300,
+          "cost": 20.989
+        },
+        "600546.SH": {
+          "vol": 2400,
+          "can": 2400,
+          "cost": 11.2102
+        },
+        "603165.SH": {
+          "vol": 3400,
+          "can": 3400,
+          "cost": 11.7995
+        },
+        "603529.SH": {
+          "vol": 800,
+          "can": 800,
+          "cost": 19.2894
+        },
+        "603558.SH": {
+          "vol": 2300,
+          "can": 2300,
+          "cost": 11.4891
+        },
+        "603986.SH": {
+          "vol": 100,
+          "can": 100,
+          "cost": 259.1897
+        }
+      },
+      "err": "",
+      "account": "67014907",
+      "scope": "account_level",
+      "shared_with": [
+        "STRATEGY_P16_G2_EXEC"
+      ]
+    },
+    "STRATEGY_P16_G2_SELFCONTAINED": {
+      "client": "D:\\QMT交易端模拟",
+      "ts": "2026-11-06 14:31:23",
+      "n": 3,
+      "positions": {
+        "300800.SZ": {
+          "vol": 3700,
+          "can": 3700,
+          "cost": 8.1969
+        },
+        "301202.SZ": {
+          "vol": 1000,
+          "can": 1000,
+          "cost": 29.4512
+        },
+        "603529.SH": {
+          "vol": 300,
+          "can": 300,
+          "cost": 19.145
+        }
+      },
+      "err": "",
+      "account": "70180771",
+      "scope": "account_level",
+      "shared_with": [
+        "STRATEGY_P16_G2_EXEC_SBX"
+      ]
+    },
+    "STRATEGY_P16_G2_EXEC_SBX": {
+      "client": "D:\\QMT交易端模拟",
+      "ts": "2026-11-06 14:31:23",
+      "n": 3,
+      "positions": {
+        "300800.SZ": {
+          "vol": 3700,
+          "can": 3700,
+          "cost": 8.1969
+        },
+        "301202.SZ": {
+          "vol": 1000,
+          "can": 1000,
+          "cost": 29.4512
+        },
+        "603529.SH": {
+          "vol": 300,
+          "can": 300,
+          "cost": 19.145
+        }
+      },
+      "err": "",
+      "account": "70180771",
+      "scope": "account_level",
+      "shared_with": [
+        "STRATEGY_P16_G2_SELFCONTAINED"
+      ]
+    }
+  },
+  "accounts": {
+    "D:\\国金QMT交易端模拟": {
+      "account": "67014907",
+      "label": "主号",
+      "client": "D:\\国金QMT交易端模拟",
+      "ts": "2026-11-06 14:31:29",
+      "n": 7,
+      "positions": {
+        "600230.SH": {
+          "vol": 2400,
+          "can": 2400,
+          "cost": 12.2307
+        },
+        "600489.SH": {
+          "vol": 1300,
+          "can": 1300,
+          "cost": 20.989
+        },
+        "600546.SH": {
+          "vol": 2400,
+          "can": 2400,
+          "cost": 11.2102
+        },
+        "603165.SH": {
+          "vol": 3400,
+          "can": 3400,
+          "cost": 11.7995
+        },
+        "603529.SH": {
+          "vol": 800,
+          "can": 800,
+          "cost": 19.2894
+        },
+        "603558.SH": {
+          "vol": 2300,
+          "can": 2300,
+          "cost": 11.4891
+        },
+        "603986.SH": {
+          "vol": 100,
+          "can": 100,
+          "cost": 259.1897
+        }
+      },
+      "vol0_excluded": [],
+      "models": [
+        "STRATEGY_P16_G2_EXEC",
+        "STRATEGY_P16_V13_EXEC"
+      ]
+    },
+    "D:\\QMT交易端模拟": {
+      "account": "70180771",
+      "label": "沙箱",
+      "client": "D:\\QMT交易端模拟",
+      "ts": "2026-11-06 14:31:23",
+      "n": 3,
+      "positions": {
+        "300800.SZ": {
+          "vol": 3700,
+          "can": 3700,
+          "cost": 8.1969
+        },
+        "301202.SZ": {
+          "vol": 1000,
+          "can": 1000,
+          "cost": 29.4512
+        },
+        "603529.SH": {
+          "vol": 300,
+          "can": 300,
+          "cost": 19.145
+        }
+      },
+      "vol0_excluded": [],
+      "models": [
+        "STRATEGY_P16_G2_SELFCONTAINED",
+        "STRATEGY_P16_G2_EXEC_SBX"
+      ]
+    }
+  },
+  "strategies": {
+    "G2": {
+      "ledger": "D:\\QMT_POOL\\g2_bridge\\g2_trade_log.csv",
+      "ok": true,
+      "positions": {
+        "603529.SH": 800,
+        "603986.SH": 100,
+        "600230.SH": 2400
+      }
+    },
+    "V1.3": {
+      "ledger": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\qmt_trade_log.csv",
+      "ok": true,
+      "positions": {
+        "603165.SH": 3400,
+        "603558.SH": 2300,
+        "600546.SH": 2400,
+        "600489.SH": 1300
+      }
+    }
+  },
+  "scope_note": "models 为账户级快照按模型名的兼容副本，同账号模型内容相同；请以 accounts / strategies 为准"
+}

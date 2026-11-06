@@ -117,6 +117,32 @@ def _read_log(client_dir, date):
         return "", p
 
 
+# ★ 2026-11-06（柜台 200003 超时事故）：客户端主日志里的委托回报超时是**独立于策略日志**
+#   的致命信号——当天 5 笔委托（G2 止损 + V13 清仓）全在下单后 120 秒收到
+#   `[on_order error] ... ErrorID: 200003` 并 `doExceptionStop`，委托从未进客户端委托列表、
+#   全天零成交；而执行壳只打 ORDER ret=0，巡检与报告此前都看不见。
+#   按 (目录, 日期) 缓存，避免同一客户端两个模型重复读几 MB 日志。
+_ORDER_TIMEOUT_CACHE = {}
+
+
+def _order_timeouts(client_dir, date):
+    """当日「委托回报超时（200003）」笔数。只读客户端主日志，失败返回 0 不误报。"""
+    key = (os.path.normcase(os.path.abspath(client_dir)), str(date))
+    if key in _ORDER_TIMEOUT_CACHE:
+        return _ORDER_TIMEOUT_CACHE[key]
+    n = 0
+    p = os.path.join(client_dir, "userdata", "log", "XtClient_%s.log" % date)
+    try:
+        if os.path.isfile(p):
+            for ln in open(p, "rb").read().decode("utf-8", "replace").splitlines():
+                if "on_order error" in ln and "200003" in ln:
+                    n += 1
+    except Exception:
+        n = 0
+    _ORDER_TIMEOUT_CACHE[key] = n
+    return n
+
+
 def _model_lines(txt, model):
     """按「归属态」取属于本模型的日志行（含续行）。
 
@@ -202,6 +228,14 @@ def check_shell(name, client_dir, model, route_key, plan_dir, plan_tpl, health):
     n_stop_exc = sum(1 for ln in lines if "[P16SIG][EXEC] STOP-EXC" in ln)
     if n_stop_exc:
         problems.append("止损腿异常 %d 次（STOP-EXC，该轮未评估止损，查执行壳日志）" % n_stop_exc)
+
+    # ★ 2026-11-06：柜台委托回报超时（200003）。执行壳的 ORDER ret=0 只代表函数调用成功，
+    #   200003 = 柜台应用层不应答，委托可能压根没受理；这是比"未成交"更严重的状态，
+    #   必须在盘中被巡检抓到（当天直到 12:00 报告才间接暴露）。
+    n_order_timeout = _order_timeouts(client_dir, date)
+    if n_order_timeout:
+        problems.append("委托回报超时 %d 笔（柜台 ErrorID 200003，委托可能未受理、风险敞口未关闭，"
+                        "请核对客户端委托与持仓）" % n_order_timeout)
 
     if problems:
         return "ALERT", " | ".join(problems)

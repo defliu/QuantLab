@@ -317,9 +317,9 @@
       "size": 32319
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md": {
-      "mtime": 1793942218,
-      "sha256": "9a1f21520e6d23c35d3b8a5cb45c8e814db146f608690b8ed1c39ba3ce1b4db5",
-      "size": 271350
+      "mtime": 1793955250,
+      "sha256": "13613776861693e26701a8abcbd19f93b3c45f274190459d8f289c7b2a3e6584",
+      "size": 276738
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/编码规范.md": {
       "mtime": 1790605381,
@@ -1168,9 +1168,9 @@
     }
   },
   "last_append": {
-    "at": "2026-11-06T15:00:26",
+    "at": "2026-11-06T16:54:10",
     "drift_forced": false,
-    "file": "zh/content/部署与运维/环境搭建与部署配置.md"
+    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md"
   },
   "root": "repowiki",
   "schema": 1,

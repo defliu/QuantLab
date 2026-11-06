@@ -59,8 +59,10 @@ v13_csv = os.path.join(tmp, "v13.csv")
 with io.open(v13_csv, "w", encoding="utf-8-sig", newline="") as f:
     f.write("time,code,side,vol,price,score,order_id,account_id\n")
     f.write("2026-10-19 09:53:52,002011.SZ,SELL,7600,10.78,SELL_STOP,x,67014907\n")
-    f.write("2026-11-04 09:46:11,603165.SH,BUY,3400,11.79,,,67014907\n")
-    f.write("2026-11-04 09:46:11,603558.SH,BUY,3500,11.52,,,67014907\n")
+    # ★ 2026-11-06：当日行必须跟随 CL.D（此前写死 2026-11-04，隔日跑必失败）
+    _today_dash = "%s-%s-%s" % (CL.D[:4], CL.D[4:6], CL.D[6:8])
+    f.write("%s 09:46:11,603165.SH,BUY,3400,11.79,,,67014907\n" % _today_dash)
+    f.write("%s 09:46:11,603558.SH,BUY,3500,11.52,,,67014907\n" % _today_dash)
 v13h = TC.ledger_holdings(v13_csv)
 check("P1 V13 账本净持仓 = 2 只", v13h == {"603165.SH": 3400, "603558.SH": 3500}, str(v13h))
 check("P1 账本缺失返回空 dict 不崩", TC.ledger_holdings(os.path.join(tmp, "nope.csv")) == {})
@@ -81,7 +83,7 @@ finally:
 v13_csv2 = os.path.join(tmp, "v13_b.csv")
 with io.open(v13_csv2, "w", encoding="utf-8-sig", newline="") as f:
     f.write("time,code,side,vol,price,score,order_id,account_id\n")
-    f.write("20261104 09:46:11,603165.SH,BUY,3400,11.79,,,67014907\n")
+    f.write("%s 09:46:11,603165.SH,BUY,3400,11.79,,,67014907\n" % CL.D)
 CL.V13_LEDGER = v13_csv2
 try:
     txt2, _ = CL._v13_ledger_line()
@@ -131,18 +133,19 @@ check("P4 V13 账本用 DictReader 且日期归一", 'replace("-", "")' in cl_sr
 check("P4 MODEL_META 沙箱账号已订正",
       TC.MODEL_META["STRATEGY_P16_G2_SELFCONTAINED"][1] == "70180771")
 
-# ---------- P5 真实报告产物（本轮 --no-push 生成）----------
+# ---------- P5 真实报告产物（结构断言，不绑死某日持仓数）----------
 report = os.path.join(HERE, "data", "schedules", "p16_close_%s.md" % CL.D)
 if os.path.isfile(report):
     body = io.open(report, encoding="utf-8").read()
-    check("P5 报告主号有效持仓 4 只", "账号 67014907" in body and "有效持仓 4 只" in body)
-    check("P5 报告沙箱账号 70180771", "账号 70180771" in body)
-    check("P5 报告不再按 4 个模型重复列持仓",
-          body.count("【持仓（按账号") == 1)
-    check("P5 vol=0 残留被忽略", "忽略 1 条 vol=0 清仓残留" in body)
-    check("P5 各策略账本净持仓 2/2", "G2：2 只" in body and "V1.3：2 只" in body)
-    check("P5 V1.3 当日 2 行", "hub 账本当日 2 行" in body)
-    check("P5 对账孤儿 0 / issues 0", "孤儿 0 ｜ issues 0" in body)
+    check("P5 持仓按账号只列一次", body.count("【持仓（按账号") == 1)
+    check("P5 主号账号 67014907 在报告里", "账号 67014907" in body)
+    check("P5 沙箱账号 70180771 在报告里", "账号 70180771" in body)
+    check("P5 单列各策略账本净持仓", "【各策略账本净持仓】" in body)
+    check("P5 委托口径已改为「委托提交」", "委托提交" in body)
+    check("P5 不再写「下单 N 腿」", "下单 0 腿" not in body and "下单 4 腿" not in body)
+    # 2026-11-06 柜台 200003 事故：报告必须从客户端主日志识别并进【需关注】
+    check("P5 识别柜台 200003 超时", "柜台委托回报超时 5 笔" in body, body[-400:])
+    check("P5 超时进【需关注】", "委托可能未受理、风险敞口未关闭" in body, body[-400:])
 
 # ---------- P6 存档 JSON 向后兼容 ----------
 arch = os.path.join(HERE, "data", "real", "positions_qmt_%s.json" % CL.D)
@@ -157,6 +160,19 @@ if os.path.isfile(arch):
     check("P6 accounts 按客户端去重 = 2", len(d.get("accounts", {})) == 2,
           str(list(d.get("accounts", {}).keys())))
     check("P6 strategies 含 G2/V1.3", set(d.get("strategies", {})) == {"G2", "V1.3"})
+
+# ---------- P7 报告侧独立识别柜台 200003（不依赖执行壳版本）----------
+d7 = tempfile.mkdtemp()
+ld7 = os.path.join(d7, "userdata", "log")
+os.makedirs(ld7)
+with io.open(os.path.join(ld7, "XtClient_%s.log" % CL.D), "w", encoding="utf-8") as f:
+    f.write("2026-11-06 09:42:05,815 [WARN] [on_order error]: { ..., ErrorID: 200003, "
+            "ErrorMsg: \"超时超时，请联系券商核对持仓，委托和成交数据\" }\n")
+    f.write("2026-11-06 09:48:06,046 [WARN] [on_order error]: { ..., ErrorID: 200003 }\n")
+    f.write("2026-11-06 20:56:15,840 [ERROR] onSecurityCodeEnabled 失败 ErrorID: 200003\n")
+check("P7 只数 on_order error 的 200003（=2）",
+      CL.M._client_order_timeouts(d7, CL.D) == 2, str(CL.M._client_order_timeouts(d7, CL.D)))
+check("P7 无日志返回 0", CL.M._client_order_timeouts(tempfile.mkdtemp(), CL.D) == 0)
 
 print("")
 if fails:

@@ -302,6 +302,67 @@ def _fmt_stop(counts):
     return " ｜ " + " ｜ ".join(parts)
 
 
+def _fmt_orders(counts, n_submit):
+    """委托口径：提交/确认/丢失（2026-11-06，柜台 200003 超时事故）。
+
+    `passorder` 返回 0 只代表函数调用成功，**不代表柜台受理**。执行壳新打三类事件：
+      ORDER-CONFIRM = 委托已进账户委托列表；ORDER-UNSEEN = 12 秒未见；ORDER-LOST = 150 秒确认丢失。
+    旧报告把 `ORDER` 行直接写成「下单 N 腿」，会把"函数调用"误读成"已下单"。
+    """
+    conf = counts.get("ORDER-CONFIRM", 0)
+    lost = counts.get("ORDER-LOST", 0)
+    unseen = counts.get("ORDER-UNSEEN", 0)
+    txt = "委托提交 %d 笔 ｜ 确认 %d" % (n_submit, conf)
+    if lost:
+        txt += " ｜ 丢失 %d" % lost
+    elif unseen and not conf:
+        txt += " ｜ 未见回报 %d" % unseen
+    return txt
+
+
+def _order_problems(name, counts, dry):
+    """委托未受理/丢失/始终未见回报 => 进【需关注】P0（2026-11-06）。"""
+    out = []
+    if dry:
+        return out
+    lost = counts.get("ORDER-LOST", 0)
+    if lost:
+        out.append("%s 委托未受理/超时消失 %d 笔（柜台未确认、无成交，风险敞口未关闭，"
+                   "需人工核对客户端委托与持仓）" % (name, lost))
+    unseen = counts.get("ORDER-UNSEEN", 0)
+    if unseen and not counts.get("ORDER-CONFIRM", 0):
+        out.append("%s 委托提交后始终未见回报 %d 笔（疑似「模拟」运行模式或柜台未接收，"
+                   "需人工核对）" % (name, unseen))
+    return out
+
+
+_CLIENT_TIMEOUT_CACHE = {}
+
+
+def _client_order_timeouts(client_dir, date):
+    """从客户端主日志数「委托回报超时（ErrorID 200003）」笔数（2026-11-06）。
+
+    **为什么报告要独立读**：执行壳的 ORDER-LOST 是新壳才有的日志；旧壳（如 121808）
+    在 200003 事故当天只打了 `ORDER ret=0`，报告若只看 FormulaOutput 就看不见。
+    客户端主日志的 `[on_order error] ... ErrorID: 200003` 是柜台侧的直接证据，
+    与执行壳版本无关，故两处都查（口径互补）。
+    """
+    key = (os.path.normcase(os.path.abspath(client_dir)), str(date))
+    if key in _CLIENT_TIMEOUT_CACHE:
+        return _CLIENT_TIMEOUT_CACHE[key]
+    n = 0
+    p = os.path.join(client_dir, "userdata", "log", "XtClient_%s.log" % date)
+    try:
+        if os.path.isfile(p):
+            for ln in open(p, "rb").read().decode("utf-8", "replace").splitlines():
+                if "on_order error" in ln and "200003" in ln:
+                    n += 1
+    except Exception:
+        n = 0
+    _CLIENT_TIMEOUT_CACHE[key] = n
+    return n
+
+
 def _hhmm():
     return time.strftime("%H%M")
 
@@ -341,14 +402,22 @@ def main():
         plan = _load_plan(plan_path)
         evts = _scan_log(log_dir, model)
         tag, orders, fills, counts, foreign = _summarize_events(evts)
-        lines.append("【%s】%s计划 %s ｜ %s下单 %d 腿 ｜ 成交 %d 腿%s%s" % (
+        lines.append("【%s】%s计划 %s ｜ %s%s ｜ 成交 %d 腿%s%s" % (
             name,
             ("INIT %s " % tag) if tag else "**无 INIT** ",
             _fmt_plan(plan),
             "DRY " if dry else "",
-            len(orders), len(fills),
+            _fmt_orders(counts, len(orders)), len(fills),
             (" ｜ 他人成交留痕 %d 条" % foreign) if foreign else "",
             _fmt_stop(counts)))
+        for _p in _order_problems(name, counts, dry):
+            problems.append(_p)
+        _n_to = _client_order_timeouts(log_dir, D)
+        if _n_to:
+            lines.append("  ⚠ 柜台委托回报超时 %d 笔（ErrorID 200003，委托可能未受理）" % _n_to)
+            if not dry:
+                problems.append("%s 柜台委托回报超时 %d 笔（ErrorID 200003，委托可能未受理、"
+                                "风险敞口未关闭，需核对客户端委托与持仓）" % (name, _n_to))
         # 计划 vs 成交（★ 必须带方向：SELL 计划的成交不能拿 BUY 成交来抵）
         if plan and plan.get("orders"):
             filled = {}

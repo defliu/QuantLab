@@ -62,7 +62,15 @@ ORDER_TYPE_VOL = 1101
 PRTYPE_LATEST = 5       # 最新价（实测模拟端＝按当时价挂限价，价格一走就挂着不成交）
 PRTYPE_LIMIT = 11       # 指定价（用 price 做限价；执行壳改用这个 + 让价）
 PRICE_SLIP_BPS = 30     # 让价 0.30%：BUY 加价 / SELL 降价，保证能穿价成交
-ORDER_VERIFY_SEC = 12   # 下单后回查账户委托的超时（查不到=>大概率仍在模拟模式）
+ORDER_VERIFY_SEC = 12   # 下单后首次回查账户委托（查不到=>大概率仍在模拟模式）
+# ★ 2026-11-06（柜台 200003 超时事故）：passorder 返回 0 只代表**函数调用成功**，
+#   不代表柜台受理。当天 5 笔委托（G2 止损 1 + V13 清仓 4）全在**下单后正好 120 秒**
+#   收到柜台 `ErrorID 200003 超时` + `doExceptionStop 3->10`，委托从未进客户端委托列表、
+#   全天零成交；旧实现只查 12 秒「可见就收工」，恰好落在超时窗口之前，零告警。
+#   现改为**非阻塞回执队列**：下单即登记，逐 tick 复核到 ORDER_CONFIRM_SEC；
+#   从未可见 / 确认后又消失且无成交 => ORDER-LOST（报告侧列为 P0）。
+ORDER_CONFIRM_SEC = 150   # 回执复核窗口（覆盖柜台 120 秒超时 + 30 秒余量）
+ORDER_WATCH_MAX = 200     # 回执队列上限（防脏数据无限堆积）
 # 持仓自报间隔（秒）。2026-11-02：xtquant 在 2.1.33 已死，外部拿不到持仓，
 # 本壳的 POS 行是唯一可信持仓源 -> 默认 30 分钟打一次 + 持仓变化立即打。
 POS_DUMP_SEC = 1800
@@ -86,6 +94,7 @@ _g = {
     "last_stop_info": "", # 上次止损评估备注（变化才打日志）
     "unattr_seen": set(),   # sid 未就位期间已留痕待归属的成交 key（sid 就位即清空，重回重扫）
     "pending_reports": [],  # /report 失败的成交重试队列（handlebar 每轮先重试；hub 去重键防双写）
+    "order_watch": [],      # 委托回执复核队列（下单即登记，覆盖柜台 120 秒超时窗）
 }
 
 
@@ -255,6 +264,91 @@ def _verify_order_visible(C, leg, timeout=12):
                 return True
         time.sleep(2)
     return False
+
+
+def _watch_register(leg, kind="PLAN"):
+    """下单成功后登记到回执复核队列（按 uid 去重）。
+
+    kind: PLAN=换仓腿 / STOP=止损腿。仅记录，不阻塞 handlebar。
+    """
+    uid = leg.get("uid") or ""
+    if not uid:
+        return
+    for w in _g.get("order_watch") or []:
+        if w.get("uid") == uid:
+            return
+    _g.setdefault("order_watch", []).append({
+        "uid": uid, "remark": leg.get("remark") or "", "kind": kind,
+        "action": leg.get("action"), "code": leg.get("code"),
+        "vol": leg.get("vol"), "price": leg.get("price"),
+        "ts": time.time(), "seen": False, "warned": False,
+    })
+    if len(_g["order_watch"]) > ORDER_WATCH_MAX:
+        _g["order_watch"] = _g["order_watch"][-ORDER_WATCH_MAX:]
+
+
+def _check_order_watch(C):
+    """委托回执复核（2026-11-06 立，柜台 200003 超时事故）。
+
+    **为什么不能只看 passorder 返回值**：`passorder` 返回 0 只代表函数调用成功。
+    2026-11-06 实测 5 笔委托（G2 止损 603986 + V13 清仓 4 只）全在下单后**正好 120 秒**
+    收到柜台 `ErrorID 200003 超时` 并 `doExceptionStop 3->10` —— 委托从未进入客户端
+    委托列表、全天零成交；而旧实现只在 12 秒内查一次「委托可见」，恰好落在超时窗口
+    之前 → 校验通过、无任何告警，报告也把"函数调用"当成了"已下单"。
+
+    本函数每 tick 调用（放在时段闸**之前**，收盘前最后一笔的 120 秒窗口也能覆盖）：
+      · 任一轮在账户委托里看到 uid/remark => 打一次 `ORDER-CONFIRM`；
+      · 成交里已有同 uid => 静默出队（`FILL` 由 _log_new_fills 负责）；
+      · 到 ORDER_CONFIRM_SEC：从未可见 => `ORDER-LOST`（柜台未受理）；
+        确认过但已消失且无成交 => `ORDER-LOST ... seen=True`（被撤/废单）。
+    """
+    ws = _g.get("order_watch") or []
+    if not ws:
+        return
+    now = time.time()
+    try:
+        remarks = _extract_remarks(_tdd(C, "order"))
+        deals = _extract_deals(_tdd(C, "deal"))
+    except Exception as e:
+        _log("ORDER-WATCH-ERR %s: %s" % (type(e).__name__, e))
+        return
+    deal_text = "|".join([str(d[3] or "") for d in deals])
+    keep = []
+    for w in ws:
+        uid = w.get("uid") or ""
+        full = w.get("remark") or ""
+        age = now - float(w.get("ts") or now)
+
+        def _hit(seq):
+            for r in seq:
+                if uid and uid in r:
+                    return True
+                if full and full in r:
+                    return True
+            return False
+
+        if uid and uid in deal_text:
+            continue    # 已有成交，出队（FILL 由 _log_new_fills 统一记账）
+        visible = _hit(remarks)
+        if visible and not w.get("seen"):
+            w["seen"] = True
+            _log("ORDER-CONFIRM %s %s %d@%.2f uid=%s age=%.0fs（委托已进账户委托列表）"
+                 % (w.get("action"), w.get("code"), int(w.get("vol") or 0),
+                    float(w.get("price") or 0), uid, age))
+        if (not w.get("seen")) and age >= ORDER_VERIFY_SEC and not w.get("warned"):
+            # 12 秒仍未见：先快速留痕（模拟模式/柜台未收的第一信号），继续观察到 CONFIRM_SEC
+            w["warned"] = True
+            _log("ORDER-UNSEEN %s %s uid=%s age=%.0fs（下单后未见委托：疑似模拟模式或柜台未接收，继续观察至 %.0fs）"
+                 % (w.get("action"), w.get("code"), uid, age, float(ORDER_CONFIRM_SEC)))
+        if age >= ORDER_CONFIRM_SEC:
+            if not w.get("seen") or not visible:
+                _log("ORDER-LOST %s %s %d@%.2f uid=%s age=%.0fs seen=%s（柜台未受理/委托已消失，无成交）"
+                     % (w.get("action"), w.get("code"), int(w.get("vol") or 0),
+                        float(w.get("price") or 0), uid, age,
+                        "True" if w.get("seen") else "False"))
+                continue    # 出队，不再重复报
+        keep.append(w)
+    _g["order_watch"] = keep
 
 
 def _obj_remark(o):
@@ -730,6 +824,9 @@ def _check_stop(C, env, today, hhmm, positions, orders, sid):
         n_placed += 1
         if ret == 0:
             _g["stop_sold"].add(leg["code"])    # 成功才记，失败下轮重试（桥口径）
+            # ★ 2026-11-06：止损腿同样登记回执复核——当天 603986 止损单 passorder 返回 0
+            #   但柜台 120 秒超时未受理，旧实现只记 stop_sold 就再无下文，风险敞口未关闭。
+            _watch_register(leg, "STOP")
         else:
             _log("STOP-RETRY-NEXT-TICK %s ret=%s（未记 stop_sold）" % (leg["code"], ret))
     return n_placed
@@ -831,6 +928,13 @@ def handlebar(C):
                 _log("OFFSESSION hhmm=%s 不下单" % hhmm)
             return
 
+        # ★ 2026-11-06：委托回执复核放在时段闸**之前**——收盘前最后一笔（14:56）的
+        #   120 秒超时窗口会落到 14:58（已出会话），若放在闸后则永远观察不到。
+        try:
+            _check_order_watch(C)
+        except Exception as e:
+            _log("ORDER-WATCH-EXC %s: %s" % (type(e).__name__, e))
+
         # ★ 2026-11-04 修（审计漏测#2）：先重试上轮失败的成交回报，再扫新成交
         try:
             _retry_pending()
@@ -906,9 +1010,10 @@ def handlebar(C):
             _g["legs_side"][leg["code"]] = leg["action"]
             _g["n_legs"] += 1
             _log("ORDER ret=%s prtype=%s px=%.2f %s" % (ret, prtype, px, line))
-            if not _verify_order_visible(C, leg, ORDER_VERIFY_SEC):
-                _log("WARN 委托未出现在账户委托列表（remark=%s）——极可能还在「模拟」运行模式；"
-                     "请在客户端停止策略并以「实盘」重新启动" % leg["remark"])
+            # ★ 2026-11-06：不再用 12 秒阻塞式校验当唯一证据——登记到回执队列，
+            #   由 _check_order_watch 逐 tick 复核到 ORDER_CONFIRM_SEC（覆盖柜台 120s 超时）。
+            if ret == 0:
+                _watch_register(leg, "PLAN")
         if sid:
             _g["placed_sids"].add(sid)
     except Exception as e:
