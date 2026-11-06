@@ -95,6 +95,7 @@ _g = {
     "unattr_seen": set(),   # sid 未就位期间已留痕待归属的成交 key（sid 就位即清空，重回重扫）
     "pending_reports": [],  # /report 失败的成交重试队列（handlebar 每轮先重试；hub 去重键防双写）
     "order_watch": [],      # 委托回执复核队列（下单即登记，覆盖柜台 120 秒超时窗）
+    "order_watch_day": "",  # 回执队列所属交易日（跨日清零，防昨日委托在今早误报 LOST）
 }
 
 
@@ -285,6 +286,13 @@ def _watch_register(leg, kind="PLAN"):
     })
     if len(_g["order_watch"]) > ORDER_WATCH_MAX:
         _g["order_watch"] = _g["order_watch"][-ORDER_WATCH_MAX:]
+
+
+def _reset_watch_if_new_day(today):
+    """跨日清零回执队列（昨日未复核完的委托不能在今早误报 ORDER-LOST）。"""
+    if _g.get("order_watch_day") != today:
+        _g["order_watch_day"] = today
+        _g["order_watch"] = []
 
 
 def _check_order_watch(C):
@@ -930,6 +938,7 @@ def handlebar(C):
 
         # ★ 2026-11-06：委托回执复核放在时段闸**之前**——收盘前最后一笔（14:56）的
         #   120 秒超时窗口会落到 14:58（已出会话），若放在闸后则永远观察不到。
+        _reset_watch_if_new_day(today)
         try:
             _check_order_watch(C)
         except Exception as e:

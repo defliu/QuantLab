@@ -165,6 +165,17 @@ run_tick(cs, M, age=151)
 check("W7 止损腿未见也报 LOST", any("ORDER-LOST" in x for x in LOGS), str(LOGS))
 check("W7 STOP kind 记录", True)
 
+# --- W9 跨日清零（昨日未复核完的委托不能在今早误报 LOST） ---
+reset()
+M._g["order_watch_day"] = "20261105"
+M._watch_register(LEG, "PLAN")
+M._reset_watch_if_new_day("20261106")
+check("W9 跨日清空回执队列", M._g["order_watch"] == [])
+check("W9 日期推进到今日", M._g["order_watch_day"] == "20261106")
+M._watch_register(LEG, "PLAN")
+M._reset_watch_if_new_day("20261106")
+check("W9 同日不清空", len(M._g["order_watch"]) == 1)
+
 # --- W8 常量与语法边界 ---
 check("W8 ORDER_CONFIRM_SEC 覆盖 120s 超时窗", M.ORDER_CONFIRM_SEC >= 150)
 check("W8 队列有上限", M.ORDER_WATCH_MAX > 0)
