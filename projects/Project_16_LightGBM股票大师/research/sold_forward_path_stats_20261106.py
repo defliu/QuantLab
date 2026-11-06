@@ -344,9 +344,12 @@ def main():
         s3["mean_pct"], s5["mean_pct"], s5["win_rate_pct"], s5["binom_p_vs_50"],
         result["cohorts"]["NON_STOP_STEADY"]["n_events"],
         ns["T+3_close"]["mean_pct"], ns["T+5_close"]["mean_pct"], ns["T+5_close"]["win_rate_pct"]))
-    A("3. **最关键的一条：按 T+1 开盘买回，在这 13 个事件上是亏的**——持有到 T+3 毛收益 %+.2f%%（胜率 %.0f%%）、到 T+5 毛收益 %+.2f%%（胜率 %.0f%%），扣双边 0.3%% 让价后更差。**即使「卖飞」的个案存在，机械式 T+1 复入也不是解**。" % (
+    A("3. **最关键的一条：按 T+1 开盘买回，在这 13 个事件上是亏的**——持有到 T+3 毛收益 %+.2f%%（胜率 %.0f%%，bootstrap 95%%CI [%+.2f%%, %+.2f%%] **不含 0**，二项 p=%.3f）、到 T+5 毛收益 %+.2f%%（胜率 %.0f%%，CI [%+.2f%%, %+.2f%%]），扣双边 0.3%% 让价后更差。**即使「卖飞」的个案存在，机械式 T+1 复入也不是解**。注：未做多重比较校正，且样本落在同一个偏弱窗口内，不能据此推断其他市况。" % (
         rp["hold_to_T+3"]["gross"]["mean_pct"], rp["hold_to_T+3"]["gross"]["win_rate_pct"],
-        rp["hold_to_T+5"]["gross"]["mean_pct"], rp["hold_to_T+5"]["gross"]["win_rate_pct"]))
+        rp["hold_to_T+3"]["gross"]["boot_ci95_pct"][0], rp["hold_to_T+3"]["gross"]["boot_ci95_pct"][1],
+        rp["hold_to_T+3"]["gross"]["binom_p_vs_50"],
+        rp["hold_to_T+5"]["gross"]["mean_pct"], rp["hold_to_T+5"]["gross"]["win_rate_pct"],
+        rp["hold_to_T+5"]["gross"]["boot_ci95_pct"][0], rp["hold_to_T+5"]["gross"]["boot_ci95_pct"][1]))
     A("4. **本统计能证明与不能证明的**：能证明「止损系统性卖早」这个前提在本样本上不成立；**不能**证明复入永远无效（n=%d、仅 9 个交易日、无 5 年事件档），也**不能**证明当前 -7%% 就是最优。" % len(stop_steady))
     A("5. **因此不建议据此改任何参数**：要谈复入，先造 5 年 STOP 事件档（回测复算，标 `caliber=backtest`）；在只有 13 个事件的情况下调规则，等于对着噪声拟合。")
     A("")

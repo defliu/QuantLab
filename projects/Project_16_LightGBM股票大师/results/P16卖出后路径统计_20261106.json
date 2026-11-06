@@ -576,7 +576,7 @@
     "price_zero_rows": 63
   },
   "event_count": 115,
-  "generated_at": "2026-11-06T12:10:42+08:00",
+  "generated_at": "2026-11-06T12:13:42+08:00",
   "row_count": 126,
   "schema": "p16.sold_forward.path_stats.v1",
   "source_csv": "D:/QuantLab/projects/Project_16_LightGBM股票大师/data/real/sold_forward_live.csv",
