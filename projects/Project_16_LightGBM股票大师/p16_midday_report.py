@@ -398,6 +398,7 @@ def main():
     lines.append("")
 
     problems = []
+    _to_seen = set()   # 同客户端两壳共用日志，超时按客户端去重
     for name, plan_path, log_dir, route_key, model, dry in SHELLS:
         plan = _load_plan(plan_path)
         evts = _scan_log(log_dir, model)
@@ -415,7 +416,9 @@ def main():
         _n_to = _client_order_timeouts(log_dir, D)
         if _n_to:
             lines.append("  ⚠ 柜台委托回报超时 %d 笔（ErrorID 200003，委托可能未受理）" % _n_to)
-            if not dry:
+            _dirkey = os.path.normcase(os.path.abspath(log_dir))
+            if not dry and _dirkey not in _to_seen:
+                _to_seen.add(_dirkey)
                 problems.append("%s 柜台委托回报超时 %d 笔（ErrorID 200003，委托可能未受理、"
                                 "风险敞口未关闭，需核对客户端委托与持仓）" % (name, _n_to))
         # 计划 vs 成交（★ 必须带方向：SELL 计划的成交不能拿 BUY 成交来抵）
