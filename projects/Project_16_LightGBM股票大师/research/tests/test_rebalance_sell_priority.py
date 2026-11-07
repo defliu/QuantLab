@@ -212,8 +212,14 @@ def test_s3_unmatured_position_kept():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def test_s4_t0_liquidate_not_regressed():
-    """S4 T=0 清仓信号未被本次改动破坏：全部持仓 T0_LIQUIDATE。"""
+def test_s4_t0_stop_buy_not_liquidate():
+    """S4（2026-11-06 口径修正，诚哥「选 A」）：T=0 = **只停买**，不清仓。
+
+    证据：g2_config.TIER_STOP_PCT 注释 + G2/ENS 实现均为「停买（只卖不买）」；
+    回测 backtest_b21_strategy.py:490 只有 deploy=0.0，无 T=0 清仓分支；
+    specs/V13盘中重排裁决与执行架构研究_20260929.md:134 明写「回测无 T 档门控」。
+    旧断言（S4/S9「全部 T0_LIQUIDATE」）钉的是无研究依据的旧口径，已随本次修正改写。
+    """
     tmp = tempfile.mkdtemp(prefix="t20260929_s4_")
     try:
         sel = [("%06d.SZ" % (300000 + i), 50.0 + i * 0.5) for i in range(10)]
@@ -226,10 +232,13 @@ def test_s4_t0_liquidate_not_regressed():
         )
         codes = [s["code"] for s in plan["sell"]]
         reasons = {s["code"]: s.get("reason") for s in plan["sell"]}
-        _check("S4 T=0 两只票全部卖出", set(codes) == {"603049.SH", "600547.SH"}, codes)
-        _check("S4 T=0 原因=T0_LIQUIDATE（未到期也清）",
-               all(v == "T0_LIQUIDATE" for v in reasons.values()), reasons)
+        _check("S4 T=0 未到期持仓不清仓（不卖）",
+               set(codes) == set(), codes)
+        _check("S4 T=0 持仓进 hold（按到期规则继续持有）",
+               set(plan["hold"]) == {"603049.SH", "600547.SH"}, plan["hold"])
         _check("S4 T=0 不买入", plan["buy"] == [], plan["buy"])
+        _check("S4 T=0 不再产生 T0_LIQUIDATE 原因",
+               all(v != "T0_LIQUIDATE" for v in reasons.values()), reasons)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -330,8 +339,8 @@ def test_s8_broken_selection_mature_sell_survives():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def test_s9_missing_selection_t0_liquidate_survives():
-    """S9 清单缺失 + T=0：清仓信号不因清单缺失失效，全部 T0_LIQUIDATE。"""
+def test_s9_missing_selection_t0_stop_buy():
+    """S9（2026-11-06 口径修正）：清单缺失 + T=0 = 只停买；未到期持仓不清仓。"""
     tmp = tempfile.mkdtemp(prefix="t20261003_s9_")
     try:
         plan = _run_dryrun(
@@ -344,10 +353,11 @@ def test_s9_missing_selection_t0_liquidate_survives():
         )
         codes = [s["code"] for s in plan["sell"]]
         reasons = {s["code"]: s.get("reason") for s in plan["sell"]}
-        _check("S9 清单缺失+T=0：两只票全部卖出", set(codes) == {"603049.SH", "600547.SH"}, codes)
-        _check("S9 原因=T0_LIQUIDATE（未到期也清）",
-               all(v == "T0_LIQUIDATE" for v in reasons.values()), reasons)
+        _check("S9 清单缺失+T=0：未到期持仓不卖", set(codes) == set(), codes)
+        _check("S9 持仓进 hold", set(plan["hold"]) == {"603049.SH", "600547.SH"}, plan["hold"])
         _check("S9 不买入", plan["buy"] == [], plan["buy"])
+        _check("S9 不再产生 T0_LIQUIDATE 原因",
+               all(v != "T0_LIQUIDATE" for v in reasons.values()), reasons)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -452,12 +462,12 @@ if __name__ == "__main__":
     test_s1_incident_mature_sell_survives_redline_block()
     test_s2_buy_still_blocked()
     test_s3_unmatured_position_kept()
-    test_s4_t0_liquidate_not_regressed()
+    test_s4_t0_stop_buy_not_liquidate()
     test_s5_no_bare_return_in_buy_block()
     test_s6_target_position_not_sold_when_buy_allowed()
     test_s7_missing_selection_mature_sell_survives()
     test_s8_broken_selection_mature_sell_survives()
-    test_s9_missing_selection_t0_liquidate_survives()
+    test_s9_missing_selection_t0_stop_buy()
     test_s10_no_bare_return_in_selection_missing_block()
     test_s11_missing_selection_alerts_and_degrades()
     test_s12_broken_selection_alerts_and_degrades()

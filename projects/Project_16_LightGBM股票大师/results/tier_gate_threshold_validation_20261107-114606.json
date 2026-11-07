@@ -1,0 +1,501 @@
+{
+  "generated_at": "20261107-114606",
+  "slip": 0.001,
+  "window": [
+    "2024-07-01",
+    "2026-09-30"
+  ],
+  "n_days": 538,
+  "results": [
+    {
+      "total_ret": 0.3952647481285183,
+      "annual": 0.16884622012603634,
+      "sharpe": 1.0839266684917073,
+      "mdd": -0.12495342124998654,
+      "n_trades": 106,
+      "win_rate": 0.5377358490566038,
+      "pl_ratio": 1.666929319454056,
+      "daily_excess_vs_mkt_eq": -0.0004056490217959182,
+      "mkt_eq_total": 0.6507925826403644,
+      "hs300_total": 0.2528426123216587,
+      "hs300_annual": 0.10557690996765112,
+      "hs300_sharpe": 0.61963718376294,
+      "hs300_mdd": -0.15663546326795874,
+      "tag": "tier=off",
+      "model": "b21",
+      "top_n": 3,
+      "hold_n": 15,
+      "slip": 0.001,
+      "tier": "off",
+      "redline": 0.6,
+      "sel_mode": "prob",
+      "exit_cnt": {
+        "STOP": 19,
+        "MATURE": 55,
+        "TRAIL": 18,
+        "TP": 11
+      },
+      "tier_cnt": {
+        "0": 0,
+        "1": 0,
+        "2": 538
+      },
+      "buy_skip": {
+        "limit_up": 1,
+        "suspend": 0,
+        "gap_hard": 3,
+        "gap_vr": 1
+      },
+      "cost_total": 7690.68291194882,
+      "tier_dist": {
+        "0": 0,
+        "1": 0,
+        "2": 538
+      },
+      "stop_pct": null,
+      "half_pct": null,
+      "tier_on": false
+    },
+    {
+      "total_ret": 0.141628932464144,
+      "annual": 0.064007722151463,
+      "sharpe": 0.46618629523738825,
+      "mdd": -0.16601556431933073,
+      "n_trades": 102,
+      "win_rate": 0.5098039215686274,
+      "pl_ratio": 1.305827542368321,
+      "daily_excess_vs_mkt_eq": -0.000775367450584896,
+      "mkt_eq_total": 0.6507925826403644,
+      "hs300_total": 0.2528426123216587,
+      "hs300_annual": 0.10557690996765112,
+      "hs300_sharpe": 0.61963718376294,
+      "hs300_mdd": -0.15663546326795874,
+      "tag": "stop=-1.5 half=-1.0",
+      "model": "b21",
+      "top_n": 3,
+      "hold_n": 15,
+      "slip": 0.001,
+      "tier": "on",
+      "redline": 0.6,
+      "sel_mode": "prob",
+      "exit_cnt": {
+        "STOP": 21,
+        "MATURE": 54,
+        "TRAIL": 16,
+        "TP": 8
+      },
+      "tier_cnt": {
+        "0": 38,
+        "1": 25,
+        "2": 475
+      },
+      "buy_skip": {
+        "limit_up": 0,
+        "suspend": 0,
+        "gap_hard": 4,
+        "gap_vr": 1
+      },
+      "cost_total": 6759.798513966087,
+      "tier_dist": {
+        "0": 38,
+        "1": 25,
+        "2": 475
+      },
+      "stop_pct": -1.5,
+      "half_pct": -1.0,
+      "tier_on": true
+    },
+    {
+      "total_ret": 0.1847575892952169,
+      "annual": 0.0826502162913274,
+      "sharpe": 0.5905244741512062,
+      "mdd": -0.1592803852234942,
+      "n_trades": 105,
+      "win_rate": 0.49523809523809526,
+      "pl_ratio": 1.5509480698004852,
+      "daily_excess_vs_mkt_eq": -0.0007100407760134793,
+      "mkt_eq_total": 0.6507925826403644,
+      "hs300_total": 0.2528426123216587,
+      "hs300_annual": 0.10557690996765112,
+      "hs300_sharpe": 0.61963718376294,
+      "hs300_mdd": -0.15663546326795874,
+      "tag": "stop=-2.5 half=-2.0",
+      "model": "b21",
+      "top_n": 3,
+      "hold_n": 15,
+      "slip": 0.001,
+      "tier": "on",
+      "redline": 0.6,
+      "sel_mode": "prob",
+      "exit_cnt": {
+        "STOP": 23,
+        "MATURE": 54,
+        "TRAIL": 15,
+        "TP": 10
+      },
+      "tier_cnt": {
+        "0": 13,
+        "1": 8,
+        "2": 517
+      },
+      "buy_skip": {
+        "limit_up": 1,
+        "suspend": 0,
+        "gap_hard": 4,
+        "gap_vr": 1
+      },
+      "cost_total": 7117.996440970706,
+      "tier_dist": {
+        "0": 13,
+        "1": 8,
+        "2": 517
+      },
+      "stop_pct": -2.5,
+      "half_pct": -2.0,
+      "tier_on": true
+    },
+    {
+      "total_ret": 0.14831409705750254,
+      "annual": 0.06692162928142076,
+      "sharpe": 0.47713681245255773,
+      "mdd": -0.15970128067668077,
+      "n_trades": 102,
+      "win_rate": 0.5,
+      "pl_ratio": 1.4008108168320836,
+      "daily_excess_vs_mkt_eq": -0.0007625098753374321,
+      "mkt_eq_total": 0.6507925826403644,
+      "hs300_total": 0.2528426123216587,
+      "hs300_annual": 0.10557690996765112,
+      "hs300_sharpe": 0.61963718376294,
+      "hs300_mdd": -0.15663546326795874,
+      "tag": "stop=-2.0 half=-1.5",
+      "model": "b21",
+      "top_n": 3,
+      "hold_n": 15,
+      "slip": 0.001,
+      "tier": "on",
+      "redline": 0.6,
+      "sel_mode": "prob",
+      "exit_cnt": {
+        "STOP": 21,
+        "MATURE": 56,
+        "TRAIL": 13,
+        "TP": 9
+      },
+      "tier_cnt": {
+        "0": 21,
+        "1": 17,
+        "2": 500
+      },
+      "buy_skip": {
+        "limit_up": 0,
+        "suspend": 0,
+        "gap_hard": 4,
+        "gap_vr": 1
+      },
+      "cost_total": 6777.2052105997645,
+      "tier_dist": {
+        "0": 21,
+        "1": 17,
+        "2": 500
+      },
+      "stop_pct": -2.0,
+      "half_pct": -1.5,
+      "tier_on": true
+    },
+    {
+      "total_ret": 0.141628932464144,
+      "annual": 0.064007722151463,
+      "sharpe": 0.46618629523738825,
+      "mdd": -0.16601556431933073,
+      "n_trades": 102,
+      "win_rate": 0.5098039215686274,
+      "pl_ratio": 1.305827542368321,
+      "daily_excess_vs_mkt_eq": -0.000775367450584896,
+      "mkt_eq_total": 0.6507925826403644,
+      "hs300_total": 0.2528426123216587,
+      "hs300_annual": 0.10557690996765112,
+      "hs300_sharpe": 0.61963718376294,
+      "hs300_mdd": -0.15663546326795874,
+      "tag": "stop=-1.5 half=-1.0",
+      "model": "b21",
+      "top_n": 3,
+      "hold_n": 15,
+      "slip": 0.001,
+      "tier": "on",
+      "redline": 0.6,
+      "sel_mode": "prob",
+      "exit_cnt": {
+        "STOP": 21,
+        "MATURE": 54,
+        "TRAIL": 16,
+        "TP": 8
+      },
+      "tier_cnt": {
+        "0": 38,
+        "1": 25,
+        "2": 475
+      },
+      "buy_skip": {
+        "limit_up": 0,
+        "suspend": 0,
+        "gap_hard": 4,
+        "gap_vr": 1
+      },
+      "cost_total": 6759.798513966087,
+      "tier_dist": {
+        "0": 38,
+        "1": 25,
+        "2": 475
+      },
+      "stop_pct": -1.5,
+      "half_pct": -1.0,
+      "tier_on": true
+    },
+    {
+      "total_ret": 0.1928358061162072,
+      "annual": 0.08610171223893204,
+      "sharpe": 0.6163996637268636,
+      "mdd": -0.16856690668856267,
+      "n_trades": 103,
+      "win_rate": 0.49514563106796117,
+      "pl_ratio": 1.3857285821498202,
+      "daily_excess_vs_mkt_eq": -0.0006990024330618635,
+      "mkt_eq_total": 0.6507925826403644,
+      "hs300_total": 0.2528426123216587,
+      "hs300_annual": 0.10557690996765112,
+      "hs300_sharpe": 0.61963718376294,
+      "hs300_mdd": -0.15663546326795874,
+      "tag": "stop=-1.2 half=-0.8",
+      "model": "b21",
+      "top_n": 3,
+      "hold_n": 15,
+      "slip": 0.001,
+      "tier": "on",
+      "redline": 0.6,
+      "sel_mode": "prob",
+      "exit_cnt": {
+        "STOP": 21,
+        "MATURE": 53,
+        "TRAIL": 17,
+        "TP": 9
+      },
+      "tier_cnt": {
+        "0": 46,
+        "1": 41,
+        "2": 451
+      },
+      "buy_skip": {
+        "limit_up": 0,
+        "suspend": 0,
+        "gap_hard": 4,
+        "gap_vr": 1
+      },
+      "cost_total": 6934.091387270421,
+      "tier_dist": {
+        "0": 46,
+        "1": 41,
+        "2": 451
+      },
+      "stop_pct": -1.2,
+      "half_pct": -0.8,
+      "tier_on": true
+    },
+    {
+      "total_ret": 0.21555509041591914,
+      "annual": 0.09574266068692094,
+      "sharpe": 0.6832897361608189,
+      "mdd": -0.1591788966352886,
+      "n_trades": 103,
+      "win_rate": 0.5048543689320388,
+      "pl_ratio": 1.4080854829734615,
+      "daily_excess_vs_mkt_eq": -0.0006654990365936741,
+      "mkt_eq_total": 0.6507925826403644,
+      "hs300_total": 0.2528426123216587,
+      "hs300_annual": 0.10557690996765112,
+      "hs300_sharpe": 0.61963718376294,
+      "hs300_mdd": -0.15663546326795874,
+      "tag": "stop=-1.0 half=-0.5",
+      "model": "b21",
+      "top_n": 3,
+      "hold_n": 15,
+      "slip": 0.001,
+      "tier": "on",
+      "redline": 0.6,
+      "sel_mode": "prob",
+      "exit_cnt": {
+        "STOP": 21,
+        "MATURE": 52,
+        "TRAIL": 17,
+        "TP": 10
+      },
+      "tier_cnt": {
+        "0": 63,
+        "1": 79,
+        "2": 396
+      },
+      "buy_skip": {
+        "limit_up": 0,
+        "suspend": 0,
+        "gap_hard": 4,
+        "gap_vr": 1
+      },
+      "cost_total": 6753.684725291568,
+      "tier_dist": {
+        "0": 63,
+        "1": 79,
+        "2": 396
+      },
+      "stop_pct": -1.0,
+      "half_pct": -0.5,
+      "tier_on": true
+    },
+    {
+      "total_ret": 0.22951751872045545,
+      "annual": 0.10162016448644495,
+      "sharpe": 0.7457161043922909,
+      "mdd": -0.15667256531300777,
+      "n_trades": 101,
+      "win_rate": 0.5148514851485149,
+      "pl_ratio": 1.5403656377345618,
+      "daily_excess_vs_mkt_eq": -0.000648194467536607,
+      "mkt_eq_total": 0.6507925826403644,
+      "hs300_total": 0.2528426123216587,
+      "hs300_annual": 0.10557690996765112,
+      "hs300_sharpe": 0.61963718376294,
+      "hs300_mdd": -0.15663546326795874,
+      "tag": "stop=-0.8 half=-0.4",
+      "model": "b21",
+      "top_n": 3,
+      "hold_n": 15,
+      "slip": 0.001,
+      "tier": "on",
+      "redline": 0.6,
+      "sel_mode": "prob",
+      "exit_cnt": {
+        "STOP": 20,
+        "MATURE": 53,
+        "TRAIL": 15,
+        "TP": 10
+      },
+      "tier_cnt": {
+        "0": 87,
+        "1": 77,
+        "2": 374
+      },
+      "buy_skip": {
+        "limit_up": 0,
+        "suspend": 0,
+        "gap_hard": 4,
+        "gap_vr": 1
+      },
+      "cost_total": 6582.441963219023,
+      "tier_dist": {
+        "0": 87,
+        "1": 77,
+        "2": 374
+      },
+      "stop_pct": -0.8,
+      "half_pct": -0.4,
+      "tier_on": true
+    },
+    {
+      "total_ret": 0.4254595038275435,
+      "annual": 0.1806269607476203,
+      "sharpe": 1.247739746660136,
+      "mdd": -0.09284225685021563,
+      "n_trades": 106,
+      "win_rate": 0.5377358490566038,
+      "pl_ratio": 1.6669293194540555,
+      "daily_excess_vs_mkt_eq": -0.0003740360327761408,
+      "mkt_eq_total": 0.6507925826403644,
+      "hs300_total": 0.2528426123216587,
+      "hs300_annual": 0.10557690996765112,
+      "hs300_sharpe": 0.61963718376294,
+      "hs300_mdd": -0.15663546326795874,
+      "tag": "stop=-99.0 half=-1.0",
+      "model": "b21",
+      "top_n": 3,
+      "hold_n": 15,
+      "slip": 0.001,
+      "tier": "on",
+      "redline": 0.6,
+      "sel_mode": "prob",
+      "exit_cnt": {
+        "STOP": 19,
+        "MATURE": 55,
+        "TRAIL": 18,
+        "TP": 11
+      },
+      "tier_cnt": {
+        "0": 0,
+        "1": 63,
+        "2": 475
+      },
+      "buy_skip": {
+        "limit_up": 1,
+        "suspend": 0,
+        "gap_hard": 3,
+        "gap_vr": 1
+      },
+      "cost_total": 6987.1095021632655,
+      "tier_dist": {
+        "0": 0,
+        "1": 63,
+        "2": 475
+      },
+      "stop_pct": -99.0,
+      "half_pct": -1.0,
+      "tier_on": true
+    },
+    {
+      "total_ret": 0.11781923057420318,
+      "annual": 0.05355525706179831,
+      "sharpe": 0.40062041506237933,
+      "mdd": -0.1887704279307454,
+      "n_trades": 102,
+      "win_rate": 0.5098039215686274,
+      "pl_ratio": 1.3058275423683208,
+      "daily_excess_vs_mkt_eq": -0.0008127612612299175,
+      "mkt_eq_total": 0.6507925826403644,
+      "hs300_total": 0.2528426123216587,
+      "hs300_annual": 0.10557690996765112,
+      "hs300_sharpe": 0.61963718376294,
+      "hs300_mdd": -0.15663546326795874,
+      "tag": "stop=-1.5 half=-99.0",
+      "model": "b21",
+      "top_n": 3,
+      "hold_n": 15,
+      "slip": 0.001,
+      "tier": "on",
+      "redline": 0.6,
+      "sel_mode": "prob",
+      "exit_cnt": {
+        "STOP": 21,
+        "MATURE": 54,
+        "TRAIL": 16,
+        "TP": 8
+      },
+      "tier_cnt": {
+        "0": 38,
+        "1": 0,
+        "2": 500
+      },
+      "buy_skip": {
+        "limit_up": 0,
+        "suspend": 0,
+        "gap_hard": 4,
+        "gap_vr": 1
+      },
+      "cost_total": 6893.511143085155,
+      "tier_dist": {
+        "0": 38,
+        "1": 0,
+        "2": 500
+      },
+      "stop_pct": -1.5,
+      "half_pct": -99.0,
+      "tier_on": true
+    }
+  ]
+}

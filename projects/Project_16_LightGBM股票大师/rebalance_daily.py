@@ -644,8 +644,9 @@ def main():
     args = ap.parse_args()
 
     # --- --top 归一化（2026-09-22 修复，T-20260922-003）---
-    # 上游（09:45 开盘实时复核任务 + 10:05 rebalance_daily_guard.ps1）把 --top 当「T 档」传：
-    #   T=0 → --top 0（大盘破位清仓）、T=1 → --top 1（半仓持1只）、T=2 → --top 2（常态满仓）。
+    # 上游（09:42 v13_plan_daily.py）把 --top 当「T 档」传：
+    #   T=0 → --top 0（大盘停买，**不清仓**；2026-11-06 口径修正）、
+    #   T=1 → --top 1（半仓持1只）、T=2 → --top 2（常态满仓）。
     # 原实现直接把 args.top 当「目标持仓数」用（选股只数 L266 + 持仓名额 L379）。
     # 当 TOP_N=2 时 T=2 传 --top 2 恰好等于持仓数，无碍；TOP_N 上调到 5（2026-09-21 拍板）后，
     # 09-22 实测 T=2 仍传 --top 2 → 选股只取 top2、且已持 2 只时新增名额 slots=0 → 换仓下达 0 单。
@@ -682,7 +683,7 @@ def main():
         # 旧写法的 early return 压在「持仓读取→成熟度→sell_plan」之上，MATURE/T0
         # 卖出被整体抑制，违反 AGENTS 硬红线「卖出风控优先级高于买入优化」——与
         # T-20261002-001（红线空仓只禁买）同语义：无清单 → target 空 → 下方
-        # `if not target:` 走 buy_allowed=False（T≥1 不买）或 T=0 清仓分支，卖出照常。
+        # `if not target:` 走 buy_allowed=False（T≥1 不买 / T=0 停买），卖出照常。
         cand_meta["candidate_rows_filtered"] = 0   # load_selection 未跑，防 plan 落盘 KeyError
         target = []
     else:
@@ -697,9 +698,17 @@ def main():
     buy_allowed = True
     if not target:
         if args.top == 0:
-            # T-20260904-003 修复：T=0（沪深300≤-1.5% 大盘破位）→ 清仓信号，
-            # 全部策略持仓卖出 + 0 条买入（原逻辑 target 空直接 return → 破位日不清仓）。
-            print("!! T=0 大盘破位：清仓信号，全部策略持仓卖出（T-20260904-003 修复）")
+            # ★ 2026-11-06 口径修正（诚哥拍板「选 A」）：T=0 是**停买**，不是清仓。
+            #   证据：①`g2_config.TIER_STOP_PCT` 注释与 G2/ENS 全部实现都写「停买（只卖不买）」；
+            #   ②回测 `backtest_b21_strategy.py:490` 只有 `deploy=0.0`，**从未有 T=0 清仓分支**；
+            #   ③`specs/V13盘中重排裁决与执行架构研究_20260929.md:134` 明写「回测引擎无 T 档门控，
+            #   实盘 T 档本身也是未验证叠加层」；④`B21信号内产版_策略级回测报告_20261017.md:78`
+            #   实测 tier 门控 on 比 off 差 -12.4pp 年化，「是否保留待复评」。
+            #   「大盘破位→全清仓」这个解读只存在于本文件旧注释与 guard，无研究依据。
+            #   现改为与 G2/ENS 同语义：**只停买**，持仓按到期/止损/止盈正常走。
+            buy_allowed = False
+            print("!! T=0 大盘停买（沪深300 破 -1.5% 停买线）：本日不买入，"
+                  "持仓按到期/止损/止盈正常评估（不清仓，与 G2/ENS 及回测同口径）")
         else:
             # T-20261002-001：不再 return，改置 buy_allowed=False，卖出通道保留。
             buy_allowed = False
@@ -729,7 +738,9 @@ def main():
         positions, volumes, sellable = {}, {}, {}
 
     target_codes = {t["code"] for t in target}
-    force_liquidate = args.top == 0   # T-20260904-003：T=0 清仓信号，全部卖出
+    # ★ 2026-11-06（口径修正，诚哥「选 A」）：不再有 `force_liquidate`。
+    #   T=0 一律走上面的 `buy_allowed=False`（只停买），持仓按下方到期/ST 规则正常评估。
+    #   旧实现 `force_liquidate = args.top == 0` 会把全部持仓无条件卖出，与回测/G2/ENS 不一致。
     sell_plan = []  # 到期/调出卖出（含 reason 字段）
     hold_plan = []
     locked = []
@@ -749,19 +760,19 @@ def main():
                 locked.append(code)
                 print(f"    !! [ST剔除] {code} {_st_why} 但 T+1 锁定可卖 0，次日换仓再卖")
             continue
-        if not force_liquidate and code in target_codes:
+        if code in target_codes:
             hold_plan.append(code)          # 仍在 top2 → 继续持有（到期也续期，避免同日卖买抖动）
             continue
         # 到期制：掉出 top2 但持仓未满 hold_days 交易日 → 保留，不再日频翻转（修复 PK_OUT train-serving skew, T-20260904-001）
         ent = last_buy.get(code)
         held = _trading_days_between(ent, today_d) if ent else 999
-        if not force_liquidate and held < args.hold_days:
+        if held < args.hold_days:
             hold_plan.append(code)
             continue
         v = sellable.get(code, 0)
         if v > 0:
             sell_plan.append({"code": code, "cost": cost, "vol": v,
-                              "reason": "T0_LIQUIDATE" if force_liquidate else "MATURE"})
+                              "reason": "MATURE"})
         else:
             locked.append(code)  # T+1 锁定，今天不能卖
     # 等权目标数 = 实际目标数（含已持有的 target）
@@ -769,8 +780,10 @@ def main():
 
     # 大盘风控部署比例（WORKFLOW_DEPLOY.md 九 / 2026-08-31 实盘确认）：
     #   T=2 常态满仓：资金池×98%（T-20261003-006）；T=1 降半仓：资金池×50%（只持 1 只，金额半仓）；
-    #   T=0 空仓由调用方以 --top 0 处理（本脚本 top=0 时 target 为空即不买）。
-    deploy_pct = 0.50 if args.top == 1 else (1 - C.RESERVE_CASH_PCT)
+    #   ★ 2026-11-06（诚哥「选 A」）：T=0 的 deploy_pct 显式置 0，与 G2/ENS/回测一致。
+    #   旧实现 T=0 时 deploy_pct 仍为 98%，只靠「target 为空 ⇒ 不买」兜着——一旦 target 非空
+    #   （如清单异常/上游口径变化）就会按 98% 买入。置 0 是纵深防御（POOL_BUY_CAP 也随之为 0）。
+    deploy_pct = 0.0 if args.top == 0 else (0.50 if args.top == 1 else (1 - C.RESERVE_CASH_PCT))
 
     # 策略资金池（初始10万 + 已实现盈亏 + 策略持仓浮盈）；买入预算一律以此为准，绝不用账户全量资金
     capital = load_strategy_capital()

@@ -168,26 +168,15 @@ try {
         Log "  沪深300 $hsPct% → T=$tier"
     } catch { Log "  !! 沪深300 取数失败，fail-safe 默认 T=1 半仓（非满仓）"; $tier = 1 }
     if ($tier -eq 0) {
-        # R2/P1-1（T-20260915-001，诚哥拍板方案 A）：T=0（沪深300≤-1.5%）且当日未换仓 → guard 自动清仓
-        # 清仓 = rebalance_daily --top 0 --live（T-20260904-003 语义：全部策略持仓卖出 + 0 买入）
-        Log "  T=0 大盘破位（沪深300≤-1.5%）→ 启动 guard 自动清仓"
-        if ($CheckOnly -or $BackfillOnly) { Log "  [CheckOnly] 检测完成：T=0 将执行 rebalance_daily --date $Date --top 0 --live 清仓（本次仅检测，不执行）"; exit 0 }
-        Log "  >> python rebalance_daily.py --date $Date --top 0 --live"
-        & $py "rebalance_daily.py" --date $Date --top 0 --live 2>&1 | ForEach-Object { Log $_ }
-        $rc = $LASTEXITCODE
-        Log "  >> exit=$rc"
-        if ($rc -ne 0) {
-            $msg = "V1.3 $Date T=0 大盘破位 guard 自动清仓失败（exit=$rc），未写锁供人工重试。请立即人工核对清仓！"
-            Log "!! $msg"
-            & $py "push_alert_card.py" --title "V1.3 T=0 自动清仓失败" --body $msg --level error 2>&1 | ForEach-Object { Log $_ }
-            Pop-Location
-            exit 1
-        } else {
-            New-Item -ItemType File -Path $lock -Force | Out-Null
-        }
-        Log "[guard] 完成"
-        Pop-Location
-        exit 0
+        # ★ 2026-11-06 口径修正（诚哥拍板「选 A」）：T=0 是**停买**，不是清仓。
+        #   证据：g2_config.TIER_STOP_PCT 注释 + G2/ENS 实现均为「停买（只卖不买）」；
+        #   回测 backtest_b21_strategy.py:490 只有 deploy=0.0，从无 T=0 清仓分支；
+        #   specs/V13盘中重排裁决…_20260929.md:134 明写「回测无 T 档门控，实盘 T 档是未验证叠加层」。
+        #   旧实现这里跑 `--top 0 --live` 会触发 rebalance_daily 的 force_liquidate 把全部持仓卖掉，
+        #   且 guard 的清理会绕过止损/到期规则 —— 与 G2/ENS 及回测完全不一致，已删除该清仓分支。
+        #   现在 T=0 与 T=1/T=2 走同一条兜底路径：只跑 --top 0（rebalance_daily 内部即 buy_allowed=False），
+        #   持仓按到期/止损/止盈正常评估。
+        Log "  T=0 大盘停买（沪深300≤-1.5%）→ 不补仓；持仓按到期/止损规则正常评估（不清仓）"
     }
 
     # R4/P2-5：CheckOnly / BackfillOnly 均不下单（BackfillOnly=补跑生成清单后停在 live 前）
