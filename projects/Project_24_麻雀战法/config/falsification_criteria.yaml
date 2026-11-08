@@ -1,0 +1,124 @@
+# Project_24 麻雀战法预注册证伪线（机器可读唯一事实源）
+# 锁定 2026-11-08；人读版：specs/证伪线预注册锁定_20261108.md
+# 裁决脚本 research/decide.py 必须只读本文件；脚本内禁止另写任何阈值（缺键即报错）。
+# 任何修改：先改本文件并更新 changelog，且禁止在查看基线收益结果之后调整。
+
+meta:
+  project: "Project_24 麻雀战法"
+  locked_at: "2026-11-08"
+  recorded_by: "op"
+  authorized_by: "诚哥（按 A,B,C 推进指令立项）"
+  human_readable: "specs/证伪线预注册锁定_20261108.md"
+  valid_before_results_seen: true
+  go_requires_ratification: true
+
+window:
+  baseline_year: "2024"
+  start: "20240101"
+  end: "20241231"
+  warmup_start: "20230901"   # 均线/量比/ret20 需要前置窗口，warmup 段不产出事件
+  scope_note: "单年基线不构成逐年稳健性证据；逐年与 OOS 属第二阶段"
+
+data:
+  daily_path: "D:/astock/daily/stock_daily.parquet"
+  pit_universe: true
+  static_pool_forbidden: true
+  exclude_st: true
+  exclude_prefix: ["4", "8", "688"]
+  min_listed_days: 60
+  exclude_suspended: true
+
+signal:
+  default_point_name: "缩量趋势低吸"
+  rules:
+    ma_windows: [5, 10, 20]
+    pullback_tol: 0.02
+    vol_ratio_window: 5
+    vol_ratio_max: 0.90
+    ret20_max: 0.30
+    amp_max: 0.08
+    turnover_min: 0.5
+    turnover_max: 10.0
+  take_profit_pct: 0.025
+  stop_loss_pct: 0.0
+  exit_deadline: "next_day_close"
+  asof_note: "日线无 14:45 快照；proxy_t_close 含 14:45->15:00 约 15 分钟近似前视，pit_t_minus_1 为纯 PIT 对照"
+  layers: ["proxy_t_close", "pit_t_minus_1", "random_control"]
+  primary_layer: "proxy_t_close"
+  random_control:
+    seed: 20261108
+    same_day_same_count: true
+    exclude_signal_codes: true
+
+execution:
+  entry_primary: "tail_vwap_proxy"     # amount(千元)*10 / vol(手) = 元/股
+  entry_display_only: ["close"]
+  exit_reasons: ["TAKE_PROFIT", "STOP_LOSS", "CLOSE_DEADLINE", "CLOSE_FLAT"]
+  low_open_tiers_pct: [-1.0, -3.0, -5.0]
+  buyable_exclusions:
+    one_word_limit_up: true            # open == high == low == up_limit
+    limit_up_open: true                # open >= up_limit * 0.999
+    limit_down_unsellable: true
+    suspended_next_day: true
+  buyable_subset_must_report_separately: true
+  rules_doc: "specs/成交与卖出口径_20261108.md"
+  rules_impl: "research/execution_rules.py"
+
+cost:
+  mode: segmented_roundtrip
+  cutoff: "20230828"
+  round_trip_bps_pre: 25.4            # 佣金5 + 印花税10 + 过户0.4 + 滑点10
+  round_trip_bps_post: 20.4           # 印花税单边 5；基线 2024 全年落此段
+  fixed_bps_ex_slippage_post: 10.4    # 20.4 扣除滑点成分 10
+  slippage_component_bps: 10
+  slippage_tiers_bps: [0, 10, 20]     # 滑点成分取值；有效成本 = fixed + tier
+  default_slippage_tier_bps: 10       # 与 P21 post 口径一致，唯一参与裁决的档
+  single_weighting: equal
+
+criteria:
+  net_expectancy_bps_gt: 0
+  gross_expectancy_bps_gte: 30        # 0.3%
+  cost_coverage_multiple_gte: 1.5
+  clustered_t_gte: 2.0
+  cluster_level: trade_date
+  fallback_bootstrap_ci_lower_gt: 0
+  bootstrap:
+    B: 2000
+    block: 20
+    seed: 20261108
+    alpha: 0.05
+  random_control:
+    required: true
+    use_criteria_clustered_t: true    # 逐日净期望差序列复用 clustered_t_gte，不新增阈值
+  buyable_subset:
+    must_report_separately: true
+    net_expectancy_bps_gte: 0
+  pit_layer_same_direction: true      # 主口径正而 pit 层转负 -> NO-GO
+  report_only:
+    - skew
+    - max_single_loss_bps
+    - max_consecutive_losses
+    - c2c_display
+    - slippage_tiers_display
+    - entry_close_variant_display
+    - yearly_display
+
+gate:
+  requires_all: true
+  pass: "进入第二阶段（双源 + 逐年 + OOS + 组合级 walk-forward），且须诚哥拍板"
+  fail: "NO-GO 归档结题（不优化、不扫参）"
+
+discipline:
+  only_default_params_count: true
+  sensitivity_scan_is_display_only: true
+  no_post_hoc_threshold_change: true
+  go_requires_ratification: true
+
+known_limitations:
+  single_source: "单源结论（仅 astock），未经备用源交叉验证；gpsj 默认路径 E:/huicexitong/runtime/sj/gpsj.duckdb 本机无 E 盘"
+  cross_validation: "第二阶段须先调 data/gpsj_reader.py is_available()，False 则 [SKIP] 并显著标注，不静默跳过"
+
+changelog:
+  - date: "2026-11-08"
+    by: "op"
+    note: "锁定；阈值沿用 P21 预注册口径并补随机对照/可买样本两道门；锁定时未运行基线、未看到任何收益数字"
