@@ -135,3 +135,12 @@ organize-*/
 
 # QMT 夜间闭环日报（每次运行重新生成，仅本地留档；2026-10-28 补）
 projects/Project_16_LightGBM股票大师/results/qmt_nightly/
+
+# 一次性探针 / 本地配置 / 模型 dump（2026-11-08 工作区收口，防误入库）
+/*.exe
+pyprobe/
+logs/
+.qoder/settings.local.json
+scripts/register_creditdaddy_autostart.ps1
+projects/Project_16_LightGBM股票大师/versions/models/*.txt
+projects/Project_16_LightGBM股票大师/build/strategy_p16_sbx_probe.py
