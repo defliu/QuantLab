@@ -14,6 +14,8 @@ import numpy as np
 import pandas as pd
 import yaml
 
+sys.stdout.reconfigure(errors="replace")
+
 PROJECT = Path(__file__).resolve().parents[1]
 DEFAULT_CRITERIA = PROJECT / "config" / "falsification_criteria.yaml"
 DEFAULT_RESULTS = PROJECT / "results"

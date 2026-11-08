@@ -53,7 +53,7 @@ signal:
 execution:
   entry_primary: "tail_vwap_proxy"     # amount(千元)*10 / vol(手) = 元/股
   entry_display_only: ["close"]
-  exit_reasons: ["TAKE_PROFIT_OPEN", "TAKE_PROFIT", "STOP_LOSS_GAP", "CLOSE_DEADLINE", "UNSELLABLE_LIMIT_DOWN"]
+  exit_reasons: ["TAKE_PROFIT_OPEN", "TAKE_PROFIT", "STOP_LOSS_GAP", "CLOSE_DEADLINE", "UNSELLABLE_LIMIT_DOWN", "T1_SUSPENDED"]
   low_open_tiers_pct: [-1.0, -3.0, -5.0]
   low_open_tiers_descriptive_only: true   # 分档只作事后归因，不改变处置
   low_open_rule: "gap < 0 一律按 T+1 open 认亏；成本价止损在低开日不可能按成本成交"
@@ -66,6 +66,7 @@ execution:
     t1_suspended: true                  # T+1 无行情行
   t1_limit_up_open_not_excluded: true    # 持仓者可按涨停价卖出；P16 剔除规则属 T+1 开盘买入口径，不适用
   buyable_subset_must_report_separately: true
+  limit_up_ratio: 0.999                 # T 日收盘封涨停判定容差
   rules_doc: "specs/成交与卖出口径_20261108.md"
   rules_impl: "research/execution_rules.py"
 
@@ -130,3 +131,6 @@ changelog:
   - date: "2026-11-08"
     by: "op"
     note: "实现前口径修正（仍在任何收益数字之前）：buyable 改按 T 日买入侧/T+1 卖出侧分别判定，T+1 涨停开盘不再剔除；判据阈值/窗口/成本/六道门一字未改"
+  - date: "2026-11-08"
+    by: "op"
+    note: "阶段 B 落地：execution 补 limit_up_ratio、exit_reasons 补 T1_SUSPENDED 状态标记；均为执行细则，判据阈值一字未改"
