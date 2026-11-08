@@ -53,13 +53,18 @@ signal:
 execution:
   entry_primary: "tail_vwap_proxy"     # amount(千元)*10 / vol(手) = 元/股
   entry_display_only: ["close"]
-  exit_reasons: ["TAKE_PROFIT", "STOP_LOSS", "CLOSE_DEADLINE", "CLOSE_FLAT"]
+  exit_reasons: ["TAKE_PROFIT_OPEN", "TAKE_PROFIT", "STOP_LOSS_GAP", "CLOSE_DEADLINE", "UNSELLABLE_LIMIT_DOWN"]
   low_open_tiers_pct: [-1.0, -3.0, -5.0]
+  low_open_tiers_descriptive_only: true   # 分档只作事后归因，不改变处置
+  low_open_rule: "gap < 0 一律按 T+1 open 认亏；成本价止损在低开日不可能按成本成交"
+  intraday_path_note: "日线 OHLC 无法分辨盘中路径顺序，不模拟盘中成本价止损；影响方向不定，须在报告声明"
   buyable_exclusions:
-    one_word_limit_up: true            # open == high == low == up_limit
-    limit_up_open: true                # open >= up_limit * 0.999
-    limit_down_unsellable: true
-    suspended_next_day: true
+    t_day_suspended: true               # T 日停牌
+    t_day_one_word_limit_up: true       # T 日 open==high==low==up_limit
+    t_day_close_at_limit_up: true       # T 日 close >= up_limit*0.999，尾盘封板买不进
+    t1_one_word_limit_down: true        # T+1 open==high==low==down_limit，卖不掉
+    t1_suspended: true                  # T+1 无行情行
+  t1_limit_up_open_not_excluded: true    # 持仓者可按涨停价卖出；P16 剔除规则属 T+1 开盘买入口径，不适用
   buyable_subset_must_report_separately: true
   rules_doc: "specs/成交与卖出口径_20261108.md"
   rules_impl: "research/execution_rules.py"
@@ -122,3 +127,6 @@ changelog:
   - date: "2026-11-08"
     by: "op"
     note: "锁定；阈值沿用 P21 预注册口径并补随机对照/可买样本两道门；锁定时未运行基线、未看到任何收益数字"
+  - date: "2026-11-08"
+    by: "op"
+    note: "实现前口径修正（仍在任何收益数字之前）：buyable 改按 T 日买入侧/T+1 卖出侧分别判定，T+1 涨停开盘不再剔除；判据阈值/窗口/成本/六道门一字未改"
