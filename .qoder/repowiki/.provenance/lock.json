@@ -1,5 +1,5 @@
 {
-  "count": 233,
+  "count": 238,
   "files": {
     "knowledge/zh/A股量化策略项目集（projects_）/Project_21 日内做T（做T增强）/技术栈.md": {
       "mtime": 1790674979,
@@ -50,6 +50,31 @@
       "mtime": 1791127840,
       "sha256": "5756132f6c96e0ce98204eef82bee6384d04d1207b1795c9c3fe27fc2199cf7c",
       "size": 2913
+    },
+    "knowledge/zh/A股量化策略项目集（projects_）/Project_24 麻雀战法（隔日尾盘套利，已证伪归档）/技术栈.md": {
+      "mtime": 1794146839,
+      "sha256": "2b5a0ad0e8797c82c72f95688f90dbfc33f037bf630c27252f17c7fbbab7e8bc",
+      "size": 1080
+    },
+    "knowledge/zh/A股量化策略项目集（projects_）/Project_24 麻雀战法（隔日尾盘套利，已证伪归档）/架构设计.md": {
+      "mtime": 1794146839,
+      "sha256": "f8eedd4887b65ee096ee476053b780b7cc703e024c07e197ab913e96679d6b0d",
+      "size": 2257
+    },
+    "knowledge/zh/A股量化策略项目集（projects_）/Project_24 麻雀战法（隔日尾盘套利，已证伪归档）/概述.md": {
+      "mtime": 1794146839,
+      "sha256": "28021360dba03b07161e35f064a37b49901b2c8a7bdec1014bd9c4b57db986d2",
+      "size": 5138
+    },
+    "knowledge/zh/A股量化策略项目集（projects_）/Project_24 麻雀战法（隔日尾盘套利，已证伪归档）/特殊配置与命令.md": {
+      "mtime": 1794146840,
+      "sha256": "46229ca55b4e3eb4c4c973252e6469a004851fa3c9ca4d6a22e12d4d35afd91b",
+      "size": 2174
+    },
+    "knowledge/zh/A股量化策略项目集（projects_）/Project_24 麻雀战法（隔日尾盘套利，已证伪归档）/编码规范.md": {
+      "mtime": 1794146840,
+      "sha256": "1a36fe15541e5a91c30941b3bde9bca27f0ebbd366e222a3c9802368d1ef9c95",
+      "size": 1750
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股 MCP 服务进程 (Ashare + tdx)/技术栈.md": {
       "mtime": 1787905806,
@@ -1167,12 +1192,7 @@
       "size": 10293
     }
   },
-  "last_append": {
-    "at": "2026-11-08T19:58:57",
-    "drift_forced": false,
-    "file": "zh/content/项目管理/控制台看板与研究流程.md"
-  },
   "root": "repowiki",
   "schema": 1,
-  "sealed_at": "2026-11-04T10:08:31"
+  "sealed_at": "2026-11-08T22:07:43"
 }

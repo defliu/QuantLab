@@ -1,0 +1,15 @@
+module_path: quant_projects/project_24_sparrow_overnight
+dir_name: Project_24 麻雀战法（隔日尾盘套利，已证伪归档）
+title: Project_24 麻雀战法（隔日尾盘套利，已证伪归档）
+scope:
+  - projects/Project_24_麻雀战法/
+source_files:
+  - research/baseline_sparrow.py
+  - research/execution_rules.py
+  - research/decide.py
+  - config/falsification_criteria.yaml
+children: []
+depends_on:
+  - data_layer
+related_to:
+  - quant_projects/project_21_intraday_t
