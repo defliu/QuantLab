@@ -379,6 +379,18 @@ python scripts/trae_memory_search.py --id 6aa4b1a2
 
 字段：\`topic\`（主题摘要）/ \`intent\` / \`action\` / \`outcome\` / \`learned\`（经验）；\`--json\` 供脚本消费，\`--limit/--width\` 控输出。主题摘要由 TRAE 自动生成且多为英文，中文关键词查不到时换英文锚点再试。**结论边界**：这批会话是历史快照，不是权威结论；引用其中的数字/口径前须以当前代码、看板与审计报告复核。
 
+## 主题索引与备份
+
+\`\`\`powershell
+python scripts/trae_memory_digest.py          # 生成 digest.md / digest.json
+python scripts/trae_sessions_archive.py --backup --keep 5
+python scripts/trae_sessions_archive.py --verify <zip>
+python scripts/trae_sessions_archive.py --restore <zip> --to <目录> [--force]
+python scripts/trae_sessions_archive.py --freshness --max-age-days 14
+\`\`\`
+
+\`digest.md\` 把经验条目按主题聚类去重、把主题摘要排成时间线，并对照现行 \`AGENTS.md\` 标出锚点；**它是机器索引不是审核结论**，条目一律标「待复核 / 历史状态」，引用前必须复核。归档 zip 落到 \`archive/trae_sessions/\`（同样不入库），内含 \`manifest.json\` 记录每个文件的 sha256，\`--verify\` 可校验、\`--restore\` 可原样解包（默认不覆盖已有文件）。**换机或 TRAE 源目录清理前跑一次 \`--backup\`，把 zip 拷到新机器再 \`--restore\` 即可恢复整包资产**；\`--freshness\` 超阈值会退 2 提示重归档。未归类条目仍可用 \`-q\` 全文检索定位。
+
 ## 重新生成
 
 \`\`\`powershell

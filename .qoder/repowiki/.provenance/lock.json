@@ -1152,9 +1152,9 @@
       "size": 12897
     },
     "zh/content/项目管理/控制台看板与研究流程.md": {
-      "mtime": 1794133815,
-      "sha256": "743b798cc6f884764625c6825616fbedca4979d812de7ed7445f4a9c55945862",
-      "size": 8461
+      "mtime": 1794139137,
+      "sha256": "9a3abd43ee7ff713e1920f8cffec9fd95fff45c426e05a009ad275e4f9b340c3",
+      "size": 10588
     },
     "zh/content/风控与资金管理/风控体系与资金分配.md": {
       "mtime": 1791877036,
@@ -1168,7 +1168,7 @@
     }
   },
   "last_append": {
-    "at": "2026-11-08T18:30:15",
+    "at": "2026-11-08T19:58:57",
     "drift_forced": false,
     "file": "zh/content/项目管理/控制台看板与研究流程.md"
   },
