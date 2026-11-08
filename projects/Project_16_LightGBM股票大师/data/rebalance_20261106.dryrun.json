@@ -1,0 +1,68 @@
+{
+  "date": "20261106",
+  "target": [
+    {
+      "code": "000657.SZ",
+      "name": "中钨高新",
+      "total": 72.5,
+      "prob": 0.5969
+    },
+    {
+      "code": "000426.SZ",
+      "name": "兴业银锡",
+      "total": 68.5,
+      "prob": 0.5917
+    },
+    {
+      "code": "300857.SZ",
+      "name": "协创数据",
+      "total": 65.5,
+      "prob": 0.6387
+    },
+    {
+      "code": "300970.SZ",
+      "name": "华绿生物",
+      "total": 65.5,
+      "prob": 0.6323
+    },
+    {
+      "code": "002396.SZ",
+      "name": "星网锐捷",
+      "total": 65.5,
+      "prob": 0.6259
+    }
+  ],
+  "strategy_capital": 83704.92,
+  "target_value_each": 16406.16,
+  "tier": 5,
+  "eff_top": 5,
+  "sell": [],
+  "buy": [
+    {
+      "code": "000657.SZ",
+      "vol": 400,
+      "held_vol": 0,
+      "held_value": 0.0,
+      "price": 38.96,
+      "total": 72.5,
+      "action": "新晋"
+    }
+  ],
+  "trim": [],
+  "hold": [
+    "603165.SH",
+    "603558.SH",
+    "600546.SH",
+    "600489.SH"
+  ],
+  "locked": [],
+  "selection_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\20261106_selection_full.csv",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\20261106_selection_full.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261106",
+  "candidate_rows": 6,
+  "candidate_rows_raw": 10,
+  "candidate_sha256": "c079caf438030e9a3bb74eb5ad2bb740b2b591c3be09567940d8564598a67b5d",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\candidates_asof\\20261106_c079caf4_20261106_selection_full.csv",
+  "degraded": ""
+}

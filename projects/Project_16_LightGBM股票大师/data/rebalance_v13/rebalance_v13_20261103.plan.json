@@ -1,0 +1,47 @@
+{
+  "date": "20261103",
+  "account_id": "67014907",
+  "capital": 83611.93,
+  "tier": 2,
+  "eff_top": 5,
+  "orders": [
+    {
+      "action": "BUY",
+      "code": "000906.SZ",
+      "vol": 3100,
+      "price": 5.19,
+      "reason": "新晋"
+    },
+    {
+      "action": "BUY",
+      "code": "603558.SH",
+      "vol": 1400,
+      "price": 11.39,
+      "reason": "新晋"
+    },
+    {
+      "action": "BUY",
+      "code": "600489.SH",
+      "vol": 800,
+      "price": 19.04,
+      "reason": "新晋"
+    },
+    {
+      "action": "BUY",
+      "code": "300910.SZ",
+      "vol": 700,
+      "price": 21.09,
+      "reason": "新晋"
+    },
+    {
+      "action": "BUY",
+      "code": "300851.SZ",
+      "vol": 700,
+      "price": 20.67,
+      "reason": "新晋"
+    }
+  ],
+  "selection_sha256": "063206283ccf59860bb036fe02b12cc50175f8b00deb7e0afc4d3d8ba316e243",
+  "degraded": "",
+  "note": "v13 plan-only：供内置执行壳（passorder），未下单"
+}

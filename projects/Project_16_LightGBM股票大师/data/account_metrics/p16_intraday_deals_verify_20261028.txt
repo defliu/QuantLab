@@ -1,0 +1,51 @@
+P16 盘中成交明细采集验证 2026-10-28（周三）
+执行时间：13:06-13:08（连续竞价时段 13:00-15:00），采集落档 13:07:30（首跑）与 13:07:5x（重跑，按降级条款间隔 10 秒重试 1 次），两次结果完全一致。
+
+一、基线备份
+- 13:06 执行前 qmt_account_metrics_20261028.json 不存在（此前当日无午休或更早采集），故未创建
+  _midday.bak；对照基线沿用 qmt_account_metrics_20261019_midday.bak。
+
+二、采集结果（data/account_metrics/qmt_account_metrics_20261028.json，generated_at 2026-10-28 13:07:30，重跑同值）
+- 67014907(main)    ：connected=False，asset=None（cash/market_value/total_asset 均不可得），
+                       持仓 0，deals 0，orders 0，error=connect rc=-1
+- 70180771(second)  ：connected=False，asset=None，
+                       持仓 0，deals 0，orders 0，error=connect rc=-1
+- strategies（按留档 JSON）：
+  V13 ：buy=0 sell=0 hold=None  build=20261023-110053
+  V2  ：buy=0 sell=0 hold=None  build=—
+  G2I ：buy=0 sell=0 hold=0     build=20261023-105529（日志 [HOLD] 旁路，G2I n=0）
+  ENSI：buy=0 sell=0 hold=None  build=—
+- 版本切片：G2I base(20261019)=95399.82 → cur=93501.0，Δ=-1898.82（-1.99%）；ENSI cur=None
+- 日志旁路正常（不受连接影响）：两实例 XtClient_FormulaOutput_20261028.log 均存在，
+  主实例 builds={V13:20261023-110053, G2I:20261027-132907}，第二实例 builds={G2I:20261023-105529}，
+  各 hearts=1，Foribdden=0
+
+三、根因（只读日志/进程诊断，未改动任何文件）
+- 主实例 XtClient_20261028.log：08:52:11 "account [2_10125_106210_67014907] init finish"、
+  08:52:15 "account:67014907 login success"，13:07:36 仍在收 trade push / account detail
+  （balance 10081519.64 marketvalue 0.0 status 0）→ UI 交易端登录态正常、进程在跑。
+- miniQMT 服务侧（userdata_mini\log）：XtMiniQmt* / XtMiniQuote 最后写入停在 2026-10-26 09:55，
+  10/27、10/28 均无新日志 → xtquant 直连接口未起服务，connect rc=-1 发生在
+  query_stock_trades 之前，未进入 10 秒守护超时路径，未绕过脚本超时保护。
+- 进程：今日 08:52 新起两个 XtItClient(PID 10068/16068)，10/26 旧进程 PID 10136 仍并存（与 10/27 同）。
+- 分界证据（历史留档 connected / deals / orders）：
+  10/16 True/0/0、10/19 True/0/2、10/20 True/0/1、10/21 True/0/0、10/22 True/0/28、10/23 True/0/20；
+  10/26 False(rc=-1)/0/0、10/27 False(rc=-1)/0/0、10/28 False(rc=-1)/0/0。
+  即 10/23 及以前连接正常（含午休 10/16 11:47、10/19 11:54 两次 deals=0），10/26 起连续第 3 天连接失败。
+
+四、核心结论（连续竞价时段 deals 是否非空）
+- 本次无法判定：连续竞价时段（13:07）两次采集均在连接阶段即失败（connect rc=-1），
+  deals=0 是「未连接」的结果——既不构成「成交明细盘中可用」的证据，也不构成「API 级限制」的证据。
+- 因此两条候选路径都未被证伪：
+  ① 挂起降级致空（非竞价时段 query_stock_trades 无限挂起，10 秒守护降级为 None/空）；
+  ② API 级限制（需改用 query_stock_orders 中 status=56 的委托反推成交）。
+- 判定标准不变：待 miniQMT 交易连接恢复后，于 13:00-15:00 连续竞价时段重跑
+  qmt_account_metrics.py —— deals 非空 = 成交明细盘中可用（此前为空只是非竞价时段挂起）；
+  仍为空 = API 级限制，改为用 query_stock_orders 中 status=56 的委托反推成交。
+- 待办（需人工，本次未执行）：恢复 QMT miniQMT 交易接口登录（XtMiniQmt 服务）后重跑复核；
+  连带提示：10/26-10/28 连接失败期间，依赖 xtquant 的只读采集/对账任务同样受影响，建议人工核对。
+
+红线遵守：全程只读，未下单、未改策略源码/配置/构建产物/定时任务、未绕过脚本超时保护；
+采集产物仅按日留档覆盖（脚本原有行为）。
+[MODEL-DEGRADE] 步骤2（采集）按条款重试 1 次（间隔 10 秒）后仍 exit=1（双账号 connect rc=-1）。
+[MODEL-DEGRADE] 步骤3核心判据（连续竞价时段 deals 是否非空）未执行，仅交付连接失败根因诊断与判定标准。

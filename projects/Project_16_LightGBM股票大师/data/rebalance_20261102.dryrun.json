@@ -1,0 +1,47 @@
+{
+  "date": "20261102",
+  "target": [
+    {
+      "code": "000906.SZ",
+      "name": "浙商中拓",
+      "total": 61.0,
+      "prob": 0.8348
+    },
+    {
+      "code": "000153.SZ",
+      "name": "丰原药业",
+      "total": 61.0,
+      "prob": 0.7942
+    },
+    {
+      "code": "002327.SZ",
+      "name": "富安娜",
+      "total": 59.0,
+      "prob": 0.8124
+    },
+    {
+      "code": "301065.SZ",
+      "name": "本立科技",
+      "total": 58.5,
+      "prob": 0.7969
+    }
+  ],
+  "strategy_capital": 83611.93,
+  "target_value_each": 20484.92,
+  "tier": 5,
+  "eff_top": 5,
+  "sell": [],
+  "buy": [],
+  "trim": [],
+  "hold": [],
+  "locked": [],
+  "selection_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\20261102_selection_full.csv",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\20261102_selection_full.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261102",
+  "candidate_rows": 4,
+  "candidate_rows_raw": 10,
+  "candidate_sha256": "e32632af615260a9857a5178923e6f672ac924267bc24cb5987b04636c9a46ce",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\candidates_asof\\20261102_e32632af_20261102_selection_full.csv",
+  "degraded": ""
+}

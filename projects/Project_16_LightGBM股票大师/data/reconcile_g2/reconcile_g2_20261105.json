@@ -1,0 +1,110 @@
+{
+  "date": "20261105",
+  "account_id": "67014907",
+  "strategy": "g2",
+  "generated_at": "2026-11-05 16:40:00",
+  "connected": true,
+  "fills": [
+    {
+      "code": "600230.SH",
+      "side": "BUY",
+      "vol": "2400",
+      "price": "12.22",
+      "time": "2026-11-05 09:50:08"
+    }
+  ],
+  "fills_total": 1,
+  "fills_by_status": {
+    "FILLED": 1
+  },
+  "pending": [],
+  "pending_count": 0,
+  "ledger": {
+    "603529.SH": 800,
+    "603986.SH": 100,
+    "600230.SH": 2400
+  },
+  "ledger_detail": {
+    "603529.SH": {
+      "vol": 800,
+      "cost": 19.2662
+    },
+    "603986.SH": {
+      "vol": 100,
+      "cost": 258.95
+    },
+    "600230.SH": {
+      "vol": 2400,
+      "cost": 12.22
+    }
+  },
+  "account_positions": {
+    "600230.SH": 2400,
+    "600489.SH": 1300,
+    "600546.SH": 2400,
+    "603165.SH": 3400,
+    "603529.SH": 800,
+    "603558.SH": 2300,
+    "603986.SH": 100
+  },
+  "orphans": [],
+  "cross_strategy": [
+    {
+      "code": "600489.SH",
+      "vol": 1300,
+      "owner": "v13",
+      "hint": "V1.3 账本持仓（同账号 67014907，非 G2 孤儿）"
+    },
+    {
+      "code": "600546.SH",
+      "vol": 2400,
+      "owner": "v13",
+      "hint": "V1.3 账本持仓（同账号 67014907，非 G2 孤儿）"
+    },
+    {
+      "code": "603165.SH",
+      "vol": 3400,
+      "owner": "v13",
+      "hint": "V1.3 账本持仓（同账号 67014907，非 G2 孤儿）"
+    },
+    {
+      "code": "603558.SH",
+      "vol": 2300,
+      "owner": "v13",
+      "hint": "V1.3 账本持仓（同账号 67014907，非 G2 孤儿）"
+    }
+  ],
+  "issues": [],
+  "notes": [
+    "账户含 4 只他策略持仓（600489.SH→v13,600546.SH→v13,603165.SH→v13,603558.SH→v13），同账号归属正常，非孤儿",
+    "资金池只读上报（capital=93501.0），本次不滚动：现值含迁移（10-22）前旧 fills 的已实现盈亏，g2_trade_log.csv 无这些记录，按现账本重算会把基数当 100000 超配买入预算；真修复（按账户权益滚动）需单独拍板",
+    "pending 无上报口径（文件桥已作废，活跃单以客户端委托页为准）；asset 无外部源（xtquant 在 2.1.33 已死），以客户端为准"
+  ],
+  "hold_dates": {
+    "300223.SZ": "20261030",
+    "603529.SH": "20261030",
+    "603986.SH": "20261102",
+    "600230.SH": "20261105"
+  },
+  "hold_dates_backfilled": {},
+  "pos_source": {
+    "client": "D:\\国金QMT交易端模拟",
+    "ts": "2026-11-05 14:30:56",
+    "n": 7,
+    "err": ""
+  },
+  "source_unavailable": false,
+  "snapshot_missing": false,
+  "source": {
+    "pos_self_report_today": true
+  },
+  "deltas": {},
+  "other_strategy_holdings": [
+    "600489.SH",
+    "600546.SH",
+    "603165.SH",
+    "603558.SH"
+  ],
+  "capital_rolled": null,
+  "capital": 93501.0
+}

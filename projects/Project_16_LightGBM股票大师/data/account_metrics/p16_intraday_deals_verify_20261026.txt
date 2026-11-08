@@ -1,0 +1,30 @@
+P16 盘中成交明细采集验证 2026-10-26（周一）
+执行时间：13:06 / 13:07（连续竞价时段 13:00-14:57）
+
+一、采集结果（qmt_account_metrics_20261026.json，执行 2 次均同）
+- 67014907(main)：connected=False，asset=None，持仓 0，deals 0，orders 0，error=connect rc=-1
+- 70180771(second)：connected=False，asset=None，持仓 0，deals 0，orders 0，error=connect rc=-1
+- strategies：V13 buy0/sell0/hold=None；V2 buy0/sell0/hold=None；G2I buy0/sell0/hold=0；ENSI buy0/sell0/hold=None
+- 日志旁路（不受连接影响，正常）：主实例 builds V13=20261023-110053 / G2I=20261023-105529，hearts=1，Foribdden=0；第二实例 G2I=20261023-105529，hearts=1，Foribdden=0
+- 当日无基线备份（13:06 前当日 JSON 不存在，无需建 _midday.bak）
+
+二、根因（只读日志诊断）
+- D:\国金QMT交易端模拟 主实例 miniQMT 服务于今日 09:55:20 被停止（XtMiniQmt_20261026.log：
+  "login dialog button 3 clicked" → "daemon stop miniQuote" → "CMiniBrokerDaemon stop minibroker"），此后无重启记录。
+- 交易登录态今日 10:18-10:20 持续异常（XtClient_20261026.log 每 5 秒一条
+  "[LOGIN] Proxy client not logged"），10:20:37 登录对话框按钮 3 点击后日志静默至采集时刻。
+- 两个账号的 xtquant 连接统一走主实例 userdata_mini（脚本设计如此），主实例未登录 → connect rc=-1 → 数据全空。
+- 客户端进程 XtItClient 仍在（9:33 / 10:22 启动），userdata_mini 路径与 xtquant 包均存在 → 不是路径/安装问题，是登录态问题。
+
+三、核心结论（deals 是否非空）
+- 本次无法判定：连续竞价时段采集因主实例 miniQMT 未登录而完全失败，deals=0 是"未连接"的结果，
+  不构成"API 级限制"证据，也不构成"盘中可用"证据。
+- 排除脚本/超时问题：连接在 query_stock_trades 之前就失败，未触发 10 秒守护超时路径。
+- 待办：人工在 QMT 客户端（D:\国金QMT交易端模拟）完成交易登录、确认 miniQMT 服务恢复后，
+  于连续竞价时段重跑 qmt_account_metrics.py 复核 deals（判定标准不变：非空=盘中可用；仍空=改用
+  query_stock_orders 中 status=56 委托反推成交）。
+- 连带提示：主实例 miniQMT 全天不可用，今日 10:05 V1.3 换仓兜底等外部 xtquant 任务可能同样受影响，
+  建议人工核对（本次只读验证未越界检查）。
+
+红线遵守：全程只读，未下单、未改源码/配置/构建产物/定时任务、未绕过超时保护。
+[MODEL-DEGRADE] 步骤3（deals 对比结论）因采集失败无法按原判据完成，仅交付根因诊断。

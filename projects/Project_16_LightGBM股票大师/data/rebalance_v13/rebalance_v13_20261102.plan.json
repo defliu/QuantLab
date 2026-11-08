@@ -1,0 +1,11 @@
+{
+  "date": "20261102",
+  "account_id": "67014907",
+  "capital": 83611.93,
+  "tier": 2,
+  "eff_top": 5,
+  "orders": [],
+  "selection_sha256": "e32632af615260a9857a5178923e6f672ac924267bc24cb5987b04636c9a46ce",
+  "degraded": "",
+  "note": "v13 plan-only：供内置执行壳（passorder），未下单"
+}

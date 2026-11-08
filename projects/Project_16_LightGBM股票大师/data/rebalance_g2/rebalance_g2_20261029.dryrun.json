@@ -1,0 +1,87 @@
+{
+  "date": "20261029",
+  "account_id": "67014907",
+  "capital": 93501.0,
+  "pool": [
+    {
+      "code": "603986.SH",
+      "total": 69.5
+    },
+    {
+      "code": "603529.SH",
+      "total": 64.5
+    },
+    {
+      "code": "300223.SZ",
+      "total": 64.5
+    },
+    {
+      "code": "002738.SZ",
+      "total": 64.5
+    }
+  ],
+  "ledger": {},
+  "note": "g2 候选池 4 只（红线 60）",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\g2\\20261029_g2_top10.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261029",
+  "candidate_rows": 4,
+  "candidate_rows_raw": 4,
+  "candidate_sha256": "f5bd0ce99303236f6c92c1b19f66d0e089c0c8018a7fe439e4d65a4c11d78a51",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2\\candidates_asof\\20261029_f5bd0ce9_20261029_g2_top10.csv",
+  "hold_days": 15,
+  "hold_dates": {},
+  "sells": [],
+  "buys": [
+    {
+      "code": "603529.SH",
+      "vol": 800,
+      "price": 19.04,
+      "held": 0,
+      "target_vol": 800,
+      "total": 64.5
+    },
+    {
+      "code": "300223.SZ",
+      "vol": 100,
+      "price": 112.47,
+      "held": 0,
+      "target_vol": 100,
+      "total": 64.5
+    }
+  ],
+  "skips": [
+    {
+      "code": "603986.SH",
+      "reason": "资金不足一手(603986.SH@277.13)"
+    }
+  ],
+  "hs300_pct": -1.2966,
+  "tier": 1,
+  "deploy_pct": 0.5,
+  "target_value": 15583.5,
+  "written": false,
+  "_plan_only": false,
+  "hold_dates_preview": {
+    "603529.SH": "20261029",
+    "300223.SZ": "20261029"
+  },
+  "orders": [
+    {
+      "action": "BUY",
+      "code": "603529.SH",
+      "vol": 800,
+      "price": 19.04,
+      "reason": "g2选股Top1(total=64.5)",
+      "strategy_order_id": "P16_20261029_0001"
+    },
+    {
+      "action": "BUY",
+      "code": "300223.SZ",
+      "vol": 100,
+      "price": 112.47,
+      "reason": "g2选股Top2(total=64.5)",
+      "strategy_order_id": "P16_20261029_0002"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "strategy": "g2",
+    "connected": false,
+    "error": "RuntimeError('连接 miniQMT 失败 rc=-1（D:\\\\国金QMT交易端模拟\\\\userdata_mini）')",
+    "backfilled": []
+  },
+  {
+    "strategy": "ens",
+    "connected": false,
+    "error": "RuntimeError('连接 miniQMT 失败 rc=-1（D:\\\\国金QMT交易端模拟\\\\userdata_mini）')",
+    "backfilled": []
+  }
+]

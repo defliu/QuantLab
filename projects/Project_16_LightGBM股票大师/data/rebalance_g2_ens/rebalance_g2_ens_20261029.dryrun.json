@@ -1,0 +1,66 @@
+{
+  "date": "20261029",
+  "account_id": "67014907",
+  "capital": 100000.0,
+  "pool": [
+    {
+      "code": "603986.SH",
+      "total": 69.5
+    },
+    {
+      "code": "002756.SZ",
+      "total": 69.5
+    },
+    {
+      "code": "001332.SZ",
+      "total": 66.5
+    },
+    {
+      "code": "603529.SH",
+      "total": 64.5
+    },
+    {
+      "code": "002709.SZ",
+      "total": 64.5
+    },
+    {
+      "code": "002738.SZ",
+      "total": 64.5
+    },
+    {
+      "code": "001218.SZ",
+      "total": 64.0
+    },
+    {
+      "code": "603507.SH",
+      "total": 62.5
+    },
+    {
+      "code": "002039.SZ",
+      "total": 61.0
+    },
+    {
+      "code": "688193.SH",
+      "total": 60.5
+    }
+  ],
+  "ledger": {},
+  "note": "融合候选池 10 只（红线 60）",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\g2_ens\\20261029_g2_top10.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261029",
+  "candidate_rows": 10,
+  "candidate_rows_raw": 10,
+  "candidate_sha256": "9a305319ce3358ad4e6c7ebae1a6f0e28c0b0364783496f83119ed86d5cf1fe0",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2_ens\\candidates_asof\\20261029_9a305319_20261029_g2_top10.csv",
+  "hold_days": 10,
+  "hold_dates": {},
+  "sells": [],
+  "buys": [],
+  "skips": [],
+  "downgrade_frozen": true,
+  "hs300_pct": -1.1692,
+  "tier": 1,
+  "deploy_pct": 0.5,
+  "orders": []
+}

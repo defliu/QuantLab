@@ -1,0 +1,41 @@
+P16 盘中成交明细采集验证 2026-10-27（周二）
+执行时间：13:06 起（连续竞价时段 13:00-15:00），采集落档 13:07:29，按降级条款重试 1 次（间隔 10 秒），两次结果完全一致。
+
+一、基线备份
+- 13:06 前当日 qmt_account_metrics_20261027.json 不存在（此前采集最早落在 13:07），无午休/更早基线，故未创建 _midday.bak。对照基线沿用 qmt_account_metrics_20261019_midday.bak。
+
+二、采集结果（qmt_account_metrics_20261027.json，首跑与重跑均同）
+- 67014907(main)：connected=False，asset=None，持仓 0，deals 0，orders 0，error=connect rc=-1
+- 70180771(second)：connected=False，asset=None，持仓 0，deals 0，orders 0，error=connect rc=-1
+- strategies：V13 buy0/sell0/hold=None build=20261023-110053；V2 buy0/sell0/hold=None build=—；
+  G2I buy0/sell0/hold=0（日志旁路，13:07:02 心跳，capital=93501.0）；ENSI buy0/sell0/hold=None build=—
+- 日志旁路（不受连接影响，正常）：两实例 XtClient_FormulaOutput_20261027.log 均存在，
+  builds V13=20261023-110053 / G2I=20261023-105529，hearts=1，Foribdden=0
+- G2I 切片：base(20261019)=95399.82 → cur=93501.0，Δ=-1898.82（-1.99%）；ENSI cur=None
+
+三、根因（只读日志诊断）
+- 主实例 XtClient_20261027.log：08:52:10 "login status: 12 登录成功"，08:52:11
+  "account [2_10125_106210_67014907] login success"，13:06-13:07 仍在写日志 → 客户端进程在跑、UI 登录态显示成功。
+- 10:28:56 / 10:29:00 出现 "User Risk Control Logout success"（风控登出），此后无重登记录。
+- 两实例 userdata\log 下均无 XtMiniQmt* 日志（miniQMT 服务日志缺失），XtItClient 进程仍在
+  （10/26 09:33 的旧进程 PID 10136 与今日 08:52 启动的两个新进程并存）。
+- 连接在 query_stock_trades 之前即失败（connect rc=-1），未进入 10 秒守护超时路径，未绕过超时保护。
+- 分界证据（历史归档 connected / deals / orders）：
+  10/16 True/0/0、10/19 True/0/2、10/20 True/0/1、10/21 True/0/0、10/22 True/0/28、10/23 True/0/20；
+  10/26 False(rc=-1)/0/0、10/27 False(rc=-1)/0/0。
+  即 10/23 及以前连接正常（含午休 10/16 11:47、10/19 11:54 两次 deals=0），10/26 起连接失败。
+
+四、核心结论（连续竞价时段 deals 是否非空）
+- 本次无法判定：连续竞价时段（13:07）采集在连接阶段即失败，deals=0 是"未连接"的结果，
+  既不构成"成交明细盘中可用"的证据，也不构成"API 级限制"的证据。
+- 既往 3 次非空判定样本（2026-10-16 盘后/10-19 午休×2）也全部是"非连续竞价时段"样本，
+  因此"挂起降级致空"与"API 级限制"两种假设目前都无法被现有数据证伪。
+- 判定标准不变：连接恢复后于连续竞价时段重跑 qmt_account_metrics.py，
+  deals 非空 = 成交明细盘中可用（此前为空只是非竞价时段挂起）；
+  仍为空 = API 级限制，改用 query_stock_orders 中 status=56 的委托反推成交。
+- 待办（需人工，本次未执行）：恢复 QMT 交易登录 / miniQMT 服务后于 13:00-15:00 重跑复核；
+  连带提示：10/26-10/27 连接失败期间，依赖 xtquant 的外部只读/换仓任务可能同样受影响，建议人工核对。
+
+红线遵守：全程只读，未下单、未改策略源码/配置/构建产物/定时任务、未绕过脚本超时保护。
+[MODEL-DEGRADE] 步骤2（采集）重试 1 次后仍 exit=1（connect rc=-1）。
+[MODEL-DEGRADE] 步骤3核心判据（deals 非空与否）未执行，仅交付连接失败根因诊断。

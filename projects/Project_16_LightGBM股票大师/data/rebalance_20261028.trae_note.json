@@ -1,0 +1,59 @@
+{
+  "date": "20261028",
+  "session": "开盘实时复核与每日换仓执行（TRAE 09:50 主任务）",
+  "written_at": "2026-10-28 09:57:00",
+  "steps_done": [
+    "step0-1 交易日门禁: is_trade_day.py --json 退出码0（20261028 交易日，reason=默认交易日）",
+    "step0-2 幂等前置检查: data/rebalance_20261028.json 不存在、data/schedules/rebalance_daily_guard_20261028.lock 不存在 → 双标记均无，判定今日换仓未执行，进入正常 step1→5",
+    "step1 候选: feature_panel_v3.parquet（10-28 01:25 刷新）trade_date 最大值 D=20261023；data/selections/20261023_model_top10.csv 存在非空（9 只, trade_date=20261023, 10-23 16:51 盘后 deploy 产物）→ 直接用作候选，跳过 deploy_predict",
+    "step1 取数复核: scripts/collect_v13_review_20261028.py 跑通（腾讯基础行情 9/9 + 东财扩展 9/9 + F5 9/9 + F3 9/9，errors=0），data/tdx_review.json 顶层 date=20261028（日期锚自查通过）",
+    "step1 清单: review_full.py --candidates data/selections/20261023_model_top10.csv → data/selections/20261028_selection_full.csv（exit 0），6 只 pass：金诚信73.5 / 招商轮船72.0 / 兆易创新66.5 / 松霖科技65.5 / 江西铜业61.5 / 赣锋锂业59.5",
+    "step2 T档: market_tier.py --json → hs300_pct=0.7682, tier=2, top=2, missing=false, source=tencent",
+    "step3 首跑: python rebalance_daily.py --date 20261028 --top 2 --live → 退出码1"
+  ],
+  "anomalies": [
+    {
+      "item": "step3 --live 首跑失败：连接 miniQMT 失败（未产生任何委托）",
+      "detail": "traceback: rebalance_daily.py line778 main → line439 _connect raise RuntimeError('连接 miniQMT 失败')（trader.connect() 返回 -1）；行情侧 xtdata get_full_tick 报 '无法连接行情服务！'，603979/601872/603986/603992/600362 取价失败全部跳过。stdout 同时打印『无策略持仓（QMT 与成交记录均无），本日只做买入计划』，卖出段与目标调整段均为空表 → 本次运行零委托、零成交。",
+      "evidence": [
+        "首跑 stdout/traceback（09:51 前后）",
+        "只读连接复测1: _verify_miniqmt_conn.py → import xtquant OK / trader.start() OK / connect() = -1 (3.0s) → CONNECT_FAIL",
+        "只读连接复测2（间隔10s后）: connect() = -1 仍失败（重试1次）",
+        "XtItClient 进程存在: PID10136 (D:\\国金QMT交易端模拟, 10-26 09:33 启动)、PID16068 (同目录 'reboot', 10-28 08:52 启动)、PID10068 (D:\\QMT交易端模拟 'reboot', 10-28 08:52, 非本账户)",
+        "userdata_mini 活性: D:\\国金QMT交易端模拟\\userdata_mini 最新写入 down_queue_* 2026-10-28 09:52:37（客户端进程活跃，但交易外部通道 connect 仍 rc=-1）",
+        "data/qmt_trade_log.csv 今日(2026-10-28)记录数 = 0 → 确认零委托落账",
+        "data/rebalance_20261028.json 不存在；data/rebalance_live.lock 无残留"
+      ],
+      "root_cause": "已知环境故障延续（10-26 起）。results/QMT沙箱探针报告复审与miniQMT影响_20261027.md 已查明：D:\\国金QMT交易端模拟\\bin.x64\\ 下已无 XtMiniQmt.exe（仅 D:\\QMT交易端模拟 存在 XtMiniQmt.exe 2.1.19.200），miniQMT 外部通道在 67014907 客户端层面被移除，userdata_mini 日志终止于 10-26 09:55 → 67014907 账户的 xtquant 外部通道不可达属客户端侧问题，脚本层无法修复，需人工介入。"
+    },
+    {
+      "item": "plan json 缺失（data/rebalance_20261028.json）",
+      "detail": "4a 只读诊断5步：①退出码1、traceback=_connect RuntimeError；②xtquant 连接 rc=-1 已复现3次（首跑1次+复测2次）；③候选就绪（20261028_selection_full.csv 已生成、candidates_asof 留档正常、data/tdx_review.json 日期=今日）；④T=2/--top 2 正确传入；⑤②不正常 → 根因指向 miniQMT 连接。未补写任何 json、未重跑 --live（4a 硬规则）。"
+    },
+    {
+      "item": "候选口径落后 3 个交易日",
+      "detail": "feature_panel_v3.parquet 于 10-28 01:25 刷新后 trade_date 最大值仍为 2026-10-23，10-26/10-27 收盘数据未入 panel；候选与 10-26、10-27 同源（20261023_model_top10.csv），按 10-14 以来惯例沿用。数据日落后仅影响买入口径，卖出链路本次因连接失败一并受阻。"
+    },
+    {
+      "item": "review_full 预警（均不阻断）",
+      "detail": "①行业自算信号日 20261023 距今 lag=5 超界(0~4) → 跳过 tushare_source；②9 只候选 F5 板块双源分类口径不同（东财申万 vs sina 行业），无同名板块可对拍，仅预警；③F2 主源=Tushare moneyflow 本地快照 2026-10-27（滞后1天≤2）为权威口径。"
+    },
+    {
+      "item": "数据源与数据面：本次无降级故障",
+      "detail": "腾讯/东财 curl 均 OPEN 可用，collect 脚本 errors=0，未触发熔断。"
+    }
+  ],
+  "actions_taken": [
+    "未补写 plan json / executed_live / candidate_* 任何字段",
+    "未重跑 rebalance_daily.py --live（4a 硬规则）",
+    "连接层按降级条款重试1次（间隔10秒）仍 rc=-1（累计 3 次连接失败）",
+    "零委托确认：qmt_trade_log.csv 今日 0 行 + 脚本 stdout 卖出/调整段为空",
+    "本文件落盘证据；推人工核对告警卡"
+  ],
+  "pending": [
+    "miniQMT（D:\\国金QMT交易端模拟）通道恢复需人工核查：XtMiniQmt.exe 是否被移除/需重装客户端、账号 67014907 登录与权限状态；10-26 报错曾见 status=23『请联系券商开通对应权限』",
+    "恢复后可人工重试一次 --live（幂等由 executed_live 标记与 10:05 Windows guard 守护）",
+    "今日换仓在通道恢复前未执行；当前策略持仓按成交记录推算为 0 只，故本次阻塞未造成『该卖未卖』风险（真实持仓仍需 QMT 只读查询确认，而该查询同样依赖 connect）",
+    "10:05 Windows 兜底任务 rebalance_daily_guard 将再次尝试，预期同样 rc=-1，其日志见 data/schedules/rebalance_daily_guard_20261028_*.log"
+  ]
+}

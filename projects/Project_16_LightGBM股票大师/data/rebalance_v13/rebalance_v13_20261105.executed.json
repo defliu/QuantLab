@@ -1,0 +1,59 @@
+{
+  "date": "20261105",
+  "account_id": "67014907",
+  "capital": 83611.93,
+  "tier": 2,
+  "eff_top": 5,
+  "orders": [
+    {
+      "action": "SELL",
+      "code": "603558.SH",
+      "vol": 1200,
+      "price": 11.64,
+      "reason": "减仓超配"
+    },
+    {
+      "action": "BUY",
+      "code": "600489.SH",
+      "vol": 1300,
+      "price": 20.91,
+      "reason": "新晋"
+    },
+    {
+      "action": "BUY",
+      "code": "600546.SH",
+      "vol": 2400,
+      "price": 11.2,
+      "reason": "新晋"
+    }
+  ],
+  "stop_watch": [
+    {
+      "code": "603165.SH",
+      "vol": 3400,
+      "cost": 11.79,
+      "buy_date": "20261104",
+      "held_days": 1,
+      "armed": false
+    },
+    {
+      "code": "603558.SH",
+      "vol": 3500,
+      "cost": 11.52,
+      "buy_date": "20261104",
+      "held_days": 1,
+      "armed": false
+    }
+  ],
+  "selection_sha256": "6a2b139e4ef939ba9284bb1634abb323aea6e10be66c00724ee98481a2c973b7",
+  "degraded": "",
+  "note": "v13 plan-only：供内置执行壳（passorder），未下单",
+  "_snapshot": {
+    "snapshot_of": "rebalance_v13_20261105.plan.json",
+    "first_written_at": "2026-11-05 09:42:07",
+    "signal_id_sha8": "70cd0350",
+    "strategy": "v13",
+    "date": "20261105",
+    "account_id": "67014907"
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "date": "20261027",
+  "account_id": "67014907",
+  "capital": 93501.0,
+  "pool": [
+    {
+      "code": "603986.SH",
+      "total": 69.5
+    },
+    {
+      "code": "603529.SH",
+      "total": 64.5
+    },
+    {
+      "code": "300223.SZ",
+      "total": 64.5
+    },
+    {
+      "code": "002738.SZ",
+      "total": 64.5
+    }
+  ],
+  "ledger": {},
+  "note": "g2 候选池 4 只（红线 60）",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\g2\\20261027_g2_top10.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261027",
+  "candidate_rows": 4,
+  "candidate_rows_raw": 4,
+  "candidate_sha256": "761b90c22c54922982ba58b49a4ca773cecc7df8b38c1d6b59ecc4c2c3106303",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2\\candidates_asof\\20261027_761b90c2_20261027_g2_top10.csv",
+  "hold_days": 15,
+  "hold_dates": {},
+  "sells": [],
+  "buys": [
+    {
+      "code": "603986.SH",
+      "vol": 100,
+      "price": 279.69,
+      "held": 0,
+      "target_vol": 100,
+      "total": 69.5
+    },
+    {
+      "code": "603529.SH",
+      "vol": 1500,
+      "price": 19.53,
+      "held": 0,
+      "target_vol": 1500,
+      "total": 64.5
+    },
+    {
+      "code": "300223.SZ",
+      "vol": 300,
+      "price": 99.88,
+      "held": 0,
+      "target_vol": 300,
+      "total": 64.5
+    }
+  ],
+  "skips": [],
+  "hs300_pct": 0.0258,
+  "tier": 2,
+  "deploy_pct": 0.98,
+  "target_value": 30543.66,
+  "written": false,
+  "hold_dates_preview": {
+    "603986.SH": "20261027",
+    "603529.SH": "20261027",
+    "300223.SZ": "20261027"
+  },
+  "orders": [
+    {
+      "action": "BUY",
+      "code": "603986.SH",
+      "vol": 100,
+      "price": 279.69,
+      "reason": "g2选股Top1(total=69.5)",
+      "strategy_order_id": "P16_20261027_0001"
+    },
+    {
+      "action": "BUY",
+      "code": "603529.SH",
+      "vol": 1500,
+      "price": 19.53,
+      "reason": "g2选股Top2(total=64.5)",
+      "strategy_order_id": "P16_20261027_0002"
+    },
+    {
+      "action": "BUY",
+      "code": "300223.SZ",
+      "vol": 300,
+      "price": 99.88,
+      "reason": "g2选股Top3(total=64.5)",
+      "strategy_order_id": "P16_20261027_0003"
+    }
+  ]
+}

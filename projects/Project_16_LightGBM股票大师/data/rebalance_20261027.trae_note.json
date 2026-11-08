@@ -1,0 +1,61 @@
+{
+  "date": "20261027",
+  "session": "开盘实时复核与每日换仓执行（TRAE 09:45 主任务）",
+  "written_at": "2026-10-27 09:58:00",
+  "steps_done": [
+    "step0-1 交易日门禁: is_trade_day.py --json 退出码0（20261027 交易日）",
+    "step0-2 幂等前置检查: data/rebalance_20261027.json 不存在、data/schedules/rebalance_daily_guard_20261027.lock 不存在 → 双标记均无，判定今日换仓未执行",
+    "step1 候选: D_model_top10.csv 断更（停留 20260929，10-14 以来惯例如旧），改用面板最新日 D=20261023 的 20261023_model_top10.csv（9 只, trade_date=20261023）",
+    "step1 取数复核: scripts/collect_v13_review_20261027.py 跑通，data/tdx_review.json 顶层 date=20261027（日期锚自查通过），9/9 候选覆盖",
+    "step1 清单: review_full.py --candidates data/selections/20261023_model_top10.csv → data/selections/20261027_selection_full.csv（exit 0）",
+    "step2 T档: market_tier.py --json → hs300_pct=-0.2286, tier=2, top=2, source=tencent",
+    "step3 首跑: python rebalance_daily.py --date 20261027 --top 2 --live → 退出码1"
+  ],
+  "anomalies": [
+    {
+      "item": "step3 --live 首跑失败：连接 miniQMT 失败（未产生任何委托）",
+      "detail": "traceback: rebalance_daily.py line778 main → line439 _connect raise RuntimeError('连接 miniQMT 失败')（trader.connect() 返回 -1）；行情侧 xtdata get_full_tick 报 '无法连接行情服务！'，603992.SH 取价失败跳过。失败点在 sell/buy 下单循环（line787+）之前 → 本次运行零委托、零成交。",
+      "evidence": [
+        "首跑 stdout/traceback（09:50 前后）",
+        "只读连接复测1（09:52）: connect rc = -1；xtdata.get_full_tick 报 无法连接行情服务",
+        "只读连接复测2（间隔10s后）: connect rc = -1（重试1次仍失败）",
+        "XtItClient 进程存在: PID10136 (D:\\国金QMT交易端模拟, 10-26 09:33 启动) 与 PID10888 (同目录, 10-27 08:52 启动)，另有 D:\\QMT交易端模拟 PID19772（G2/其他端，非本任务）",
+        "data/rebalance_live.lock 无残留（锁未持有）"
+      ],
+      "root_cause": "miniQMT 客户端接口不可达（进程在跑但 xtquant connect rc=-1），疑似客户端未登录/极简模式接口未开放/同 userdata_mini 双实例冲突，属客户端侧问题，脚本层无法修复"
+    },
+    {
+      "item": "plan json 缺失（data/rebalance_20261027.json）",
+      "detail": "4a 只读诊断5步：①退出码1、traceback=_connect RuntimeError；②xtquant 连接 rc=-1 已复现2次；③候选文件就绪（20261027_selection_full.csv 已生成、candidates_asof 正常）；④T=2/--top 2 正确传入；⑤②不正常 → 根因指向 miniQMT 连接。未补写任何 json、未重跑 --live（4a 硬规则）。"
+    },
+    {
+      "item": "候选口径落后1个交易日",
+      "detail": "feature_panel_v3.parquet 于 10-27 01:27 刷新后 trade_date 最大值仍为 2026-10-23，10-26 收盘数据未入 panel；候选与昨日同源（20261023_model_top10.csv），按 10-14 以来惯例沿用。"
+    },
+    {
+      "item": "数据源降级：F5 板块双源对拍失败",
+      "detail": "review_full 交叉验证：东财mx板块查询2次空返回、mcp_tdx list tools failed（已 record fail）、sina-finance 无MCP工具、悟道 OPEN 熔断中按规则跳过 → 仅东财curl 单源，9 只候选 ok=false 仅预警，不阻断。F3 催化由 9:25 缓存补 catalyst。"
+    },
+    {
+      "item": "遗留：20261026 无 plan json",
+      "detail": "只读发现 data/rebalance_20261026.json 不存在，且 data/schedules/rebalance_daily_guard_20261026.lock 不存在（10:05 guard 也未留锁）→ 昨日换仓是否执行无法从本会话确认，仅记录待人工核查，本会话不处理。"
+    }
+  ],
+  "actions_taken": [
+    "未补写 plan json / executed_live / candidate_* 任何字段",
+    "未重跑 rebalance_daily.py --live（4a 硬规则）",
+    "连接层按降级条款重试1次（间隔10秒）仍 rc=-1；后续 10:00 只读复测仍 rc=-1（累计4次失败）",
+    "本文件落盘证据；09:55 已推人工核对告警卡（V1.3 plan json 缺失待查）"
+  ],
+  "guard_1005": {
+    "log": "data/schedules/rebalance_daily_guard_20261027_100502_172.log",
+    "result": "10:05:03 兜底启动，沪深300 -0.32% → T=2，--top 2 重跑 rebalance_daily --live 于 10:05:12 同样 exit=1（_connect raise 连接 miniQMT 失败，零下单），guard 未写锁（保留人工重试口），guard 已自推 error 卡（10:05:14 bot 私聊成功）",
+    "plan_json_after_guard": "仍缺失",
+    "lock_after_guard": "data/schedules/rebalance_daily_guard_20261027.lock 不存在"
+  },
+  "pending": [
+    "miniQMT（D:\\国金QMT交易端模拟）连接恢复需人工核查：客户端登录状态 / 极简模式 / 双实例冲突",
+    "10:05 Windows 兜底任务已执行但同样失败（见 guard_1005），guard 未写锁 → 恢复 QMT 后可人工重试一次 --live（幂等由 executed_live 标记守护）",
+    "今日换仓在 QMT 恢复前未执行；卖出侧账本推算持仓 301536.SZ（10-23 hold），真实持仓需 QMT 只读查询确认"
+  ]
+}

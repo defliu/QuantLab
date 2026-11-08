@@ -1,0 +1,423 @@
+{
+ "date": "20261104",
+ "generated_at": "2026-11-04 15:57:45",
+ "source": "xtquant sandbox-external read-only + multi-instance FormulaOutput log",
+ "instances": [
+  {
+   "key": "main",
+   "name": "主实例",
+   "log_dir": "D:\\国金QMT交易端模拟\\userdata\\log",
+   "accounts": [
+    "67014907"
+   ],
+   "query_via": "main"
+  },
+  {
+   "key": "second",
+   "name": "第二实例",
+   "log_dir": "D:\\QMT交易端模拟\\userdata\\log",
+   "accounts": [
+    "70180771"
+   ],
+   "query_via": "main"
+  }
+ ],
+ "account_strategies": {
+  "67014907": [
+   "V13",
+   "V2"
+  ],
+  "70180771": [
+   "G2I",
+   "ENSI"
+  ]
+ },
+ "strategy_label": {
+  "V13": "V1.3 风控",
+  "V2": "价值小盘V2",
+  "G2I": "G2 内产版",
+  "ENSI": "融合内产版"
+ },
+ "accounts": [
+  {
+   "account_id": "67014907",
+   "connected": false,
+   "asset": null,
+   "positions": [],
+   "deals": [],
+   "orders": [],
+   "error": "connect rc=-1",
+   "instance": "main"
+  },
+  {
+   "account_id": "70180771",
+   "connected": false,
+   "asset": null,
+   "positions": [],
+   "deals": [],
+   "orders": [],
+   "error": "connect rc=-1",
+   "instance": "second"
+  }
+ ],
+ "strategies": {
+  "V13": {
+   "fills": [],
+   "orders": [],
+   "positions": [],
+   "buy": 0,
+   "sell": 0,
+   "hold": null,
+   "build": "",
+   "heart": null,
+   "cost": 0.0,
+   "float_pnl": 0.0,
+   "market_value": 0.0
+  },
+  "V2": {
+   "fills": [],
+   "orders": [],
+   "positions": [],
+   "buy": 0,
+   "sell": 0,
+   "hold": null,
+   "build": "",
+   "heart": null,
+   "cost": 0.0,
+   "float_pnl": 0.0,
+   "market_value": 0.0
+  },
+  "G2I": {
+   "fills": [],
+   "orders": [],
+   "positions": [],
+   "buy": 0,
+   "sell": 0,
+   "hold": null,
+   "build": "20261104-084504",
+   "heart": {
+    "ts": "2026-11-04 14:59:35",
+    "hold": 0,
+    "cash": null,
+    "raw": "[P16G2I][HEART] 2026-11-04 14:59:35 date=20261104 pending=0 positions=0 risk_sold=0 risk_count=0 fills=0 slippage=0 passive=True\n[P16G2I][HOLD] 2026-11-04 14:59:35 n=0 -\n5 n=0 -"
+   },
+   "capital": 93501.0,
+   "cost": 0.0,
+   "float_pnl": 0.0,
+   "market_value": 0.0
+  },
+  "ENSI": {
+   "fills": [],
+   "orders": [],
+   "positions": [],
+   "buy": 0,
+   "sell": 0,
+   "hold": null,
+   "build": "",
+   "heart": null,
+   "capital": null,
+   "cost": 0.0,
+   "float_pnl": 0.0,
+   "market_value": 0.0
+  }
+ },
+ "log": {
+  "path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261104.log | D:\\QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261104.log",
+  "exists": true,
+  "builds": {
+   "G2X": "20261104-090931",
+   "V13X": "20261104-090932",
+   "G2I": "20261104-084504",
+   "G2XSBX": "20261103-155705"
+  },
+  "hearts": {
+   "G2I": {
+    "ts": "2026-11-04 14:59:35",
+    "hold": 0,
+    "cash": null,
+    "raw": "[P16G2I][HEART] 2026-11-04 14:59:35 date=20261104 pending=0 positions=0 risk_sold=0 risk_count=0 fills=0 slippage=0 passive=True\n[P16G2I][HOLD] 2026-11-04 14:59:35 n=0 -\n5 n=0 -"
+   }
+  },
+  "forbidden_io": 0,
+  "by_instance": {
+   "main": {
+    "name": "主实例",
+    "log_dir": "D:\\国金QMT交易端模拟\\userdata\\log",
+    "path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261104.log",
+    "exists": true,
+    "builds": {
+     "G2X": "20261104-090931",
+     "V13X": "20261104-090932"
+    },
+    "hearts": {},
+    "forbidden_io": 0
+   },
+   "second": {
+    "name": "第二实例",
+    "log_dir": "D:\\QMT交易端模拟\\userdata\\log",
+    "path": "D:\\QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261104.log",
+    "exists": true,
+    "builds": {
+     "G2I": "20261104-084504",
+     "G2XSBX": "20261103-155705"
+    },
+    "hearts": {
+     "G2I": {
+      "ts": "2026-11-04 14:59:35",
+      "hold": 0,
+      "cash": null,
+      "raw": "[P16G2I][HEART] 2026-11-04 14:59:35 date=20261104 pending=0 positions=0 risk_sold=0 risk_count=0 fills=0 slippage=0 passive=True\n[P16G2I][HOLD] 2026-11-04 14:59:35 n=0 -\n5 n=0 -"
+     }
+    },
+    "forbidden_io": 0
+   }
+  },
+  "holds": {
+   "G2X": {
+    "ts": "2026-11-04 14:30:50",
+    "n": 11,
+    "items": [
+     {
+      "code": "300223.SZ",
+      "vol": 100,
+      "can": 100,
+      "cost": 113.9919
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 100,
+      "can": 100,
+      "cost": 113.9919
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     }
+    ]
+   },
+   "V13X": {
+    "ts": "2026-11-04 14:30:50",
+    "n": 11,
+    "items": [
+     {
+      "code": "300223.SZ",
+      "vol": 100,
+      "can": 100,
+      "cost": 113.9919
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 100,
+      "can": 100,
+      "cost": 113.9919
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     },
+     {
+      "code": "300223.SZ",
+      "vol": 0,
+      "can": 0,
+      "cost": 0.0
+     }
+    ]
+   },
+   "G2XSBX": {
+    "ts": "2026-11-04 14:30:32",
+    "n": 9,
+    "items": [
+     {
+      "code": "300800.SZ",
+      "vol": 3700,
+      "can": 3700,
+      "cost": 8.1969
+     },
+     {
+      "code": "300800.SZ",
+      "vol": 3700,
+      "can": 3700,
+      "cost": 8.1969
+     },
+     {
+      "code": "300800.SZ",
+      "vol": 3700,
+      "can": 3700,
+      "cost": 8.1969
+     },
+     {
+      "code": "300800.SZ",
+      "vol": 3700,
+      "can": 3700,
+      "cost": 8.1969
+     },
+     {
+      "code": "300800.SZ",
+      "vol": 3700,
+      "can": 3700,
+      "cost": 8.1969
+     },
+     {
+      "code": "300800.SZ",
+      "vol": 3700,
+      "can": 3700,
+      "cost": 8.1969
+     },
+     {
+      "code": "300800.SZ",
+      "vol": 3700,
+      "can": 3700,
+      "cost": 8.1969
+     },
+     {
+      "code": "300800.SZ",
+      "vol": 3700,
+      "can": 3700,
+      "cost": 8.1969
+     },
+     {
+      "code": "300800.SZ",
+      "vol": 3700,
+      "can": 3700,
+      "cost": 8.1969
+     }
+    ]
+   }
+  },
+  "fills": {
+   "V13X": [
+    {
+     "ts": "2026-11-04 09:46:11",
+     "code": "603165.SH",
+     "action": "BUY",
+     "vol": 3400,
+     "price": 11.79
+    }
+   ]
+  }
+ },
+ "unattributed": {
+  "deals": [],
+  "positions": []
+ },
+ "version_slice": {
+  "inprod_build": {},
+  "legacy_build": {
+   "G2I": "20261104-084504"
+  },
+  "slice": {
+   "G2I": {
+    "version": "legacy",
+    "build": "20261104-084504",
+    "baseline_date": "20261019",
+    "baseline_capital": 95399.82,
+    "current_capital": 93501.0,
+    "pnl_since_baseline": -1898.82,
+    "return_since_baseline": -0.019904
+   },
+   "ENSI": {
+    "version": "legacy",
+    "build": "",
+    "baseline_date": "20261019",
+    "baseline_capital": 87239.58,
+    "current_capital": null,
+    "pnl_since_baseline": null,
+    "return_since_baseline": null
+   }
+  }
+ }
+}

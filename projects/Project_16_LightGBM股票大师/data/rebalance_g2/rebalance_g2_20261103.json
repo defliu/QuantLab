@@ -1,0 +1,61 @@
+{
+  "date": "20261103",
+  "account_id": "67014907",
+  "capital": 93501.0,
+  "pool": [],
+  "ledger": {
+    "603529.SH": {
+      "vol": 800,
+      "cost": 19.2662,
+      "src": "trade_log"
+    },
+    "300223.SZ": {
+      "vol": 100,
+      "cost": 113.83,
+      "src": "trade_log"
+    },
+    "603986.SH": {
+      "vol": 100,
+      "cost": 258.95,
+      "src": "trade_log"
+    }
+  },
+  "note": "g2 候选数据日 20261102 落后于增量库最新日 20261023（09:25 候选生成失败？），宁缺毋滥中止，绝不用过期候选",
+  "candidate_file": null,
+  "candidate_loader": "none",
+  "candidate_data_date": null,
+  "candidate_rows": 0,
+  "candidate_rows_raw": 0,
+  "candidate_sha256": null,
+  "candidate_asof": null,
+  "hold_days": 15,
+  "hold_dates": {
+    "603529.SH": "20261030",
+    "300223.SZ": "20261030"
+  },
+  "sells": [],
+  "buys": [],
+  "skips": [
+    {
+      "code": "603529.SH",
+      "vol": 800,
+      "reason": "持有未满15日(20261030起,已2日,日历OK)"
+    },
+    {
+      "code": "300223.SZ",
+      "vol": 100,
+      "reason": "持有未满15日(20261030起,已2日,日历OK)"
+    },
+    {
+      "code": "603986.SH",
+      "vol": 100,
+      "reason": "建仓日缺失，fail-safe 跳过卖出（防误清仓）"
+    }
+  ],
+  "hs300_pct": -0.1972,
+  "tier": 2,
+  "deploy_pct": 0.98,
+  "written": true,
+  "_plan_only": false,
+  "orders": []
+}

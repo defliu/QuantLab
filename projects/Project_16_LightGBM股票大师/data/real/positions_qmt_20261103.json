@@ -1,0 +1,100 @@
+{
+  "date": "20261103",
+  "generated_at": "2026-11-03 16:50:00",
+  "source": "exec_shell POS self-report（FormulaOutput）",
+  "found": true,
+  "models": {
+    "STRATEGY_P16_G2_EXEC": {
+      "client": "D:\\国金QMT交易端模拟",
+      "ts": "2026-11-03 14:55:26",
+      "n": 3,
+      "positions": {
+        "300223.SZ": {
+          "vol": 100,
+          "can": 100,
+          "cost": 113.99
+        },
+        "603529.SH": {
+          "vol": 800,
+          "can": 800,
+          "cost": 19.2894
+        },
+        "603986.SH": {
+          "vol": 100,
+          "can": 100,
+          "cost": 259.1897
+        }
+      },
+      "err": ""
+    },
+    "STRATEGY_P16_V13_EXEC": {
+      "client": "D:\\国金QMT交易端模拟",
+      "ts": "2026-11-03 14:55:26",
+      "n": 3,
+      "positions": {
+        "300223.SZ": {
+          "vol": 100,
+          "can": 100,
+          "cost": 113.99
+        },
+        "603529.SH": {
+          "vol": 800,
+          "can": 800,
+          "cost": 19.2894
+        },
+        "603986.SH": {
+          "vol": 100,
+          "can": 100,
+          "cost": 259.1897
+        }
+      },
+      "err": ""
+    },
+    "STRATEGY_P16_G2_SELFCONTAINED": {
+      "client": "D:\\QMT交易端模拟",
+      "ts": "2026-11-03 13:30:11",
+      "n": 3,
+      "positions": {
+        "300800.SZ": {
+          "vol": 3700,
+          "can": 3700,
+          "cost": 8.1969
+        },
+        "301202.SZ": {
+          "vol": 1000,
+          "can": 1000,
+          "cost": 29.4512
+        },
+        "603529.SH": {
+          "vol": 300,
+          "can": 300,
+          "cost": 19.145
+        }
+      },
+      "err": ""
+    },
+    "STRATEGY_P16_G2_EXEC_SBX": {
+      "client": "D:\\QMT交易端模拟",
+      "ts": "2026-11-03 13:30:11",
+      "n": 3,
+      "positions": {
+        "300800.SZ": {
+          "vol": 3700,
+          "can": 3700,
+          "cost": 8.1969
+        },
+        "301202.SZ": {
+          "vol": 1000,
+          "can": 1000,
+          "cost": 29.4512
+        },
+        "603529.SH": {
+          "vol": 300,
+          "can": 300,
+          "cost": 19.145
+        }
+      },
+      "err": ""
+    }
+  }
+}

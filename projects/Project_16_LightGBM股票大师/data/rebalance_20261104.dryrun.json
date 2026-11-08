@@ -1,0 +1,38 @@
+{
+  "date": "20261104",
+  "target": [
+    {
+      "code": "603558.SH",
+      "name": "健盛集团",
+      "total": 62.0,
+      "prob": 0.7553
+    },
+    {
+      "code": "603165.SH",
+      "name": "荣晟环保",
+      "total": 58.5,
+      "prob": 0.7209
+    }
+  ],
+  "strategy_capital": 83611.93,
+  "target_value_each": 40969.85,
+  "tier": 5,
+  "eff_top": 5,
+  "sell": [],
+  "buy": [],
+  "trim": [],
+  "hold": [
+    "603165.SH",
+    "603558.SH"
+  ],
+  "locked": [],
+  "selection_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\20261104_selection_full.csv",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\20261104_selection_full.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261104",
+  "candidate_rows": 2,
+  "candidate_rows_raw": 10,
+  "candidate_sha256": "5a9eeda630243dbb2b0d461e7a4081c95e63498f9bcbab6da4fd8a5a54ab3ce9",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\candidates_asof\\20261104_5a9eeda6_20261104_selection_full.csv",
+  "degraded": ""
+}

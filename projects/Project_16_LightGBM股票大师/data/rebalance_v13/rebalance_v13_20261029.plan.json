@@ -1,0 +1,19 @@
+{
+  "date": "20261029",
+  "account_id": "67014907",
+  "capital": 83611.93,
+  "tier": 1,
+  "eff_top": 1,
+  "orders": [
+    {
+      "action": "BUY",
+      "code": "603986.SH",
+      "vol": 100,
+      "price": 278.04,
+      "reason": "新晋"
+    }
+  ],
+  "selection_sha256": "fc0a3be60a14da5f30f1f380e6293d758dc17734511a6f78099ec8f265acdf50",
+  "degraded": "",
+  "note": "v13 plan-only：供内置执行壳（passorder），未下单"
+}

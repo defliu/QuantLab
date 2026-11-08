@@ -1,0 +1,29 @@
+{
+  "date": "20261026",
+  "target": [
+    {
+      "code": "603992.SH",
+      "name": "松霖科技",
+      "total": 61.5,
+      "prob": 0.6444
+    }
+  ],
+  "strategy_capital": 83611.93,
+  "target_value_each": 81939.69,
+  "tier": 5,
+  "eff_top": 5,
+  "sell": [],
+  "buy": [],
+  "trim": [],
+  "hold": [],
+  "locked": [],
+  "selection_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\20261026_selection_full.csv",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\20261026_selection_full.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261026",
+  "candidate_rows": 1,
+  "candidate_rows_raw": 9,
+  "candidate_sha256": "729d5f580158cedd4b86ac66f7ae6bb3e4b520e9a702ec80ae275ac6acc26027",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\candidates_asof\\20261026_729d5f58_20261026_selection_full.csv",
+  "degraded": ""
+}

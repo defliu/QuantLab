@@ -1,0 +1,29 @@
+【Project_16 V1.3 开盘复核与换仓·2026-10-27（周二）】
+
+① 交易日门禁：PASS（is_trade_day 退出码0，20261027 交易日）
+② 幂等前置检查：rebalance_20261027.json 与当日 guard lock 均不存在 → 判定今日未执行，进入正常流程
+
+③ 大盘风控：沪深300 实时 -0.23%（09:50，腾讯行情）→ T=2 正常满仓（--top 2）
+   注：10:05 兜底时读数 -0.32%，同为 T=2
+
+④ 候选与清单：
+   · D_model_top10.csv 持续断更（停留 20260929），沿用 10-14 以来惯例，改用面板最新日 D=20261023 的 20261023_model_top10.csv（9 只，trade_date=20261023）
+   · ⚠️ 面板凌晨刷新后 D 仍为 20261023（10-26 收盘数据未入 panel），候选口径落后 1 个交易日
+   · 实时复核取数 9/9 覆盖，tdx_review.json date=20261027（日期锚自查通过）
+   · 清单：data/selections/20261027_selection_full.csv（复核后唯一通过者：603992 松霖科技 63.5 分）
+   · F2 主源=Tushare T-1 本地（moneyflow 权威口径，快照 2026-10-26，滞后1天≤2）
+   · ⚠️ 数据源降级：F5 板块双源对拍失败（东财mx空返回/mcp_tdx失败/悟道熔断中）→ 仅东财curl单源，9只 ok=false 仅预警
+
+⑤ 换仓执行：❌ 未执行（零下单零成交）
+   · 09:50 首跑 rebalance_daily.py --date 20261027 --top 2 --live → exit=1：_connect raise「连接 miniQMT 失败」
+   · 只读复测 4 次 connect rc=-1（含间隔10s重试），行情服务报「无法连接行情服务」
+   · XtItClient 进程在跑（D:\国金QMT交易端模拟 PID10136/10888）但接口不可达，疑似未登录/极简模式未开/双实例冲突
+   · 10:05 Windows 兜底任务同样 exit=1（同根因），guard 已自推 error 卡且未写锁（保留人工重试口）
+   · 未补写 plan json、未重跑 --live（4a 硬规则）；plan json 缺失已推「V1.3 plan json 缺失待查」warn 卡（09:55）
+
+⑥ 待人工处理：
+   1) 恢复 miniQMT 连接（登录/极简模式/双实例核查）后，可人工重试一次 --live（幂等由 executed_live 守护）
+   2) 核对 20261026：昨日也无 plan json 且无 guard lock，换仓是否执行待查
+   3) 证据链：data/rebalance_20261027.trae_note.json
+
+（F2 主源=Tushare T-1 本地）

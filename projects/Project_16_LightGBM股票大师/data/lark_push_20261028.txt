@@ -1,0 +1,24 @@
+【V1.3 开盘实时复核与每日换仓】2026-10-28（周三）09:58
+
+① 交易日门禁：是交易日（is_trade_day 退出码0）｜幂等前置检查：plan json 与 guard lock 双标记均无 → 判定今日未执行，进入正常流程
+
+② 大盘风控结论：沪深300 实时 +0.7682% → tier=2 满仓档（--top 2，source=腾讯 qt.gtimg.cn，未人工改判）
+
+③ 候选与清单：
+   · 数据最新日 D=20261023（feature_panel_v3 今日 01:25 刷新后仍未入 10-26/10-27 收盘数据，候选口径落后3个交易日，按惯例沿用）
+   · 候选源：data/selections/20261023_model_top10.csv（9只，盘后 deploy 产物）→ 未重跑 deploy_predict
+   · 复核清单：data/selections/20261028_selection_full.csv 生成成功，6 只 pass
+     金诚信73.5 / 招商轮船72.0 / 兆易创新66.5 / 松霖科技65.5 / 江西铜业61.5 / 赣锋锂业59.5
+   · 【F2 主源=Tushare T-1 本地】moneyflow 本地快照 2026-10-27（滞后1天≤2）为权威口径；腾讯+东财取数 errors=0，无熔断
+
+④ 买入/卖出清单：无（换仓未执行）
+   未买原因：rebalance_daily.py --date 20261028 --top 2 --live 首跑 exit=1，_connect 抛「连接 miniQMT 失败」（trader.connect rc=-1，复测2次含间隔10s重试均 -1），xtdata 报「无法连接行情服务」→ 下单通道不可达，本次零委托、零成交
+   卖出：按成交记录推算策略持仓 0 只，无到期需卖，故本次阻塞未造成「该卖未卖」风险
+   根因（已知，10-26 起延续）：D:\国金QMT交易端模拟\bin.x64 已无 XtMiniQmt.exe，67014907 外部通道被移除，属客户端侧问题，脚本层无法修复
+
+⑤ 换仓执行：❌ 未执行（零下单零成交）
+   · data/rebalance_20261028.json 缺失，4a 五步只读诊断已走完，未补写任何 json、未重跑 --live
+   · 证据与遗留事项已落 data/rebalance_20261028.trae_note.json
+   · 已推人工核对告警卡「V1.3 plan json 缺失待查」（09:55 bot 私聊成功）
+
+⑥ 待人工：恢复 miniQMT 通道（客户端重装 XtMiniQmt / 账号67014907登录与权限，10-26 曾见 status=23 请联系券商开通权限）后可重试一次 --live（幂等由 executed_live + 10:05 Windows 兜底任务守护）；10:05 兜底预期同样 rc=-1，日志见 data/schedules/rebalance_daily_guard_20261028_*.log

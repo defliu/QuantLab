@@ -1,0 +1,35 @@
+{
+  "date": "20261029",
+  "target": [
+    {
+      "code": "603986.SH",
+      "name": "兆易创新",
+      "total": 62.5,
+      "prob": 0.5793
+    },
+    {
+      "code": "600362.SH",
+      "name": "江西铜业",
+      "total": 59.5,
+      "prob": 0.5782
+    }
+  ],
+  "strategy_capital": 83611.93,
+  "target_value_each": 40969.85,
+  "tier": 5,
+  "eff_top": 5,
+  "sell": [],
+  "buy": [],
+  "trim": [],
+  "hold": [],
+  "locked": [],
+  "selection_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\20261029_selection_full.csv",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\20261029_selection_full.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261029",
+  "candidate_rows": 2,
+  "candidate_rows_raw": 9,
+  "candidate_sha256": "fc0a3be60a14da5f30f1f380e6293d758dc17734511a6f78099ec8f265acdf50",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\candidates_asof\\20261029_fc0a3be6_20261029_selection_full.csv",
+  "degraded": ""
+}

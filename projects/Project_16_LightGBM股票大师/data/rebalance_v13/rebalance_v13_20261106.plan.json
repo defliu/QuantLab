@@ -1,0 +1,74 @@
+{
+  "date": "20261106",
+  "account_id": "67014907",
+  "capital": 83704.92,
+  "tier": 0,
+  "eff_top": 0,
+  "orders": [
+    {
+      "action": "SELL",
+      "code": "603165.SH",
+      "vol": 3400,
+      "price": 11.77,
+      "reason": "T0_LIQUIDATE"
+    },
+    {
+      "action": "SELL",
+      "code": "603558.SH",
+      "vol": 2300,
+      "price": 11.5,
+      "reason": "T0_LIQUIDATE"
+    },
+    {
+      "action": "SELL",
+      "code": "600546.SH",
+      "vol": 2400,
+      "price": 11.04,
+      "reason": "T0_LIQUIDATE"
+    },
+    {
+      "action": "SELL",
+      "code": "600489.SH",
+      "vol": 1300,
+      "price": 21.18,
+      "reason": "T0_LIQUIDATE"
+    }
+  ],
+  "stop_watch": [
+    {
+      "code": "603165.SH",
+      "vol": 3400,
+      "cost": 11.79,
+      "buy_date": "20261104",
+      "held_days": 2,
+      "armed": true
+    },
+    {
+      "code": "603558.SH",
+      "vol": 2300,
+      "cost": 11.52,
+      "buy_date": "20261104",
+      "held_days": 2,
+      "armed": true
+    },
+    {
+      "code": "600546.SH",
+      "vol": 2400,
+      "cost": 11.2,
+      "buy_date": "20261105",
+      "held_days": 1,
+      "armed": false
+    },
+    {
+      "code": "600489.SH",
+      "vol": 1300,
+      "cost": 20.97,
+      "buy_date": "20261105",
+      "held_days": 1,
+      "armed": false
+    }
+  ],
+  "selection_sha256": "c079caf438030e9a3bb74eb5ad2bb740b2b591c3be09567940d8564598a67b5d",
+  "degraded": "",
+  "note": "v13 plan-only：供内置执行壳（passorder），未下单"
+}

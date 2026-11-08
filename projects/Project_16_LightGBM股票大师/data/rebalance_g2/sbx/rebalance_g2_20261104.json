@@ -1,0 +1,93 @@
+{
+  "date": "20261104",
+  "account_id": "70180771",
+  "capital": 20000.0,
+  "pool": [
+    {
+      "code": "002709.SZ",
+      "total": 69.5
+    }
+  ],
+  "ledger": {
+    "603529.SH": {
+      "vol": 800,
+      "cost": 19.2662,
+      "src": "trade_log"
+    },
+    "300223.SZ": {
+      "vol": 100,
+      "cost": 113.83,
+      "src": "trade_log"
+    },
+    "603986.SH": {
+      "vol": 100,
+      "cost": 258.95,
+      "src": "trade_log"
+    }
+  },
+  "note": "[sbx-mirror] 由 rebalance_g2_20261104.plan.json 按 0.214 缩放；仅验证执行链路，不计前向业绩",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\g2\\20261104_g2_top10.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261104",
+  "candidate_rows": 1,
+  "candidate_rows_raw": 1,
+  "candidate_sha256": "dba81dfe23d32c27480b54499b9e9ced0208bc1fd53b006b032267b3b74f0fc0",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2\\candidates_asof\\20261104_dba81dfe_20261104_g2_top10.csv",
+  "hold_days": 15,
+  "hold_dates": {
+    "300223.SZ": "20261030",
+    "603529.SH": "20261030",
+    "603986.SH": "20261102"
+  },
+  "stop_watch": [
+    {
+      "code": "603529.SH",
+      "vol": 100,
+      "cost": 19.2662,
+      "buy_date": "20261030",
+      "held_days": 3,
+      "armed": true
+    }
+  ],
+  "sells": [],
+  "buys": [],
+  "skips": [
+    {
+      "code": "603529.SH",
+      "vol": 800,
+      "reason": "持有未满15日(20261030起,已3日,日历OK)"
+    },
+    {
+      "code": "300223.SZ",
+      "vol": 100,
+      "reason": "持有未满15日(20261030起,已3日,日历OK)"
+    },
+    {
+      "code": "603986.SH",
+      "vol": 100,
+      "reason": "持有未满15日(20261102起,已2日,日历OK)"
+    }
+  ],
+  "hs300_pct": 0.3335,
+  "tier": 2,
+  "deploy_pct": 0.98,
+  "written": false,
+  "_plan_only": true,
+  "orders": [],
+  "mirror": {
+    "from": "rebalance_g2_20261104.plan.json",
+    "ratio": 0.2139,
+    "dropped": [
+      {
+        "code": "300223.SZ",
+        "reason": "缩放到 0 股",
+        "vol": 100
+      },
+      {
+        "code": "603986.SH",
+        "reason": "缩放到 0 股",
+        "vol": 100
+      }
+    ]
+  }
+}

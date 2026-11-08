@@ -1,0 +1,219 @@
+{
+ "date": "20261029",
+ "generated_at": "2026-10-29 15:39:05",
+ "source": "xtquant sandbox-external read-only + multi-instance FormulaOutput log",
+ "instances": [
+  {
+   "key": "main",
+   "name": "主实例",
+   "log_dir": "D:\\国金QMT交易端模拟\\userdata\\log",
+   "accounts": [
+    "67014907"
+   ],
+   "query_via": "main"
+  },
+  {
+   "key": "second",
+   "name": "第二实例",
+   "log_dir": "D:\\QMT交易端模拟\\userdata\\log",
+   "accounts": [
+    "70180771"
+   ],
+   "query_via": "main"
+  }
+ ],
+ "account_strategies": {
+  "67014907": [
+   "V13",
+   "V2"
+  ],
+  "70180771": [
+   "G2I",
+   "ENSI"
+  ]
+ },
+ "strategy_label": {
+  "V13": "V1.3 风控",
+  "V2": "价值小盘V2",
+  "G2I": "G2 内产版",
+  "ENSI": "融合内产版"
+ },
+ "accounts": [
+  {
+   "account_id": "67014907",
+   "connected": false,
+   "asset": null,
+   "positions": [],
+   "deals": [],
+   "orders": [],
+   "error": "connect rc=-1",
+   "instance": "main"
+  },
+  {
+   "account_id": "70180771",
+   "connected": false,
+   "asset": null,
+   "positions": [],
+   "deals": [],
+   "orders": [],
+   "error": "connect rc=-1",
+   "instance": "second"
+  }
+ ],
+ "strategies": {
+  "V13": {
+   "fills": [],
+   "orders": [],
+   "positions": [],
+   "buy": 0,
+   "sell": 0,
+   "hold": null,
+   "build": "20261023-110053",
+   "heart": null,
+   "cost": 0.0,
+   "float_pnl": 0.0,
+   "market_value": 0.0
+  },
+  "V2": {
+   "fills": [],
+   "orders": [],
+   "positions": [],
+   "buy": 0,
+   "sell": 0,
+   "hold": null,
+   "build": "",
+   "heart": null,
+   "cost": 0.0,
+   "float_pnl": 0.0,
+   "market_value": 0.0
+  },
+  "G2I": {
+   "fills": [],
+   "orders": [],
+   "positions": [],
+   "buy": 0,
+   "sell": 0,
+   "hold": 0,
+   "build": "20261029-092007",
+   "heart": {
+    "ts": "2026-10-29 12:59:59",
+    "hold": 0,
+    "cash": null,
+    "raw": "[P16G2I][HEART] 2026-10-29 12:59:59 date=20261029 pending=0 positions=0 risk_sold=0 risk_count=0 fills=0 slippage=0 passive=True\n[P16G2I][HOLD] 2026-10-29 12:59:59 n=0 -"
+   },
+   "capital": 93501.0,
+   "cost": null,
+   "float_pnl": null,
+   "market_value": null,
+   "hold_src": "log_hold",
+   "cost_src": "unavailable"
+  },
+  "ENSI": {
+   "fills": [],
+   "orders": [],
+   "positions": [],
+   "buy": 0,
+   "sell": 0,
+   "hold": null,
+   "build": "",
+   "heart": null,
+   "capital": null,
+   "cost": 0.0,
+   "float_pnl": 0.0,
+   "market_value": 0.0
+  }
+ },
+ "log": {
+  "path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261029.log | D:\\QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261029.log",
+  "exists": true,
+  "builds": {
+   "V13": "20261023-110053",
+   "G2I": "20261029-092007"
+  },
+  "hearts": {
+   "G2I": {
+    "ts": "2026-10-29 12:59:59",
+    "hold": 0,
+    "cash": null,
+    "raw": "[P16G2I][HEART] 2026-10-29 12:59:59 date=20261029 pending=0 positions=0 risk_sold=0 risk_count=0 fills=0 slippage=0 passive=True\n[P16G2I][HOLD] 2026-10-29 12:59:59 n=0 -"
+   }
+  },
+  "forbidden_io": 0,
+  "by_instance": {
+   "main": {
+    "name": "主实例",
+    "log_dir": "D:\\国金QMT交易端模拟\\userdata\\log",
+    "path": "D:\\国金QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261029.log",
+    "exists": true,
+    "builds": {
+     "V13": "20261023-110053",
+     "G2I": "20261027-132907"
+    },
+    "hearts": {
+     "G2I": {
+      "ts": "2026-10-29 09:42:26",
+      "hold": 0,
+      "cash": null,
+      "raw": "[P16G2I][HEART] 2026-10-29 09:42:26 date=20261029 pending=0 positions=0 risk_sold=0 risk_count=0 fills=0 slippage=0 passive=True\n[P16G2I][HOLD] 2026-10-29 09:42:26 n=0 -"
+     }
+    },
+    "forbidden_io": 0
+   },
+   "second": {
+    "name": "第二实例",
+    "log_dir": "D:\\QMT交易端模拟\\userdata\\log",
+    "path": "D:\\QMT交易端模拟\\userdata\\log\\XtClient_FormulaOutput_20261029.log",
+    "exists": true,
+    "builds": {
+     "G2I": "20261029-092007"
+    },
+    "hearts": {
+     "G2I": {
+      "ts": "2026-10-29 12:59:59",
+      "hold": 0,
+      "cash": null,
+      "raw": "[P16G2I][HEART] 2026-10-29 12:59:59 date=20261029 pending=0 positions=0 risk_sold=0 risk_count=0 fills=0 slippage=0 passive=True\n[P16G2I][HOLD] 2026-10-29 12:59:59 n=0 -"
+     }
+    },
+    "forbidden_io": 0
+   }
+  },
+  "holds": {
+   "G2I": {
+    "ts": "2026-10-29 12:59:59",
+    "n": 0,
+    "items": []
+   }
+  }
+ },
+ "unattributed": {
+  "deals": [],
+  "positions": []
+ },
+ "version_slice": {
+  "inprod_build": {},
+  "legacy_build": {
+   "G2I": "20261029-092007"
+  },
+  "slice": {
+   "G2I": {
+    "version": "legacy",
+    "build": "20261029-092007",
+    "baseline_date": "20261019",
+    "baseline_capital": 95399.82,
+    "current_capital": 93501.0,
+    "pnl_since_baseline": -1898.82,
+    "return_since_baseline": -0.019904
+   },
+   "ENSI": {
+    "version": "legacy",
+    "build": "",
+    "baseline_date": "20261019",
+    "baseline_capital": 87239.58,
+    "current_capital": null,
+    "pnl_since_baseline": null,
+    "return_since_baseline": null
+   }
+  }
+ }
+}

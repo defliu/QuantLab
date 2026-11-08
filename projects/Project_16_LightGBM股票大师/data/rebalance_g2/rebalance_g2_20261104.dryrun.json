@@ -1,0 +1,99 @@
+{
+  "date": "20261104",
+  "account_id": "67014907",
+  "capital": 93501.0,
+  "pool": [
+    {
+      "code": "002709.SZ",
+      "total": 69.5
+    }
+  ],
+  "ledger": {
+    "603529.SH": {
+      "vol": 800,
+      "cost": 19.2662,
+      "src": "trade_log"
+    },
+    "603986.SH": {
+      "vol": 100,
+      "cost": 258.95,
+      "src": "trade_log"
+    }
+  },
+  "note": "g2 候选池 1 只（红线 60）",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\g2\\20261104_g2_top10.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261104",
+  "candidate_rows": 1,
+  "candidate_rows_raw": 1,
+  "candidate_sha256": "dba81dfe23d32c27480b54499b9e9ced0208bc1fd53b006b032267b3b74f0fc0",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2\\candidates_asof\\20261104_dba81dfe_20261104_g2_top10.csv",
+  "hold_days": 15,
+  "hold_dates": {
+    "300223.SZ": "20261030",
+    "603529.SH": "20261030",
+    "603986.SH": "20261102"
+  },
+  "stop_watch": [
+    {
+      "code": "603529.SH",
+      "vol": 800,
+      "cost": 19.2662,
+      "buy_date": "20261030",
+      "held_days": 3,
+      "armed": true
+    },
+    {
+      "code": "603986.SH",
+      "vol": 100,
+      "cost": 258.95,
+      "buy_date": "20261102",
+      "held_days": 2,
+      "armed": true
+    }
+  ],
+  "sells": [],
+  "buys": [
+    {
+      "code": "002709.SZ",
+      "vol": 1100,
+      "price": 26.28,
+      "held": 0,
+      "target_vol": 1100,
+      "total": 69.5
+    }
+  ],
+  "skips": [
+    {
+      "code": "603529.SH",
+      "vol": 800,
+      "reason": "持有未满15日(20261030起,已3日,日历OK)"
+    },
+    {
+      "code": "603986.SH",
+      "vol": 100,
+      "reason": "持有未满15日(20261102起,已2日,日历OK)"
+    }
+  ],
+  "hs300_pct": -0.1464,
+  "tier": 2,
+  "deploy_pct": 0.98,
+  "target_value": 30543.66,
+  "written": false,
+  "_plan_only": false,
+  "hold_dates_preview": {
+    "603529.SH": "20261030",
+    "603986.SH": "20261102",
+    "002709.SZ": "20261104"
+  },
+  "orders": [
+    {
+      "action": "BUY",
+      "code": "002709.SZ",
+      "vol": 1100,
+      "price": 26.28,
+      "reason": "g2选股Top1(total=69.5)",
+      "strategy_order_id": "P16_20261104_0001"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "date": "20261102",
+  "account_id": "70180771",
+  "capital": 20000.0,
+  "pool": [
+    {
+      "code": "603986.SH",
+      "total": 69.5
+    },
+    {
+      "code": "001309.SZ",
+      "total": 66.5
+    },
+    {
+      "code": "603529.SH",
+      "total": 64.5
+    },
+    {
+      "code": "002460.SZ",
+      "total": 64.5
+    }
+  ],
+  "ledger": {
+    "603529.SH": {
+      "vol": 800,
+      "cost": 19.2662,
+      "src": "trade_log"
+    },
+    "300223.SZ": {
+      "vol": 100,
+      "cost": 113.83,
+      "src": "trade_log"
+    }
+  },
+  "note": "[sbx-mirror] 由 rebalance_g2_20261102.plan.json 按 0.214 缩放；仅验证执行链路，不计前向业绩",
+  "candidate_file": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\selections\\g2\\20261102_g2_top10.csv",
+  "candidate_loader": "exact",
+  "candidate_data_date": "20261102",
+  "candidate_rows": 4,
+  "candidate_rows_raw": 4,
+  "candidate_sha256": "21e7d0735866c60504c9ad51c40abc82df6f2d7fa42aac7662a78b9ded8c5a48",
+  "candidate_asof": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\rebalance_g2\\candidates_asof\\20261102_21e7d073_20261102_g2_top10.csv",
+  "hold_days": 15,
+  "hold_dates": {
+    "603529.SH": "20261030",
+    "300223.SZ": "20261030"
+  },
+  "sells": [],
+  "buys": [],
+  "skips": [
+    {
+      "code": "603529.SH",
+      "vol": 800,
+      "reason": "持有未满15日(20261030起,已1日,日历OK)"
+    },
+    {
+      "code": "300223.SZ",
+      "vol": 100,
+      "reason": "持有未满15日(20261030起,已1日,日历OK)"
+    }
+  ],
+  "hs300_pct": 0.2619,
+  "tier": 2,
+  "deploy_pct": 0.98,
+  "target_value": 30543.66,
+  "written": false,
+  "_plan_only": true,
+  "hold_dates_preview": {
+    "603529.SH": "20261030",
+    "300223.SZ": "20261030",
+    "603986.SH": "20261102"
+  },
+  "orders": [],
+  "mirror": {
+    "from": "rebalance_g2_20261102.plan.json",
+    "ratio": 0.2139,
+    "dropped": [
+      {
+        "code": "603986.SH",
+        "reason": "缩放到 0 股",
+        "vol": 100
+      }
+    ]
+  }
+}

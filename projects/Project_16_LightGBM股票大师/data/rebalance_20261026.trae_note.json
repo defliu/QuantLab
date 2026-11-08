@@ -1,0 +1,34 @@
+{
+ "date": "20261026",
+ "written_by": "traje-session-open-review",
+ "written_at": "2026-10-26 09:55",
+ "anomalies": [
+  {
+   "item": "miniQMT 连接失败（QMT 客户端交易登录 status=23），换仓未执行、零委托（P0 阻塞）",
+   "detail": "step3 运行 python rebalance_daily.py --date 20261026 --top 2 --live，rebalance_daily.py:778 _connect() 抛 RuntimeError(连接 miniQMT 失败)，exit=1，脚本在写 plan json 之前早退（data/rebalance_20261026.json 不存在）。根因在 QMT 客户端侧：D:\\国金QMT交易端模拟\\userdata_mini\\log\\XtMiniQmt_20261026.log 显示交易登录于 09:33:43 / 09:34:21 / 09:34:58 三次尝试均失败，onLogin status=23 message=请联系券商开通对应权限，随后 logout 并 'proxy disconnect, CLEAR all login status'，09:35:01 后再无登录尝试（账号登录态=未登录）。只读连接探测两次（09:51 与 09:53:15，间隔 10s 重试）xttrader.connect() 均返回 rc=-1。两个 XtItClient 进程（PID 3852 / 10136，均 D:\\国金QMT交易端模拟\\bin.x64\\XtItClient.exe，9:32:40 与 9:33:03 启动）在跑。",
+   "action": "按 step4a 只读诊断顺序完成 5 步：①stdout/exit code=1 + traceback 指向 _connect（非选股/参数问题）；②xtquant 连接 rc=-1（含 10s 重试 1 次，两次均失败，客户端日志给出 status=23 明确根因）；③候选文件就绪（data/selections/20261023_model_top10.csv 9 只 trade_date=20261023 = 面板最新日 D，review_full 已产出 20261026_selection_full.csv）；④market_tier tier=2 → --top 2 正确传入；⑤plan json 缺失但属连接失败早退，非选股/参数/资金池原因。全程零真实委托（连接未建立即无法下单），无半单/重复下单风险。未补写 plan json、未重跑 --live。",
+   "followup": "【需人工介入】QMT 客户端交易账号登录失败 status=23「请联系券商开通对应权限」——请人工检查 QMT 客户端登录界面报错、账号权限/签约状态（或联系券商），恢复登录后重跑 step3 python rebalance_daily.py --date 20261026 --top 2 --live（幂等由 10:05 Windows guard 兜底，重跑前先查 data/rebalance_20261026.json 与 guard lock 是否已出现）。本记录时点 09:55，尚未到 10:05 兜底任务时间"
+  },
+  {
+   "item": "候选文件 D_model_top10.csv 持续断更（沿用 10-14 以来惯例）",
+   "detail": "data/selections/D_model_top10.csv 仍停留在 20260929（9/29 16:43 后未更新）。改用 16:30 盘后管道产出的 data/selections/20261023_model_top10.csv（9 只，trade_date=20261023 = 面板最新日 D=2026-10-23）作候选输入，trade_date 校验通过。",
+   "action": "collect_v13_review_20261026.py EXPECT_DATE=20261023，候选校验一致后放行",
+   "followup": "D_model_top10.csv 16:30 盘后管道停更问题仍待人工核查（自 10-14 起多日记录的同一遗留问题）"
+  },
+  {
+   "item": "F5 板块双源缺失 + F2 主源滞后超 2 天回退实时源（数据源降级）",
+   "detail": "review_full 交叉验证报 9/9 只候选 F5 板块两源均不可用（sina-finance 无 MCP 工具；悟道 OPEN 交易日 09:15-10:30 受限/熔断未调用；东财mx板块查询空返回；iFinD 板块返回 52 周区间口径不符），仅指数参考（上证-0.4%/深成-1.08%/创业板-1.99% 东财mx 09:39）。F2 主源 Tushare 快照滞后 3 天 >2 → 回退实时源；东财 mx 同日 T-1 双源对拍中 603529/603979/600362/002558 方向不一致、603992/002460 量级差异 >=5 预警。F5 主源走申万一级信号日自算（20261023）。",
+   "action": "取数环节按 router 规则正常记录；F3 新闻 9/9 由 9:25 缓存回填；基础行情腾讯 9/9、东财扩展 9/9、F3 9/9、F5 9/9 采集成功（collect 脚本 errors=0）",
+   "followup": "F3 评分当日 8/9 只只得 0 分（含 603529/603986 等），完整版仅 603992.SH 松霖科技 61.5 分过红线——F3 催化取回事实但评分偏低，恢复 F5 实时源后可复核 F5/F3 是否低估"
+  }
+ ],
+ "notes": [
+  "环境：PATH 内 python 为 WindowsApps 空壳（9009），全程使用 miniqmt venv (C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe)。",
+  "门禁：is_trade_day.py --json 退出码 0（交易日 2026-10-26，默认交易日，主库未覆盖且非节假日）；幂等前置检查 data/rebalance_20261026.json 与 data/schedules/rebalance_daily_guard_20261026.lock 均不存在后放行。",
+  "大盘：market_tier.py 输出 tier=2 top=2（沪深300 -0.9524%，腾讯行情实时，missing=false），--top 2 已正确传入 step3。",
+  "取数：data/tdx_review.json date=20261026（写后自查通过，未沿用旧档日期 20261023）；候选 9 只实时行情时间 20261026094933-35，errors=0。",
+  "清单：review_full.py --candidates data/selections/20261023_model_top10.csv 正常生成 data/selections/20261026_selection_full.csv / .md（exit=0）。完整版评分 9 只：603992.SH 松霖科技 61.5 过红线，其余 8 只 49.5-55.5 未过（F3=0 为主因）。",
+  "step3 执行时点 09:50-09:51（连续竞价时段内，时段本身合法），失败原因为连接层而非时段闸；零委托、无 plan json、无成交，未触发 4b/4c。",
+  "已推飞书告警卡（V1.3 plan json 缺失待查，warn）。"
+ ]
+}

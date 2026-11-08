@@ -2,28 +2,28 @@
   "optuna": {
     "n_trials": 20,
     "best_params": {
-      "max_depth": 6,
-      "num_leaves": 31,
-      "min_child_samples": 2000,
-      "feature_fraction": 0.7,
+      "max_depth": 5,
+      "num_leaves": 63,
+      "min_child_samples": 1000,
+      "feature_fraction": 0.5,
       "bagging_fraction": 0.8,
-      "lambda_l1": 5.077380001955336,
-      "lambda_l2": 51.89383248837074
+      "lambda_l1": 0.05146093384525521,
+      "lambda_l2": 1505.8310247098702
     },
-    "best_valid_ic": 0.0892152510879002
+    "best_valid_ic": 0.08908565199768789
   },
   "fine_params": {
     "objective": "binary",
     "metric": "auc",
     "learning_rate": 0.02,
     "n_estimators": 12000,
-    "max_depth": 6,
-    "num_leaves": 31,
-    "min_child_samples": 2000,
-    "feature_fraction": 0.7,
+    "max_depth": 5,
+    "num_leaves": 63,
+    "min_child_samples": 1000,
+    "feature_fraction": 0.5,
     "bagging_fraction": 0.8,
-    "lambda_l1": 5.077380001955336,
-    "lambda_l2": 51.89383248837074,
+    "lambda_l1": 0.05146093384525521,
+    "lambda_l2": 1505.8310247098702,
     "random_state": 42,
     "n_jobs": -1
   },
@@ -43,101 +43,101 @@
   },
   "embargo_days": 4,
   "metrics": {
-    "accuracy_0.5": 0.5216854389734762,
-    "ic_all": 0.043881464379032876,
-    "ic_daily_mean": 0.04149498131104305,
-    "icir": 0.35184084802610227,
+    "accuracy_0.5": 0.5217951330416003,
+    "ic_all": 0.04447152300647957,
+    "ic_daily_mean": 0.04285556958993217,
+    "icir": 0.354325880565217,
     "quantile_fwd_ret": {
-      "1": -9.731051130868085e-05,
-      "2": 0.0005681563809794624,
-      "3": 0.0007851960314373954,
-      "4": 0.0008470269410520533,
-      "5": 0.002258248699215703
+      "1": -0.00011586727666378993,
+      "2": 0.0006237315852469833,
+      "3": 0.0007422861444425147,
+      "4": 0.0008895952878700828,
+      "5": 0.002217248548261734
     }
   },
   "top20_features": [
     [
       "fc_days_since",
-      "9487"
-    ],
-    [
-      "rel_mom_20",
-      "7205"
-    ],
-    [
-      "mom_20",
-      "6881"
-    ],
-    [
-      "rsi6",
-      "6197"
+      "11501"
     ],
     [
       "volume_ratio",
-      "6128"
+      "8230"
+    ],
+    [
+      "rel_mom_20",
+      "8193"
+    ],
+    [
+      "mom_20",
+      "7941"
+    ],
+    [
+      "rsi6",
+      "7472"
     ],
     [
       "mom_5",
-      "5772"
-    ],
-    [
-      "above_ma60",
-      "5056"
-    ],
-    [
-      "vol20",
-      "4832"
+      "7339"
     ],
     [
       "mom_10",
-      "4818"
+      "6237"
     ],
     [
-      "dist_250_low",
-      "4769"
-    ],
-    [
-      "mom_60",
-      "4596"
-    ],
-    [
-      "above_ma20",
-      "4416"
+      "above_ma60",
+      "6186"
     ],
     [
       "vol_ratio_5_20",
-      "4200"
+      "6009"
+    ],
+    [
+      "vol20",
+      "5915"
+    ],
+    [
+      "dist_250_low",
+      "5875"
+    ],
+    [
+      "above_ma20",
+      "5838"
+    ],
+    [
+      "mom_60",
+      "5718"
     ],
     [
       "macd_hist",
-      "3847"
+      "5164"
     ],
     [
       "pb",
-      "3700"
-    ],
-    [
-      "amount_ma5",
-      "3603"
+      "4684"
     ],
     [
       "pos_250",
-      "3414"
-    ],
-    [
-      "sc_days_since",
-      "3343"
+      "4648"
     ],
     [
       "log_mv",
-      "3278"
+      "4442"
+    ],
+    [
+      "sc_days_since",
+      "4392"
+    ],
+    [
+      "amount_ma5",
+      "4387"
     ],
     [
       "turn_ma5",
-      "2925"
+      "4124"
     ]
   ],
-  "model_file": "D:/QuantLab/models\\lgb_model_v3_retrain_20261019.txt",
-  "panel_max_date": "2026-10-16",
+  "model_file": "D:/QuantLab/models\\lgb_model_v3_retrain_20261102.txt",
+  "panel_max_date": "2026-10-29",
   "verdict": "PASS: test IC 显著为正，模型已保存，可进入阶段3(双轨选股接入)"
 }
