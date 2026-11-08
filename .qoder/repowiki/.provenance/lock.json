@@ -1152,9 +1152,9 @@
       "size": 12897
     },
     "zh/content/项目管理/控制台看板与研究流程.md": {
-      "mtime": 1792298240,
-      "sha256": "85a145ecfdcbfb01a2ab3d08ce285b3e75a8643711c70955221a810f5d5bd912",
-      "size": 6466
+      "mtime": 1794133815,
+      "sha256": "743b798cc6f884764625c6825616fbedca4979d812de7ed7445f4a9c55945862",
+      "size": 8461
     },
     "zh/content/风控与资金管理/风控体系与资金分配.md": {
       "mtime": 1791877036,
@@ -1168,9 +1168,9 @@
     }
   },
   "last_append": {
-    "at": "2026-11-07T12:03:19",
+    "at": "2026-11-08T18:30:15",
     "drift_forced": false,
-    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md"
+    "file": "zh/content/项目管理/控制台看板与研究流程.md"
   },
   "root": "repowiki",
   "schema": 1,

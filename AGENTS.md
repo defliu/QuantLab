@@ -31,6 +31,7 @@
 - **未完工作看板（硬规则，2026-08-09 立）**：`全局控制台.md`「三、当前任务看板」是唯一任务看板（TODO/DOING/DONE/陈旧待裁决）。**开工前先读它确认有哪些未完工作；任务新建/完成/阻塞/拍板必须当场更新它，不更新=工作没做完。** 策略级状态同步更新下方「策略项目状态」表。
 - **QMT 实盘下单**：一律复用 `broker/qmt_order.py`（防坑版），禁止裸调 `passorder`；规范与踩坑见 `broker/QMT委托买卖防坑指南.md`。
 - **项目级记忆（2026-08-25 自 trae_workspace 迁移）**：各策略项目的历史研发记忆（硬约束/工程惯例/经验教训）见项目目录下 `PROJECT_MEMORY.md`，接手项目先读它再读代码。当前已有：`projects/Project_16_LightGBM股票大师/PROJECT_MEMORY.md`；对话级记忆归档见 `archive/_from_trae_workspace_20260825/memory_projects/trae_workspace/`。
+- **TRAE 历史会话资产（2026-11-08 立为可检索资产）**：`memory/trae/` 存 2026-08~10 TRAE 时代的会话摘要/主题/经验（本地资产，`memory/` 已 gitignore；`node scripts/export_trae_sessions.mjs` 可重跑归档，TRAE memory 源目录会定期清理，建议定期重跑）。**查「当时为什么这么拍板 / 某坑的结论 / 某参数来历」一律走 `python scripts/trae_memory_search.py -q "<关键词>"`，再用 `--id <session_id>` 展开全文，`--stats` 看资产新鲜度**；禁止把 `index.md` 或 `projects/*.md` 整篇读进上下文（人读纪要达数百 KB）。字段 `--field topic|intent|action|outcome|learned`，`--project/--since/--until/--any/--json/--limit/--width` 可组合；主题摘要由 TRAE 自动生成且多为英文，中文查不到时换英文锚点（TOP_N / F5 / dead code / xtquant / tier ...）。**结论边界（硬）**：这是历史快照不是权威结论，其中数字/口径/状态一律以当前代码、本文件、看板与审计报告为准，引用前必须复核；本资产只补「历史决策上下文」，不替代知识卡与 `PROJECT_MEMORY.md`。
 
 ## 核心模块认知
 
