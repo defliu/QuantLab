@@ -91,11 +91,12 @@ def _write_selection(dirpath, date_str, rows):
 
 
 def _run_dryrun(tmpdir, date_str, sel_rows, positions, sellable, last_buy, args_top=2,
-                sel_mode="normal"):
+                sel_mode="normal", prices=None):
     """mock 外部依赖后真实驱动 main() 走 dry-run，返回产出的 plan dict。
 
     sel_mode: normal=写正常清单 / missing=不写清单（os.path.exists=False 分支）/
               broken=在清单路径建目录（exists=True 但 open() 失败 → read_error 分支）
+    prices:   {code: 现价}，缺省 10.0（B 方案等权/占用闸用例需要真实市值口径）
     """
     if sel_mode == "normal":
         sel_path = _write_selection(tmpdir, date_str, sel_rows)
@@ -129,7 +130,8 @@ def _run_dryrun(tmpdir, date_str, sel_rows, positions, sellable, last_buy, args_
         R._build_last_buy_dates = lambda: {
             c: datetime.strptime(d, "%Y-%m-%d").date() for c, d in last_buy.items()
         }
-        R._fetch_price = lambda code: 10.0
+        _pm = dict(prices or {})
+        R._fetch_price = lambda code: float(_pm.get(code, 10.0))
 
         argv = sys.argv
         sys.argv = ["rebalance_daily.py", "--date", date_str, "--top", str(args_top)]
@@ -457,6 +459,95 @@ def test_s13_normal_selection_no_alert():
     _check("S13 正常清单 degraded 为空串", plan.get("degraded") == "", plan.get("degraded"))
 
 
+def test_b1_b2_b3_equal_weight_fixed_divisor_and_total_cap():
+    """B（2026-11-09，诚哥拍板「彻底一点」）：等权分母固定 eff_top + 非 target 持仓等权减仓 + 总占用闸。
+
+    背景：plan-only 旧口径 `资金池×98%÷当日候选数` 且不扣已有持仓，2026-11-09 在 12.1 万
+    持仓上又按 98% 买 600971（8.15 万），V13 占用冲到资金池 2.4 倍（24.9 万 / 8.37 万）。
+    """
+    tmp = tempfile.mkdtemp(prefix="t20261109_b1_")
+    try:
+        sel = [("000920.SZ", 63.0)]          # 当日仅 1 只候选（正是事故形态）
+        held = {"601398.SH": 5000, "601288.SH": 5000,
+                "601988.SH": 5000, "601939.SH": 5000}
+        plan = _run_dryrun(
+            tmp, "20260929", sel,
+            positions=held, sellable=dict(held),
+            last_buy={c: "2026-09-28" for c in held},   # 持有 1 天 → 在 hold，不卖
+        )
+        # capital=100000 × 98% ÷ eff_top(5) = 19,600；现价 10 → 目标 1,900 股
+        _check("B1 等权分母固定 eff_top：target_value_each=19,600",
+               abs(float(plan.get("target_value_each") or 0) - 19600.0) < 1,
+               plan.get("target_value_each"))
+        buys = {b["code"]: b["vol"] for b in plan["buy"]}
+        _check("B1 单票买入 1,900 股（19,600/10），不再吃满资金池",
+               buys.get("000920.SZ") == 1900, buys)
+        trims = {t["code"]: t["vol"] for t in plan["trim"]}
+        _check("B2 非 target 持仓同样按等权减仓 5,000→1,900（减 3,100）",
+               all(trims.get(c) == 3100 for c in held), trims)
+        retain = 4 * 1900 * 10.0
+        buy_amt = sum(b["vol"] * 10.0 for b in plan["buy"])
+        _check("B3 总占用 ≤ 资金池×98%（保留 76,000 + 买入 19,000）",
+               retain + buy_amt <= 98000.0 + 1, retain + buy_amt)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_b4_total_occupancy_blocks_buy_when_no_trim_room():
+    """B4：保留持仓已超资金池且 T+1 锁定无法减仓 → 当日一律不买入（只卖不买）。"""
+    tmp = tempfile.mkdtemp(prefix="t20261109_b4_")
+    try:
+        sel = [("000920.SZ", 63.0)]
+        held = {"601398.SH": 5000, "601288.SH": 5000,
+                "601988.SH": 5000, "601939.SH": 5000}
+        plan = _run_dryrun(
+            tmp, "20260929", sel,
+            positions=held, sellable={c: 0 for c in held},   # 全部 T+1 锁定
+            last_buy={c: "2026-09-28" for c in held},
+        )
+        _check("B4 T+1 锁定时不产生减仓腿", plan["trim"] == [], plan["trim"])
+        _check("B4 保留持仓 20 万 > 资金池 9.8 万 → 不买入", plan["buy"] == [], plan["buy"])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_b5_t0_no_equal_weight_trim():
+    """B5：T=0（停买日）不得用「等权减仓」实现清仓 —— 只减不卖逻辑必须被 deploy=0 挡住。"""
+    tmp = tempfile.mkdtemp(prefix="t20261109_b5_")
+    try:
+        sel = [("000920.SZ", 63.0)]
+        held = {"601398.SH": 5000, "601288.SH": 5000}
+        plan = _run_dryrun(
+            tmp, "20260929", sel,
+            positions=held, sellable=dict(held),
+            last_buy={c: "2026-09-28" for c in held},
+            args_top=0,
+        )
+        _check("B5 T=0 非 target 持仓不减仓", plan["trim"] == [], plan["trim"])
+        _check("B5 T=0 不买入", plan["buy"] == [], plan["buy"])
+        _check("B5 T=0 未到期持仓不卖出", plan["sell"] == [], plan["sell"])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_b6_t0_target_held_not_liquidated_by_trim():
+    """B6：T=0 且持仓仍在 target 内 —— 旧口径 target_value=0 会把它减到 0（隐性清仓），必须挡住。"""
+    tmp = tempfile.mkdtemp(prefix="t20261109_b6_")
+    try:
+        sel = [("000920.SZ", 63.0)]
+        plan = _run_dryrun(
+            tmp, "20260929", sel,
+            positions={"000920.SZ": 5000}, sellable={"000920.SZ": 5000},
+            last_buy={"000920.SZ": "2026-09-28"},
+            args_top=0,
+        )
+        _check("B6 T=0 target 内持仓不产生减仓腿", plan["trim"] == [], plan["trim"])
+        _check("B6 T=0 target 内持仓不卖出", plan["sell"] == [], plan["sell"])
+        _check("B6 T=0 持仓进 hold", "000920.SZ" in plan["hold"], plan["hold"])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     print("== 卖出风控优先级回归测试（T-20261002-001 + T-20261003-001）==")
     test_s1_incident_mature_sell_survives_redline_block()
@@ -472,5 +563,9 @@ if __name__ == "__main__":
     test_s11_missing_selection_alerts_and_degrades()
     test_s12_broken_selection_alerts_and_degrades()
     test_s13_normal_selection_no_alert()
+    test_b1_b2_b3_equal_weight_fixed_divisor_and_total_cap()
+    test_b4_total_occupancy_blocks_buy_when_no_trim_room()
+    test_b5_t0_no_equal_weight_trim()
+    test_b6_t0_target_held_not_liquidated_by_trim()
     print("\nPASS=%d FAIL=%d" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

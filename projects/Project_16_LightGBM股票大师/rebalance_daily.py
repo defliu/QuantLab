@@ -6,12 +6,17 @@
   2) 目标持仓 = 清单中 total>=红线(58) 的前 TOP(2) 只（按 total 降序）
   3) 读当前策略持仓（QMT 实时，volume>0 才算持仓；成本用 open_price，缺则本地买入价补）
   4) 卖出（到期制，替代原 PK_OUT 日频翻转）：持仓掉出目标 top2 且已满 hold_days(默认5) 交易日 → 卖（数量=今日可卖 can_use_volume；T+1 锁定的今天不卖；持仓未满期限者保留，不再日频翻转）
-  5) 买入（等权对齐，2026-08-24 修复）：
+  5) 买入（等权对齐，2026-08-24 修复；2026-11-09 B 方案加固）：
      - 资金池基准 = strategy_capital.json 的 capital（初始10万 + 已实现盈亏 + 策略持仓浮盈），
        收益滚动、亏损不补；买入预算绝不用账户全量资金。
-     - 每只目标市值 = 资金池 × 98% ÷ 目标数。
+     - 每只目标市值 = 资金池 × deploy_pct ÷ **eff_top（固定分母，T=2 时=TOP_N=5）**，
+       与 G2 `rebalance_g2.py` 的 capital*deploy/TOP_N、回测 `cash*deploy/top_n` 同口径。
+       旧实现除以「当日候选数」，候选只剩 1 只时单票拿走资金池 98%（2026-11-09 实测）。
      - 对每只 target：按"目标股数 = 目标市值÷现价(整手向下取整)"对齐，当前持有股数：
        不足 → 补仓到目标股数；超配 → 减仓到目标股数（受今日可卖限制）。
+     - **总占用闸**：保留持仓市值（减仓后）+ 本次买入 ≤ 资金池×deploy_pct；
+       非 target 但仍在持有期的票同样按等权目标减仓（只减不卖，到期规则不变）。
+       T=0（deploy=0）不做任何等权减仓，只走到期/ST 卖出。
      ⚠️ 修复前 bug1：买入用了账户全量可用资金(asset.cash)，导致新晋票独吞 95% 资金
         （如 300684 单票买进 939 万，占账户 96%，远超 10 万策略资金池）。
         bug2：只给"未持有的新晋票"分配资金，已持有的 target 不补仓。
@@ -775,7 +780,7 @@ def main():
                               "reason": "MATURE"})
         else:
             locked.append(code)  # T+1 锁定，今天不能卖
-    # 等权目标数 = 实际目标数（含已持有的 target）
+    # 等权目标数：仅用于日志/名额展示。**定额分母见下方 target_value（固定 eff_top）**
     n_target = max(len(target), 1)
 
     # 大盘风控部署比例（WORKFLOW_DEPLOY.md 九 / 2026-08-31 实盘确认）：
@@ -787,7 +792,11 @@ def main():
 
     # 策略资金池（初始10万 + 已实现盈亏 + 策略持仓浮盈）；买入预算一律以此为准，绝不用账户全量资金
     capital = load_strategy_capital()
-    target_value = capital * deploy_pct / n_target  # 每只 target 目标市值
+    # ★ 2026-11-09（B 方案，诚哥拍板「彻底一点」）：等权定额分母固定为 eff_top，不再用「当日候选数」。
+    #   对齐 G2 `rebalance_g2.py:687` 的 capital*deploy/TOP_N 与回测 `cash*deploy/top_n`。
+    #   旧口径（÷n_target）在候选只剩 1 只时把资金池 98% 押到单票：2026-11-09 600971 一笔
+    #   11,100 股 @7.34 = 8.15 万（池 8.37 万），叠加已有 12.1 万 → V13 占用冲到池的 2.4 倍。
+    target_value = capital * deploy_pct / float(max(eff_top, 1))  # 每只目标市值（固定分母）
 
     # 对每只 target 计算目标股数与当前持有股数的差（按目标股数，而非市值差额）：
     #   目标股数 = 目标市值 ÷ 现价（向下取整到整手），避免市值差额取整后仍超配；
@@ -820,13 +829,45 @@ def main():
                                    "price": price, "total": t["total"], "action": "新晋不足一手" if held_vol <= 0 else "补仓不足一手"})
         else:
             # 超配 → 减仓到目标股数（受今日可卖限制）
-            trim_vol = min(diff, sellable.get(code, 0))
+            # ★ T=0（deploy_pct=0 ⇒ target_value=0）**不得**走减仓：否则等于用减仓实现清仓，
+            #   违反 2026-11-06「T=0 只停买」口径。T=0 日只做到期/ST 卖出。
+            trim_vol = min(diff, sellable.get(code, 0)) if deploy_pct > 0 else 0
             if trim_vol >= C.MIN_ORDER_VOL:
                 trim_orders.append({"code": code, "vol": trim_vol, "held_vol": held_vol, "held_value": held_value,
                                     "price": price, "total": t["total"], "action": "减仓超配"})
+            elif deploy_pct <= 0:
+                buy_orders.append({"code": code, "vol": 0, "held_vol": held_vol, "held_value": held_value,
+                                   "price": price, "total": t["total"], "action": "T=0停买日不做等权减仓"})
             else:
                 buy_orders.append({"code": code, "vol": 0, "held_vol": held_vol, "held_value": held_value,
                                    "price": price, "total": t["total"], "action": "超配但T+1锁定/不足一手"})
+
+    # ---- ★ 2026-11-09（B 方案）：非 target 但仍在持有期内的票，同样按等权目标减仓 ----
+    # 对齐 G2 `rebalance_g2.py` 的「kept 超配减仓」：只减不卖（仍在持有期的票保留在组合里，
+    # 只是回到 1/eff_top 权重），到期规则不变。T=0 日不做（见上方口径）。
+    if deploy_pct > 0:
+        for code in hold_plan:
+            if code in target_codes:
+                continue          # target 内的票已在上面按 target_value 对齐过
+            px = _fetch_price(code)
+            if not px or px <= 0:
+                print(f"    !! [等权对齐] {code} 取价失败，本次不减仓")
+                continue
+            held_vol = int(volumes.get(code, 0) or 0)
+            target_vol = int(target_value / px / 100) * 100
+            diff = held_vol - target_vol
+            if diff < C.MIN_ORDER_VOL:
+                continue
+            trim_vol = min(diff, int(sellable.get(code, 0) or 0))
+            if trim_vol >= C.MIN_ORDER_VOL:
+                trim_orders.append({"code": code, "vol": trim_vol, "held_vol": held_vol,
+                                    "held_value": held_vol * px, "price": px,
+                                    "action": "减仓超配(等权对齐)"})
+                print(f"    [等权对齐] {code} {held_vol}→{held_vol - trim_vol} 股"
+                      f"（目标 {target_value:,.0f} 元 / 现价 {px:.2f}）")
+            else:
+                print(f"    !! [等权对齐] {code} 超配 {diff} 股但可卖 {sellable.get(code, 0)}"
+                      f"（T+1 锁定），次日再减")
 
     # ---- T-20260907-003 修复：持仓数上限（对齐回测 simulate「持仓始终 ≤ TOP」）----
     # 背景：09-07 到期制（T-20260904-001）首个实盘日，非 target 持仓（300413/003005）未满 N=5 被保留，
@@ -863,11 +904,64 @@ def main():
         exec_buys = []
         print("    !! [降级闸] V1.3 纸面前向样本外为负，冻结加仓（只卖不买）——到期/调出卖出照常，QMT 内置风控照常")
 
+    # ---- ★ 2026-11-09（B 方案）：总占用闸（对齐 --live 的 T-20260907-003）----
+    # 背景：plan-only 此前只有「持仓只数 ≤ eff_top」约束，金额完全不设防 ⇒ 11-05/11-09
+    # 在已有持仓上继续按「资金池×deploy÷候选数」加仓，V13 占用冲到资金池 2.4 倍
+    # （2026-11-09 实测持仓 24.9 万 / 资金池 8.37 万，600971 单票 8.15 万）。
+    # 语义：保留持仓市值（等权减仓后）+ 本次买入 ≤ 资金池×deploy_pct；超出按顺序裁掉/缩量。
+    # 卖出腿（sell_plan/trim_orders）完全不受影响 —— 卖出风控优先级高于买入优化。
+    if deploy_pct > 0 and exec_buys:
+        _trim_map = {}
+        for _t in trim_orders:
+            _trim_map[_t["code"]] = _trim_map.get(_t["code"], 0) + int(_t["vol"])
+        _px_cache = {}
+
+        def _px_of(_code, _fallback=0.0):
+            if _code not in _px_cache:
+                _p = 0.0
+                try:
+                    _p = float(_fetch_price(_code) or 0.0)
+                except Exception:
+                    _p = 0.0
+                _px_cache[_code] = _p if _p > 0 else float(_fallback or 0.0)
+            return _px_cache[_code]
+
+        _retain = 0.0
+        for _c, _v in volumes.items():
+            if _c in sell_codes:
+                continue
+            _keep = max(0, int(_v or 0) - _trim_map.get(_c, 0))
+            if _keep > 0:
+                _retain += _keep * _px_of(_c, positions.get(_c))
+        _pool_cap = capital * deploy_pct
+        _avail = max(0.0, _pool_cap - _retain)
+        _kept = []
+        for _b in exec_buys:
+            _px = float(_b.get("price") or 0.0)
+            if _px <= 0:
+                continue
+            _maxv = int(_avail / (_px * 100)) * 100
+            _v = min(int(_b["vol"]), _maxv)
+            if _v >= C.MIN_ORDER_VOL:
+                _b = dict(_b)
+                _b["vol"] = _v
+                _kept.append(_b)
+                _avail -= _v * _px
+            else:
+                print(f"    !! [总占用闸] {_b['code']} 买入被资金池占用吃掉"
+                      f"（保留 {_retain:,.0f} / 上限 {_pool_cap:,.0f}，剩余不足一手）")
+        if len(_kept) != len(exec_buys):
+            print(f"    [总占用闸] 买入腿 {len(exec_buys)}→{len(_kept)}"
+                  f"（保留持仓 {_retain:,.0f} + 买入 ≤ 资金池×{deploy_pct:.0%}={_pool_cap:,.0f}）")
+        else:
+            print(f"    [总占用闸] 保留持仓 {_retain:,.0f} + 买入 ≤ {_pool_cap:,.0f}（资金池×{deploy_pct:.0%}）")
+        exec_buys = _kept
+
     print("=" * 64)
     print(f"[方案A 换仓计划·等权对齐] {args.date} | 清单: {os.path.basename(sel_path)}")
     print(f"  持仓来源: {src} | 当前持仓 {len(positions)} 只 | 目标 top{n_target}: {[t['code'] for t in target]}")
     print(f"  策略资金池 ≈ {capital:,.0f} 元（初始10万+盈亏滚动，不使用账户全量资金）")
-    print(f"  每只目标市值 ≈ {target_value:,.0f} 元 = 资金池×{deploy_pct:.0%}÷{n_target}")
+    print(f"  每只目标市值 ≈ {target_value:,.0f} 元 = 资金池×{deploy_pct:.0%}÷{eff_top}（固定分母）")
     print(f"  {'卖出(到期/调出)':<16}{'数量':<8}{'动作'}")
     for s in sell_plan:
         print(f"  {s['code']:<14}{s['vol']:<8}卖出")
