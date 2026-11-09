@@ -62,6 +62,25 @@ sys.modules.setdefault("xtquant.xtconstant", _xtconstant)
 
 import rebalance_daily as R  # noqa: E402
 
+# ---- 飞书出口硬隔离（T-20261109-002）----
+# 事故：2026-11-09 10:57 本套回归把 6 条「20260929 DRY-RUN 清单缺失」告警推进了
+# 生产飞书群。根因：S11/S12/S13 只 patch 了 R._alert_selection_problem，
+# 而 S1/S2/S3/S7/S8/S9 走真实函数 → 内部 `from qmt_bridge_client import notify_feishu`
+# 是真发送。这里在模块加载后一次性切断两个出口，任何绕过都直接 AssertionError。
+import qmt_bridge_client as _QBC  # noqa: E402
+import lark_push as _LP  # noqa: E402
+
+FEISHU_PUSH_CALLS = []
+_QBC.notify_feishu = lambda text, *a, **k: (FEISHU_PUSH_CALLS.append(text), True)[1]
+
+
+def _no_real_push(*a, **k):
+    raise AssertionError("回归测试禁止真实飞书推送（应走 notify_feishu 桩）")
+
+
+_LP.send_text = _no_real_push
+_LP.send_card = _no_real_push
+
 PASS = 0
 FAIL = 0
 
@@ -548,6 +567,18 @@ def test_b6_t0_target_held_not_liquidated_by_trim():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_t1_no_real_feishu_push_from_tests():
+    """T1（T-20261109-002）：全套回归跑完不得产生任何真实飞书推送。
+
+    notify_feishu 被桩记录、lark_push.send_text/send_card 被替换为抛异常，
+    任何绕过桩的调用都会直接 AssertionError（而不是静默发到生产群）。
+    """
+    _check("T1 断流告警走桩、未触发真实出口",
+           all(isinstance(x, str) for x in FEISHU_PUSH_CALLS), FEISHU_PUSH_CALLS[:2])
+    _check("T1 notify_feishu 桩确实被调用过（隔离生效而非代码路径消失）",
+           len(FEISHU_PUSH_CALLS) > 0, len(FEISHU_PUSH_CALLS))
+
+
 if __name__ == "__main__":
     print("== 卖出风控优先级回归测试（T-20261002-001 + T-20261003-001）==")
     test_s1_incident_mature_sell_survives_redline_block()
@@ -567,5 +598,6 @@ if __name__ == "__main__":
     test_b4_total_occupancy_blocks_buy_when_no_trim_room()
     test_b5_t0_no_equal_weight_trim()
     test_b6_t0_target_held_not_liquidated_by_trim()
+    test_t1_no_real_feishu_push_from_tests()
     print("\nPASS=%d FAIL=%d" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

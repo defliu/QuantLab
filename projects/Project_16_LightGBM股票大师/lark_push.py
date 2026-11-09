@@ -18,6 +18,9 @@ qmt_monitor / qmt_card，各写一份 subprocess.run，导致同一个"消息发
    data/schedules/feishu_push_fail_<date>.json，供事后审计。
 
 安全性：本模块只做"发消息"，不下单、不改仓、不改数据文件。
+
+2026-11-09（T-20261109-002）：入口接入 `push_policy.decide()` 统一策略层
+（A 静默 / B 当日限频+状态变化 / C 白名单）。判定失败一律 fail-open。
 """
 import glob
 import json
@@ -109,6 +112,49 @@ def apply_src_tag(text):
     if tag and not text.startswith(tag):
         return tag + " " + text
     return text
+
+
+# ============================================================
+# 推送策略闸门（T-20261109-002）
+# ============================================================
+def _card_title(card):
+    try:
+        return (((card or {}).get("header") or {}).get("title") or {}).get("content") or ""
+    except Exception:
+        return ""
+
+
+def _policy_gate(kind, title, body):
+    """返回 (allow, decision)。**任何异常都 fail-open 放行**（宁可多推不吞真告警）。
+
+    策略模块与配置都在仓库内；不可用时（例如被裁剪的运行环境）保持改造前行为。
+    """
+    try:
+        try:
+            import push_policy as _pp
+        except ImportError:
+            _here = os.path.dirname(os.path.abspath(__file__))
+            if _here not in sys.path:
+                sys.path.insert(0, _here)
+            import push_policy as _pp
+        d = _pp.decide(kind, title, body)
+        return bool(d.get("allow", True)), d
+    except Exception as e:
+        print("[推送策略] 判定异常，fail-open 放行: %r" % (e,))
+        return True, {"action": "fail_open"}
+
+
+def _first_nonempty_line(text):
+    for ln in (text or "").splitlines():
+        s = ln.strip().lstrip("\ufeff").strip()
+        if s:
+            return s[:200]
+    return ""
+
+
+def _skip_log(kind, subject, decision):
+    print("[推送策略] 静默 %s（%s/%s）: %s" % (
+        kind, decision.get("action", ""), decision.get("rule", ""), (subject or "")[:90]))
 
 
 # ============================================================
@@ -236,12 +282,20 @@ def _resolve_target(target=None, uid=None, chat_id=None):
 
 
 def send_text(text, target=None, as_ident="bot", uid=None, chat_id=None,
-              chunk_limit=None, retries=1, title="文本消息"):
+              chunk_limit=None, retries=1, title="文本消息", policy_checked=False):
     """发送文本消息，返回 True/False（必须严格判定，调用方据此决定任务成败）。
 
     成功判定：returncode == 0 且 stdout 含 '"ok": true'。
     仅看退出码不够 —— lark-cli 在业务失败时可能仍以 0 退出。
+
+    2026-11-09：入口先过 push_policy。被策略静默时返回 True（视为已处理），
+    不写失败兜底、不触发调用方的"推送失败"告警或重试 —— 静默不是失败。
     """
+    if not policy_checked:
+        _allow, _d = _policy_gate("text", "", text)
+        if not _allow:
+            _skip_log("text", _first_nonempty_line(text), _d)
+            return True
     cli = resolve_cli()
     if not cli:
         print("[推送] !! 未找到 lark-cli，跳过（不是静默丢弃：调用方会收到 False）")
@@ -318,7 +372,16 @@ def send_card(card, target=None, as_ident="bot", uid=None, chat_id=None,
     与文本出口的关键差异：卡片是一个不可分割的 JSON 载荷，**不能分片**
     （切成两半的 JSON 飞书会直接拒收）。所以这里的"完整性"保护是：
     超限时降级为纯文本分片发送，而不是截断 payload 或静默丢弃。
+
+    2026-11-09：入口先过 push_policy（subject = header.title.content 已含 [QD] 标记，
+    body = 卡片全文扁平文本，供 C-真P0 白名单按正文匹配）。降级文本不再二次判定。
     """
+    _ctitle = _card_title(card)
+    _cbody = _ctitle + "\n" + _flatten_card_text(card)
+    _allow, _d = _policy_gate("card", _ctitle, _cbody)
+    if not _allow:
+        _skip_log("card", _ctitle, _d)
+        return True
     cli = resolve_cli()
     if not cli:
         print("[推送] !! 未找到 lark-cli，跳过卡片")
@@ -337,7 +400,7 @@ def send_card(card, target=None, as_ident="bot", uid=None, chat_id=None,
         print("[推送] !! 卡片 payload %d 字符超上限，降级为文本分片（内容不截断）"
               % len(payload))
         return send_text(flat, target=target, as_ident=as_ident, retries=retries,
-                         title=title + "(降级文本)")
+                         title=title + "(降级文本)", policy_checked=True)
 
     env = build_env(as_ident)
     detail = ""

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "updated": "2026-11-09",
+  "note": "飞书推送统一策略（T-20261109-002）。判定引擎 push_policy.py，挂在 lark_push.send_text/send_card 入口。优先级：allow > mute > change_only > daily_limit > default allow。任何异常一律 fail-open（放行），绝不因策略 bug 吞掉真告警。env LARK_PUSH_POLICY=off|dry 或文件 data/schedules/push_policy_off 存在则全放行。",
+  "enabled": true,
+  "default": "allow",
+
+  "allow": [
+    {"id": "C-复盘", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?P16 (午间链路复盘|盘后复盘|纸面前向日报)"},
+    {"id": "C-盘前", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?(盘前竞价预判|V1\\.3 候选清单已生成|G2 换仓复核|P16盘前复核)"},
+    {"id": "C-情绪周期", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?情绪周期日报"},
+    {"id": "C-夜间真结果", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?夜间闭环补跑"},
+    {"id": "C-夸克新版本", "pattern": "夸克数据源 有新版本"},
+    {"id": "C-真P0", "pattern": "200003|委托回报超时|ORDER-LOST|整夜未登录|登录失败|持仓异常|账实不符|对账异常|补跑 FAIL|FAIL（未出|PASS（未确认|止损触发", "scope": "subject_and_body"},
+    {"id": "C-真异常", "pattern": "【DE保障[^】]*】DE 执行异常|【DE报告 close[^】]*】.*推送正文抽取失败|数据健康\\[ERROR\\]|推送失败"}
+  ],
+
+  "mute": [
+    {"id": "A-幂等跳过", "pattern": "【DE保障 .*】当日报告已存在，跳过重跑（幂等）"},
+    {"id": "A-每日复跑PASS", "pattern": "(V1\\.3|G2|G2/ENS) 每日复跑 PASS|每日复跑 PASS（新浪兜底差异仅记录）"},
+    {"id": "A-无异常未触发", "pattern": "【DE保障 .*】执行完成，无异常未触发 DE"},
+    {"id": "A-DE完成", "pattern": "【DE保障 .*】执行完成 exit=", "unless": ["报告含风险项", "发现风险/差异", "DE 执行异常"]},
+    {"id": "A-DE兜底成功", "pattern": "【DE兜底 .*】deveco exit=0", "unless": ["发现风险/差异", "⚠"]},
+    {"id": "A-夜间复用", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?夜间闭环已 PASS（复用已有报告）"},
+    {"id": "A-无买卖", "pattern": "【(G2|融合)换仓 .*】今日无买卖"},
+    {"id": "A-对账无问题", "pattern": "【G2对账 .*】.*无问题"},
+    {"id": "A-纯完成", "pattern": "^\\[(daily|retrain)\\] 完成$"},
+    {"id": "A-ENS死口径", "pattern": "【融合换仓|G2/ENS 健康检查|ENS 每日复跑|【DE兜底 ens|ENS 数据健康|融合换仓|ENS 换仓"},
+    {"id": "A-测试污染", "pattern": "候选断流告警.*DRY-RUN|DRY-RUN.*清单(缺失|读取失败)"},
+    {"id": "A-盘后旧卡", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?(📊 P16 盘后持仓复盘|各策略经营指标 ·|盘后总览)"},
+    {"id": "A-分片盘后", "pattern": "【第 \\d+/\\d+ 部分】.*盘后持仓复盘"}
+  ],
+
+  "change_only": [
+    {"id": "B-数据健康WARN", "pattern": "数据健康\\[WARN\\]", "key_by_subject": true, "note": "V13/G2 各自独立指纹；内容归一化（去日期时间/数字）后 hash 未变则静默；状态变化才推"},
+    {"id": "B-DE风险差异", "pattern": "【DE兜底 .*】.*发现风险/差异", "key_by_subject": true, "note": "四条规则全部通过这类模板化结论同内容不重复推"}
+  ],
+
+  "daily_limit": [
+    {"id": "B-夸克当日一条", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?夸克数据源", "limit": 1},
+    {"id": "B-G2换仓当日一条", "pattern": "【G2换仓", "limit": 1},
+    {"id": "B-链路巡检异常", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?P16 链路巡检异常", "limit": 3},
+    {"id": "B-DE异常限频", "pattern": "【DE保障 .*】DE 执行异常", "limit": 2},
+    {"id": "B-DE完成限频", "pattern": "【DE保障[^】]*】执行完成 exit=", "limit": 2,
+     "note": "带风险项的 DE 完成通知仍要人看，但同一天多次（intraday/data/nightly/reconcile）只留前 2 条"}
+  ]
+}
