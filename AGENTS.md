@@ -343,6 +343,20 @@
 
 ## DE（deveco）委派规范
 
+> **★ 2026-11-10 架构变更（T-20261110-003/004）**：DE 的华为 ID 登录态失效（`Sign in with HUAWEI ID to use built-in models.`），
+> **现役 LLM 引擎已切到 QD CLI headless + GLM-5.3-Flash**，见下方「QD CLI 引擎口径」条。
+> 本节 deveco 内容保留作历史与回退参考（回退开关 `data/schedules/de_engine_deveco`）。
+> 旧口径死腿任务 `Quant_P16_DE_Report_Pregenerate` / `_G2_Compare` / `_V13_Compare` 已停用（2026-11-10）。
+
+- **★ QD CLI 引擎口径（2026-11-10 立，硬规则）**：
+  - **唯一执行层** `projects/Project_16_LightGBM股票大师/qd_cli_run.ps1`：`-p --no-session-persistence -m "GLM-5.3-Flash" -w 〔cwd〕 --permission-mode accept_edits -o text`，任务书走 UTF-8 文件、消息只传 ASCII 路径。**新任务一律调这一层，不要再直拼 QD CLI 命令行**。唯一例外是 `research_factor_mining/factor_design_weekend.ps1`：它有自建 .NET Process 50 分钟超时/产物/退出码框架（26 项分支回归依赖其锚点），保留直拼但已同步补齐版本钉死、clean_env、模型回退检测与停机开关。
+  - **版本钉死 1.1.80**：`qoderclicn-1.1.81` 的 `-p` 返回 `sdk_worker_removed` 且 **rc=0（假成功）**；`qd_cli_run.ps1` 默认 `-CliPath .../qoderclicn-1.1.80.exe -ExpectedVersion 1.1.80`，官方修好 headless 后**只改这两处默认值或调用方传参**即可放开。
+  - **模型只有 `-m "GLM-5.3-Flash"` 生效**：displayName「GLM-5.3-Flash Free」、routing key `auto/glm-5.3-flash-free` 会**静默回退 `auto` 且 rc=0** ⇒ 执行层对 stderr 的 `not available right now` 做 fail-loud（rc=4）。
+  - **clean_env**：从 Qoder 桌面会话派生的子进程带 `QODER_AGENT_SDK_ENTRYPOINT/DAEMON/...` 等 8 个变量，CLI 会误判 SDK worker（`sdk_invalid_args`）；执行层用 `ProcessStartInfo.Environment.Remove` 显式清理（与 `scripts/feishu_bridge/bridge.py::clean_env`、`_env_for_cli` 同款）。schtasks 独立会话本就没有，手动补跑必踩。
+  - **验收看产物不看 rc**：`rc=0` 不等于报告写出来；执行层独立校验产物存在且 >300B，退出码 0/2/3/4/5/6/7（成功/参数/版本/模型/产物/超时/进程异常）。`--tools ""` 在 PowerShell 传空串会 rc=42，用 `--allowed-tools`/`--disallowed-tools` 白名单。
+  - **成本口径**：CLI 账号 `nick2934866109`（`personal_standard`，`Auth Source=local`）**消耗 Qoder 额度**，deveco 是华为 oauth 免费（历史 12M tokens $0）；凭据本地持久、无需每次 login，但与桌面账号 `nick3709521370` 不共享。别把没人看的旧口径报告迁过来白烧额度。
+  - **覆盖与回退**：`de_guard_runner.ps1` 的 5 个 Mode（health/reconcile/nightly/data/intraday）+ `factor_design_weekend.ps1` 默认走 qdcli；落 `data/schedules/de_engine_deveco` 一键回退 deveco；停机开关 `de_guard_off` / `de_report_off` / `factor_design_off`。`Quant_P16_DE_Report_Close`(16:50 `p16_close_report.py`) 与 `_Midday`(12:00 `p16_midday_report.py`) 是现役 Python 脚本，**不走 LLM 引擎**。
+
 - **DE = DevEco Code CLI**（**2026-11-01 实测订正**：本机版本已是 **v0.2.4**，最干净的启动路径是原生 exe `C:\Users\Administrator\AppData\Roaming\npm\node_modules\@deveco\deveco-code\bin\deveco.exe`（182,575,104 B，**路径无空格**，`--version` → `0.2.4`，rc=0）；npm 的 `...\npm\deveco.cmd` shim 仍可用但**在 PowerShell/计划任务里极易被 cmd.exe 吞引号**，见下方「三个实测坑」；**旧路径 `D:\Program Files\npm-global\` 已不存在，勿再引用**），模型 `deveco/glm-5`，华为 oauth 免费额度（历史 12M tokens 费用 $0）。与 opencode 同架构，工具完整（bash/read/write/edit/task/glob）。
 - **用途**: 耗 TOKEN 的重活交给 DE（通读大文件做总结、写分析报告、独立跑脚本、批量重写），opencode 只做审核与落盘。
 - **调用**: 0.2.4 的权限参数名是 **`--auto`**，`deveco run "<任务>" --auto --dir D:\QuantLab --format json`；**旧文档写的 `--dangerously-skip-permissions` 仍被 0.2.4 接受**（2026-11-01 双向探针 rc=0 / 12.6s 与 10.3s、JSON 正常、stderr 空），所以历史脚本不必改参，但新写的一律用 `--auto`。长会话用 `deveco serve` + `--attach`（⚠️ 本机无 E 盘，`--dir` 必须用 D:\QuantLab）。

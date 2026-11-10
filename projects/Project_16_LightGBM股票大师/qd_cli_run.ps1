@@ -32,7 +32,12 @@ param(
     [string]$Model = "GLM-5.3-Flash",
     [int]$TimeoutMinutes = 30,
     [int]$MinOutputBytes = 300,
-    [string]$LogFile = ""
+    [string]$LogFile = "",
+    # 2026-11-10：QD CLI 1.1.81 的 -p headless 返回 sdk_worker_removed 且 rc=0（假成功）。
+    # 修好之前钉死 1.1.80；将来官方修复后，只需改这一处默认值或调用方传参即可放开，
+    # 不必逐个改脚本。-CliPath / -ExpectedVersion 成对使用。
+    [string]$CliPath = "C:\Users\Administrator\.qoder-cn\bin\qoderclicn\qoderclicn-1.1.80.exe",
+    [string]$ExpectedVersion = "1.1.80"
 )
 
 $ErrorActionPreference = "Continue"
@@ -54,11 +59,13 @@ function Write-QLog([string]$line) {
 if (-not (Test-Path $PromptFile)) { Write-QLog "FAIL args: PromptFile missing $PromptFile"; exit 2 }
 if (-not (Test-Path $WorkDir))   { Write-QLog "FAIL args: WorkDir missing $WorkDir"; exit 2 }
 
-# ---- 2) 版本自检：钉死 1.1.80 ----
-$cli = "C:\Users\Administrator\.qoder-cn\bin\qoderclicn\qoderclicn-1.1.80.exe"
+# ---- 2) 版本自检：默认钉死 1.1.80（可由 -CliPath / -ExpectedVersion 一处放开）----
+$cli = $CliPath
 if (-not (Test-Path $cli)) { Write-QLog "FAIL cli missing: $cli"; exit 3 }
 $ver = (& $cli --version 2>&1 | Out-String).Trim()
-if ($ver -ne "1.1.80") { Write-QLog "FAIL cli version=$ver (expected 1.1.80)"; exit 3 }
+if ($ver -ne $ExpectedVersion) {
+    Write-QLog "FAIL cli version=$ver (expected $ExpectedVersion)"; exit 3
+}
 Write-QLog "cli=$cli version=$ver model=$Model workdir=$WorkDir timeout=${TimeoutMinutes}min"
 
 # ---- 3) 清理 SDK 注入变量 + 组装 argv ----

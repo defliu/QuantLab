@@ -1,4 +1,9 @@
 ﻿# coding: utf-8
+# ★ 2026-11-10（T-20261110-004）：本脚本对应定时任务已停用（旧口径死腿）。
+#   停用任务：Quant_P16_DE_G2_Compare (10:10)
+#   原因：产物无下游消费、读的是 10-15 已废止的文件桥 cmd/state（V2 已退出、ENS 已搁置），
+#   且 14:50 旧四策略盘后卡已被推送策略 A 组静默。脚本保留仅供回滚/审计，不再调度。
+#   恢复命令：Enable-ScheduledTask -TaskName 〔任务名〕（需先修复口径，勿直接启用）。
 # DE vs TRAE 对比实验：G2 换仓独立核验（只读 + dry-run，绝不下单）
 # 每日 10:05（TRAE 09:50 G2换仓之后）执行，产出 de_g2_compare_<date>.md
 # 依赖：deveco CLI（C:\Users\Administrator\AppData\Roaming\npm\deveco.cmd，v0.1.12）

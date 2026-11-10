@@ -1,4 +1,9 @@
 ﻿# coding: utf-8
+# ★ 2026-11-10（T-20261110-004）：本脚本对应定时任务已停用（旧口径死腿）。
+#   停用任务：Quant_P16_DE_V13_Compare (10:15) / ENS_Compare (Disabled)
+#   原因：产物无下游消费、读的是 10-15 已废止的文件桥 cmd/state（V2 已退出、ENS 已搁置），
+#   且 14:50 旧四策略盘后卡已被推送策略 A 组静默。脚本保留仅供回滚/审计，不再调度。
+#   恢复命令：Enable-ScheduledTask -TaskName 〔任务名〕（需先修复口径，勿直接启用）。
 # DE 兜底：三策略（V1.3 / G2 / 融合）换仓独立核验（只读 + dry-run，绝不下单）——T-20260903-023
 # 用法：powershell.exe -File de_rebalance_guard_daily.ps1 -Strategy v13|ens|g2
 # 时间：各策略 TRAE 换仓之后（V13 09:45 / G2 09:50 / ENS 09:52）错峰运行

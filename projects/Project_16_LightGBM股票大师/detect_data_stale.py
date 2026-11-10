@@ -1,10 +1,18 @@
 # coding: utf-8
 """数据新鲜度检测（DE 保障 #4，2026-09-11）：盘后检查数据链路各源最新日期 vs 今日。
-- moneyflow（Tushare）：滞后 > 2 个自然日 → 告警
-- 增量库 incremental_daily / merged_daily_full：滞后 > 2 自然日 → 告警
-- 面板 feature_panel_v3 / g2 面板：滞后 > 3 自然日 → 告警
-- 当日候选（selection_full / g2_top10 / ens）：缺失 → 告警
+- moneyflow（Tushare）：滞后 > 4 个自然日 → 告警
+- 主库 D:/astock/daily/stock_daily.parquet：滞后 > 4 自然日 → 告警
+- 面板 feature_panel_v3 / g2 面板：滞后 > 5 自然日 → 告警
+- 当日候选（selection_full / g2_top10 / ens）：完全无回退文件 → 告警
 输出：stdout 明细；退出码 0=正常，2=有滞后/缺失（供 ps1 触发 DE 诊断）。
+
+★ 2026-11-10：移除「增量库 incremental_daily.parquet」滞后告警。
+  该文件自 2026-10-23 起冻结（xtdata_update.py 连不上行情服务），是**已知状态**：
+  AGENTS.md「离线数据升级制度」与 T-20261031-003 明确，主库 D:/astock 由
+  Quant_Astock_DailyTushare_1740（工作日 17:40）每日补到当日，build_g2_daily.py
+  已改为 max(主库最新日, 增量库最大日) 且允许增量库缺席。
+  旧实现把 18 天滞后每天判成 issues ⇒ data Mode 每天必然触发 DE 诊断，
+  白耗一次 LLM 调用。现在只展示、不告警；改由主库判据承担真实断更检测。
 """
 import json
 import os
@@ -60,17 +68,26 @@ def main():
         rows.append(("moneyflow", "缺失", None))
         issues.append("moneyflow.parquet 不存在")
 
-    # 2) 增量库（每日 16:30 更新；周末容差 → 阈值 3 自然日）
+    # 2) 增量库（仅展示，不告警）：2026-10-23 冻结属已知状态，主库由 17:40 Tushare 保鲜
     incr = os.path.join(PROJ, "data_live", "incremental_daily.parquet")
     if os.path.exists(incr):
         dt = _latest_parquet_date(incr)
         lag = _lag_days(dt)
-        rows.append(("增量库", dt, lag))
-        if lag is None or lag > 3:
-            issues.append("增量库最新 %s，滞后 %s 天" % (dt, lag))
+        rows.append(("增量库(已知冻结)", dt, lag))
     else:
-        rows.append(("增量库", "缺失", None))
-        issues.append("incremental_daily.parquet 不存在")
+        rows.append(("增量库(已知冻结)", "缺失", None))
+
+    # 2b) 主库 D:/astock/daily/stock_daily.parquet（真实断更判据）
+    main_daily = os.path.join(ASTOCK, "daily", "stock_daily.parquet")
+    if os.path.exists(main_daily):
+        dt = _latest_parquet_date(main_daily)
+        lag = _lag_days(dt)
+        rows.append(("主库daily", dt, lag))
+        if lag is None or lag > 4:
+            issues.append("主库 daily 最新 %s，滞后 %s 天" % (dt, lag))
+    else:
+        # 主库可能是单文件 stock_daily.parquet（不同布局），缺失只提示不误报
+        rows.append(("主库daily", "未检出(布局差异)", None))
 
     # 3) 面板（data/ 目录；周更重训刷新，周末/周中容差 → 阈值 5 自然日）
     for name, path in [

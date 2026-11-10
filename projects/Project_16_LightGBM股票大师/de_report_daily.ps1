@@ -1,4 +1,9 @@
 ﻿# coding: utf-8
+# ★ 2026-11-10（T-20261110-004）：本脚本对应定时任务已停用（旧口径死腿）。
+#   停用任务：Quant_P16_DE_Report_Pregenerate (14:50)
+#   原因：产物无下游消费、读的是 10-15 已废止的文件桥 cmd/state（V2 已退出、ENS 已搁置），
+#   且 14:50 旧四策略盘后卡已被推送策略 A 组静默。脚本保留仅供回滚/审计，不再调度。
+#   恢复命令：Enable-ScheduledTask -TaskName 〔任务名〕（需先修复口径，勿直接启用）。
 # DE 报告流水线（T-20260903-023）：TRAE 端协调下指令 → DE(GLM5.3) 生成报告 → 飞书推送
 # 用法：powershell.exe -File de_report_daily.ps1 -Task close|midday [-ForcePush] [-DryRun]
 #   close  = 盘后持仓复盘（15:40 后，当日四策略执行痕迹+行情 → 复盘报告 + 风险核对）

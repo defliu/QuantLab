@@ -1,18 +1,29 @@
-﻿# Factor Mining candidate-design weekend (QuantLab) - delegate DE for next batch
-# Friday 20:30: generate prompt -> deveco run (DE reads prompt, web-search, designs next batch)
-# -> timeout guard (50min) + Feishu alert. Owner: QuantLab schtasks (unique).
+﻿# Factor Mining candidate-design weekend (QuantLab) - delegate LLM for next batch
+# Friday 20:30: generate prompt -> QD CLI headless (GLM-5.3-Flash) -> timeout guard (50min) + Feishu alert.
+# Owner: QuantLab schtasks (unique).
+# 2026-11-10（T-20261110-004）：引擎由 deveco 切到 QD CLI 1.1.80（华为 ID 登录态失效）。
+# 保留 2026-11-01 修好的 .NET Process 超时/产物/退出码框架（26 项分支回归依赖其锚点），
+# 仅替换 $deveco / $argLine，并补 clean_env + 模型生效检测 + 停机开关。
 $ErrorActionPreference = "Continue"
 $py = "D:\Python311\python.exe"
 $schedDir = "D:\QuantLab\data\schedules"
 $fmDir = "D:\QuantLab\research_factor_mining"
-# 直接用原生 exe（路径无空格），不经 .cmd shim：2026-09-25~10-30 连续 6 次失败根因是
-# cmd.exe /c "带空格路径" 被剥引号 -> 'C:\...\deveco.cmd" run "读取任务书' 不是内部或外部命令
-$deveco = "C:\Users\Administrator\AppData\Roaming\npm\node_modules\@deveco\deveco-code\bin\deveco.exe"
+# 原生 exe 路径无空格，不经 .cmd shim（2026-09-25~10-30 连续 6 次失败根因）。
+# QD CLI 1.1.81 的 -p 返回 sdk_worker_removed 且 rc=0（假成功），必须钉 1.1.80；
+# 版本硬校验在 qd_cli_run.ps1（guard 5 Mode 用），本脚本靠 $deveco 固定路径 + .qd 日志留痕。
+$deveco = "C:\Users\Administrator\.qoder-cn\bin\qoderclicn\qoderclicn-1.1.80.exe"
 $date = Get-Date -Format yyyyMMdd
 $log = Join-Path $schedDir ("factor_design_" + (Get-Date -Format 'yyyyMMdd_HHmmss') + ".log")
 $taskFile = Join-Path $schedDir ("de_factor_mining_r3_prompt_" + $date + ".txt")
 $outFile = Join-Path $schedDir ("de_factor_mining_r3_" + $date + ".md")
 $pyPush = "import sys; sys.path.insert(0, r'D:\QuantLab\projects\Project_16_LightGBM股票大师'); from qmt_bridge_client import notify_feishu; notify_feishu(sys.argv[1])"
+
+# 停机开关（AGENTS 硬规则：编辑被计划任务调用的脚本前先落开关）
+$offSwitch = Join-Path $schedDir "factor_design_off"
+if (Test-Path $offSwitch) {
+    Write-Host "[STOP] 停机开关存在（$offSwitch）——本轮跳过"
+    exit 0
+}
 
 Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] start factor design (DE delegation)" -Encoding UTF8
 
@@ -54,8 +65,10 @@ D:\QuantLab\研究总览与路线图.md（第二节 IC 实证）、D:\QuantLab\r
 Set-Content -Path $taskFile -Value $prompt -Encoding UTF8
 Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] prompt: $taskFile" -Encoding UTF8
 
-# --auto 是 0.2.4 文档化的等价开关（旧 --dangerously-skip-permissions 仍被静默接受，但不再依赖）
-$argLine = "run `"读取任务书 $taskFile，严格按任务书执行：可上网、只读白名单、只写输出文件 de_factor_mining_r3_$date.md，完成后直接结束不得询问`" --auto --dir D:\QuantLab --format json"
+# QD CLI headless 参数（2026-11-10）：任务书走 UTF-8 文件、消息只传 ASCII 路径。
+# -m 只有 "GLM-5.3-Flash" 生效；不传 --tools（PowerShell 传空串会 rc=42）。
+# 工作目录参数见下方 argLine；_test_factor_design_branches.py 会把它替换成临时目录。
+$argLine = "-p --no-session-persistence -m `"GLM-5.3-Flash`" -w D:\QuantLab --permission-mode accept_edits -o text `"Read the file $taskFile and strictly follow every instruction in it. This is a READ-ONLY research task. Do NOT modify any source files, do NOT commit. Write your report to $outFile.`""
 $outLog = Join-Path $schedDir "factor_design_de_out.log"
 $errLog = Join-Path $schedDir "factor_design_de_err.log"
 
@@ -73,6 +86,14 @@ $psi.RedirectStandardOutput = $true
 $psi.RedirectStandardError = $true
 $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
 $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+# 2026-11-10：当前会话派生的子进程带 QODER_AGENT_SDK_* 会让 QD CLI 误判 SDK worker；
+# schtasks 独立会话本就没有，但手动补跑会踩。显式清理（qd_cli_run.ps1 同款）。
+foreach ($k in @(
+    "QODER_AGENT_SDK_DAEMON", "QODER_AGENT_SDK_ENTRYPOINT", "QODER_AGENT_SDK_VERSION",
+    "QODER_SDK_AUTH_PAYLOAD_FILE", "QODER_SDK_CUSTOM_BASE_URL_BYOK",
+    "QODER_WORKER_RUNTIME_ASSET_ROOT", "QODERCN_SESSION_TYPE", "QODER_SEARCH_HOST_PID")) {
+    $psi.Environment.Remove($k) | Out-Null
+}
 $proc = New-Object System.Diagnostics.Process
 $proc.StartInfo = $psi
 
@@ -115,10 +136,18 @@ if ($launched) {
     # 无参 WaitForExit 会等异步流排空；必须在取 ExitCode 之前调用
     try { $proc.WaitForExit() } catch { }
     $enc = New-Object System.Text.UTF8Encoding($false)
+    $errText = ""
+    try { $errText = $errTask.Result } catch { }
     try { [System.IO.File]::WriteAllText($outLog, $outTask.Result, $enc) } catch { }
-    try { [System.IO.File]::WriteAllText($errLog, $errTask.Result, $enc) } catch { }
+    try { [System.IO.File]::WriteAllText($errLog, $errText, $enc) } catch { }
 
-    if (-not $timedOut) {
+    # 2026-11-10：模型静默回退 auto 时 CLI 仍 rc=0，必须 fail-loud，否则报告是别的模型写的。
+    if ($errText -match "not available right now|using `"auto`" instead") {
+        $code = 4
+        Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] GLM-5.3-Flash 未生效（回退 auto），判失败" -Encoding UTF8
+    }
+
+    if (-not $timedOut -and $code -eq 1) {
         # 进程在首次 30s 轮询前就已退出时 $done 仍为 false，这里必须复判产物
         if (-not $done -and (Test-Path $outFile)) {
             $sz = (Get-Item $outFile).Length

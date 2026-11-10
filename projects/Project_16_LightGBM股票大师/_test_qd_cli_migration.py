@@ -102,9 +102,9 @@ def build_layer(tmp, mode, cli_version="1.1.80", model_effective=True, output=Tr
         "print('stub done')\n"
         "sys.exit(0)\n")
     py = r"D:\Python311\python.exe"
-    src = _sub1(src, r'\$cli = "[^"]*qoderclicn-1\.1\.80\.exe"',
-                "$cli = '%s'" % py.replace("\\", "/"), "cli")
-    # 桩：版本自检改为读取 stub_cli 输出的标记（真实 CLI 自检逻辑由 L2 覆盖）
+    src = _sub1(src, r'\[string\]\$CliPath = "[^"]*qoderclicn-1\.1\.80\.exe"',
+                "[string]$CliPath = '%s'" % py.replace("\\", "/"), "cli")
+    # 桩：版本自检改为读取输入标记（真实 CLI 自检逻辑由 L2 覆盖）
     src = _sub1(src, r'\$ver = \(& \$cli --version 2>&1 \| Out-String\)\.Trim\(\)',
                 "$ver = '%s'" % cli_version, "version-probe")
 
@@ -313,7 +313,9 @@ def test_guard():
     _check("G6 guard 含 deveco 回退开关", "de_engine_deveco" in g)
     _check("G6 guard 含停机开关", "de_guard_off" in g)
     _check("G6 guard 引擎失败不推空壳", "本次不推飞书" in g and "DE 执行异常 exit=" not in g)
-    _check("G6 执行层钉 1.1.80", "qoderclicn-1.1.80.exe" in l and '$ver -ne "1.1.80"' in l)
+    _check("G6 执行层默认钉 1.1.80 且可一处放开",
+           "qoderclicn-1.1.80.exe" in l and '$ExpectedVersion = "1.1.80"' in l
+           and "$ver -ne $ExpectedVersion" in l)
     _check("G6 执行层清 SDK 变量", "QODER_AGENT_SDK_ENTRYPOINT" in l)
     _check("G6 执行层模型生效校验", "not available right now" in l)
     _check("G6 执行层产物校验", "FAIL output missing" in l and "FAIL output too small" in l)

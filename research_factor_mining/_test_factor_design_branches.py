@@ -66,10 +66,11 @@ def build_case(work, stub_path, py_push, deadline_min, launch_fail=False, null_e
                  '$pyPush = "%s"' % py_push.replace("\\", "\\\\"), "pyPush")
     t = sub_once(t, r'AddMinutes\(50\)', 'AddMinutes(%s)' % deadline_min, "deadline")
     t = sub_once(t, r'Start-Sleep -Seconds 30', 'Start-Sleep -Seconds 1', "poll")
+    # 2026-11-10：引擎由 deveco 换成 QD CLI，参数锚点从 --dir/--format json 改为 -w。
     # 这段在 PowerShell 双引号字符串内部：绝不能再塞双引号（会截断字面量）。
     # 临时目录路径无空格，直接裸写即可。
-    t = sub_once(t, r'--dir D:\\QuantLab --format json',
-                 '--dir %s --format json' % work.replace("\\", "\\\\"), "dir")
+    t = sub_once(t, r'-w D:\\QuantLab',
+                 '-w %s' % work.replace("\\", "\\\\"), "cwd")
     if launch_fail:
         t = sub_once(t, r'^\$psi\.FileName = \$deveco$',
                      '$psi.FileName = "%s"' % os.path.join(work, "no_such_deveco.exe").replace("\\", "\\\\"),
