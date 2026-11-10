@@ -75,6 +75,8 @@ def test_a_mute():
             ("【第 1/2 部分】 📊 P16 盘后持仓复盘 · 2026-11-09", "A-分片盘后"),
             ("【G2/ENS 健康检查 20261103】2 项异常 [FAIL] 融合桥心跳 stale", "A-ENS死口径"),
             ("G2/ENS 每日复跑 PASS（双方均无融合候选）", "A-每日复跑PASS"),
+            ("【DE报告 close 20261110】❌ 推送正文抽取失败，本次未推送报告内容", "A-无内容空壳告警"),
+            ("【DE报告 midday 20261110】❌ 推送正文抽取失败，本次未推送报告内容", "A-无内容空壳告警"),
         ]
         for i, (line, expect_rule) in enumerate(cases):
             d = PP.decide("text", "", line, **_ctx(tempfile.mkdtemp(prefix="pp_a%d_" % i)))
@@ -159,7 +161,6 @@ def test_c_allow():
             ("card", "[QD] 夸克数据源 有新版本", "版本 更新至2026.11.6：就绪 7"),
             ("text", "", "【G2对账 20261109】委托回报超时 ErrorID: 200003（正文含 P0 关键词）"),
             ("text", "", "【DE保障 nightly 20261109】DE 执行异常 exit=124，报告: X"),
-            ("text", "", "【DE报告 close 20261109】❌ 推送正文抽取失败，本次未推送报告内容"),
             ("card", "V13 数据健康[ERROR] 1 项", "V13-pool 坍缩 SC_F5：恒值=主源失效"),
         ]
         for i, item in enumerate(cases):

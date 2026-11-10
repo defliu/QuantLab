@@ -3,11 +3,14 @@
 # 用法：powershell.exe -File de_report_daily.ps1 -Task close|midday [-ForcePush] [-DryRun]
 #   close  = 盘后持仓复盘（15:40 后，当日四策略执行痕迹+行情 → 复盘报告 + 风险核对）
 #   midday = 午休持仓报告（11:35 后，半日持仓/盘面 → 简报告）
-#   -ForcePush = 同日已推送过也强制重发（修完抽取器后补推用）
+#   -ForcePush = 同日已推送过也强制重发；报告生成失败不写 .pushed，修好后重跑会自动推
 #   -DryRun    = 只产出推送正文文件、不真发飞书（验证正文完整度用）
 # 流程：is_trade_day 校验 → 生成 UTF-8 prompt → deveco run 生成报告到 data/schedules/de_report_<task>_<date>.md
 #       → 抽取正文（stdout=正文 / stderr=统计，分开落盘）→ 飞书全文推送（超长自动分片）。
-# 退出码：0 正常 / 3 参数错 / 10 抽取失败(告警已发) / 11 推送失败 / 12 抽取+推送双失败
+# 退出码：0 正常 / 3 参数错 / 10 抽取失败(不推飞书，仅本地留痕) / 11 推送失败
+# 2026-11-10：报告未生成或抽取为空时**不再推任何飞书消息**（原来推一条只有路径/退出码
+# 的空壳告警，用户看不到内容、只多一条噪声）；失败可见性改由本地日志 + .extract_failed
+# 留痕 + 任务 LastTaskResult=10 承担，修好 DE 后用 -ForcePush 重推。
 param(
     [string]$Task = "close",
     [switch]$ForcePush,
@@ -38,8 +41,17 @@ $exOut = Join-Path $sched ($tag + ".push.txt")
 $exErr = Join-Path $sched ($tag + ".push.err.txt")
 $pushFile = Join-Path $sched ($tag + ".pushmsg.txt")
 $py = "C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe"
-$deveco = "C:\Users\Administrator\AppData\Roaming\npm\deveco.cmd"
+# 2026-11-10：deveco.cmd 的引号会被 cmd.exe 二次解析吞掉（AGENTS 11-01 订正），
+# 与 de_guard_runner.ps1 一致改用原生 exe（v0.2.4，路径无空格）直传 argv。
+$deveco = "C:\Users\Administrator\AppData\Roaming\npm\node_modules\@deveco\deveco-code\bin\deveco.exe"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
+
+# 停机开关（AGENTS 硬规则：编辑被计划任务调用的脚本前先落开关）
+$offSwitch = Join-Path $sched "de_report_off"
+if (Test-Path $offSwitch) {
+    Write-Host "[STOP] 停机开关存在（$offSwitch）——本轮跳过"
+    exit 0
+}
 
 # 本脚本用 UTF-8 追加日志；历史日志由 `*>>` 写成 UTF-16LE，两者混在一个文件里会花屏。
 # 检测到旧编码日志就改名留档，本轮从新文件开始，绝不混写。
@@ -198,21 +210,36 @@ if (Test-Path $outFile) {
 Write-Log "[$(Get-Date -Format 'HH:mm:ss')] 抽取 exit=$exRc，正文=$($pushMsg.Length) 字符"
 if ($pushStat) { Write-Log "[$(Get-Date -Format 'HH:mm:ss')] 抽取统计: $pushStat" }
 
-# 不再静默降级成"只有报告路径"。抽取失败时把真实原因发出去，让问题可见。
+# 2026-11-10（诚哥「看不到内容推送没有意义」）：**没报告内容就不推飞书**。
+# 旧实现把「路径 + 退出码 + 解析统计」拼成一条空壳告警发出去，用户看不到任何报告
+# 内容、只多一条噪声。现在改为：正文置空（下方推送块天然跳过）+ 本地日志 + 留痕，
+# 任务退出码 10 让 schtasks 的 LastTaskResult 非 0 承担「失败可见」。
 $extractFailed = ($exRc -ne 0 -or [string]::IsNullOrWhiteSpace($pushMsg))
 if ($extractFailed) {
-    $reason = if ($pushMsg) { $pushMsg } else { "(stdout 为空)" }
-    $statTxt = if ($pushStat) { $pushStat } else { "(无)" }
-    $pushMsg = @"
-【DE报告 $Task $date】❌ 推送正文抽取失败，本次未推送报告内容
-· 报告文件: $outFile
-· 抽取器退出码: $exRc
-· 失败输出: $reason
-· 解析统计: $statTxt
-· 说明: 本条是失败告警，不是报告内容。修复抽取器后请用 -ForcePush 重推。
-"@
-    [System.IO.File]::WriteAllText($failFile, ((Get-Date -Format "yyyy-MM-dd HH:mm:ss") + " extract_failed exRc=$exRc"), $utf8)
-    Write-Log "[$(Get-Date -Format 'HH:mm:ss')] 抽取失败，改为推送失败详情而非路径占位"
+    $pushMsg = ""
+    $reason = if ($pushStat) { $pushStat } else { "(无解析统计)" }
+    # 把 DE 侧真实报错摘出来落日志，方便一眼看出是「未登录/额度/服务异常」哪一类。
+    # 注意：$devecoOut 由 `*>>` 追加，PS 5.1 默认是 UTF-16LE（带 BOM），
+    # 不能按 UTF-8 读（字符间全是 NUL，正则匹配不到）；交给 .NET 自动识别 BOM。
+    $devecoTail = ""
+    if (Test-Path $devecoOut) {
+        try {
+            $devecoRaw = [System.IO.File]::ReadAllText($devecoOut)
+        } catch {
+            $devecoRaw = ""
+        }
+        if ($devecoRaw) {
+            $hits = [regex]::Matches($devecoRaw, '"message"\s*:\s*"([^"]{5,180})"')
+            if ($hits.Count -gt 0) {
+                $devecoTail = ($hits | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique) -join " | "
+            }
+        }
+    }
+    [System.IO.File]::WriteAllText($failFile,
+        ((Get-Date -Format "yyyy-MM-dd HH:mm:ss") + " extract_failed exRc=$exRc $reason DE=$devecoTail"), $utf8)
+    Write-Log "[$(Get-Date -Format 'HH:mm:ss')] 报告无内容，本次不推飞书（详见 $failFile）"
+    Write-Log "[$(Get-Date -Format 'HH:mm:ss')] 失败原因: $reason"
+    if ($devecoTail) { Write-Log "[$(Get-Date -Format 'HH:mm:ss')] DE 报错: $devecoTail" }
 } elseif (Test-Path $failFile) {
     Remove-Item -Path $failFile -Force
 }
@@ -243,10 +270,15 @@ if ($ok -and (-not $extractFailed) -and (-not $DryRun)) {
 }
 
 $exitCode = $rc
-if ($DryRun) { $exitCode = 0 }
-if ($extractFailed) { $exitCode = 10 }
-if (-not $ok) { $exitCode = 11 }
-if ($extractFailed -and (-not $ok)) { $exitCode = 12 }
-Write-Log "[$(Get-Date -Format 'HH:mm:ss')] 飞书推送 $(if ($DryRun) { 'DRYRUN 已生成正文' } elseif ($ok) { '成功' } else { '失败' })，推送正文=$($pushMsg.Length) 字符"
+if ($DryRun) {
+    $exitCode = 0
+} elseif ($extractFailed) {
+    # 10 = 无报告内容、未推飞书（有意跳过，不是推送失败）
+    $exitCode = 10
+} elseif (-not $ok) {
+    $exitCode = 11
+}
+$pushState = if ($DryRun) { 'DRYRUN 已生成正文' } elseif ($extractFailed) { '跳过(无报告内容)' } elseif ($ok) { '成功' } else { '失败' }
+Write-Log "[$(Get-Date -Format 'HH:mm:ss')] 飞书推送 $pushState，推送正文=$($pushMsg.Length) 字符"
 Write-Log "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] ==== DE 报告 $Task 结束 exit=$exitCode ===="
 exit $exitCode
