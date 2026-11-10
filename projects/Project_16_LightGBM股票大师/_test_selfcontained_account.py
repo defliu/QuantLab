@@ -34,13 +34,16 @@ import build_p16_g2_selfcontained as bd   # noqa: E402
 import qmt_nightly as qn                  # noqa: E402
 
 fails = []
+_nchecks = [0]
 
 
-def check(name, cond):
+def check(name, cond, info=""):
+    _nchecks[0] += 1
+    suffix = ("  " + str(info)) if info else ""
     if cond:
-        print("  OK   " + name)
+        print("  OK   " + name + suffix)
     else:
-        print("  FAIL " + name)
+        print("  FAIL " + name + suffix)
         fails.append(name)
 
 
@@ -275,8 +278,9 @@ check("D3 目标客户端透传", SBX in _cmd)
 
 _nsrc = open(qn.__file__, encoding="utf-8").read()
 check("D4 loop 子命令声明了 --build-arg", '"--build-arg"' in _nsrc)
-check("D5 cmd_loop 把 build_arg 拼进 extra",
-      'extra.extend(["--build-arg", _ba])' in _nsrc)
+check("D5 cmd_loop 把 build_arg 拼进 extra（必须等号形式，见 F 组）",
+      'extra.extend(["--build-arg=%s" % _ba])' in _nsrc
+      and 'extra.extend(["--build-arg", _ba])' not in _nsrc)
 
 _ps1 = os.path.join(HERE, "qmt_nightly_deploy.ps1")
 _raw = open(_ps1, "rb").read()
@@ -307,8 +311,13 @@ if os.path.exists(_prod_path):
           re.findall(r'^ACCOUNT_ID\s*=\s*"(\d+)"', _pt, re.M) == ["70180771"])
     check("E5 ACCOUNT_STAMP 恰一处且为沙箱号",
           re.findall(r'^ACCOUNT_STAMP\s*=\s*"(\d+)"', _pt, re.M) == ["70180771"])
-    check("E6 快照数据日新鲜（<=14 天，本次应为 20261109）",
-          re.search(r'^SNAPSHOT_DATE\s*=\s*"20261109"', _pt, re.M) is not None)
+    import datetime as _dt                                # noqa: E402
+    _sm = re.search(r'^SNAPSHOT_DATE\s*=\s*"(\d{8})"', _pt, re.M)
+    _snap_d = _dt.datetime.strptime(_sm.group(1), "%Y%m%d").date() if _sm else None
+    # 夜间闭环每天重建快照，写死日期会在次日变成假红（2026-11-11 实测）。
+    check("E6 快照数据日新鲜（<=14 天）",
+          _snap_d is not None and 0 <= (_dt.date.today() - _snap_d).days <= 14,
+          "snapshot=%s" % (_snap_d.isoformat() if _snap_d else "未注入"))
     check("E7 资金池 = 分配表 2 万", re.search(r'^CAPITAL_SNAP\s*=\s*20000\.0', _pt, re.M) is not None)
     check("E8 L3 期初账本空仓起步（沙箱不继承主号持仓）",
           re.search(r'^HOLD_DATES\s*=\s*\{\s*\}', _pt, re.M) is not None)
@@ -323,9 +332,61 @@ if os.path.exists(_prod_path):
 else:
     check("E1 沙箱产物存在（先跑构建脚本）", False)
 
+print("\n[F] --build-arg 透传形式 + deploy.result 分级（2026-11-11 T-20261111-001）")
+import argparse as _ap                                  # noqa: E402
+
+
+def _parse(argv):
+    """复现 qmt_autodeploy 的 --build-arg / --qmt-dir 定义，不涉及任何文件与进程。"""
+    p = _ap.ArgumentParser(prog="qmt_autodeploy.py")
+    p.add_argument("--build-arg", action="append", default=[])
+    p.add_argument("--qmt-dir", required=True)
+    try:
+        return p.parse_args(argv).build_arg
+    except SystemExit as e:
+        return "SystemExit(%s)" % e.code
+
+
+_bad = _parse(["--build-arg", "--account", "--build-arg", "70180771", "--qmt-dir", SBX])
+_good = _parse(["--build-arg=--account", "--build-arg=70180771", "--qmt-dir", SBX])
+check("F1 空格形式触发 argparse expected one argument（事故形态复现）",
+      _bad == "SystemExit(2)", str(_bad))
+check("F2 等号形式还原出 ['--account','70180771']",
+      _good == ["--account", "70180771"], str(_good))
+check("F3 rc=0 -> PASS", qn.classify_deploy_rc(0) == "PASS")
+check("F4 rc=2 且部署器明说时段闸 -> 拒绝（交易时段）",
+      qn.classify_deploy_rc(2, "[FAIL] 当前处于交易时段（09:00-15:05），拒绝重启客户端")
+      == "拒绝（交易时段）")
+_argerr = "qmt_autodeploy.py: error: argument --build-arg: expected one argument"
+check("F5 rc=2 且是 argparse 报错 -> 参数/用法错误（不再指向时段闸或客户端路径）",
+      qn.classify_deploy_rc(2, _argerr) == "FAIL（部署器参数/用法错误 rc=2）",
+      qn.classify_deploy_rc(2, _argerr))
+check("F6 rc=2 且无输出 -> 也归参数/用法错误（保守不误导）",
+      qn.classify_deploy_rc(2, "") == "FAIL（部署器参数/用法错误 rc=2）")
+check("F7 rc=3/4/5 原分级不变",
+      qn.classify_deploy_rc(3) == "FAIL（构建/产物）"
+      and qn.classify_deploy_rc(4) == "FAIL（未出 BUILD_TAG）"
+      and qn.classify_deploy_rc(5) == "FAIL（重启失败）")
+check("F8 cmd_loop 调用 classify_deploy_rc（分级不再内联）",
+      'deploy["result"] = classify_deploy_rc(rc, out)' in _nsrc)
+_rps1 = open(os.path.join(HERE, "qmt_nightly_retry.ps1"), "rb").read()
+_m = 0
+while _rps1[_m:_m + 3] == b"\xef\xbb\xbf":
+    _m += 3
+check("F9 retry.ps1 BOM 恰好 1 个", _m // 3 == 1)
+_rtxt = _rps1.decode("utf-8-sig")
+check("F10 卡片新增「参数|用法」分支且指向 --build-arg 等号形式",
+      '"参数|用法"' in _rtxt and "--build-arg=<值>" in _rtxt)
+# 只在「$why = switch」这一段里找 default（文件前面还有别的 switch，取第一个会误判）
+_why_pos = _rtxt.index("$why = switch")
+_dm = re.search(r"^\s*default\s+\{", _rtxt[_why_pos:], re.M)
+check("F11 新分支排在卡片分级 default 之前（switch -Regex 按顺序命中）",
+      _dm is not None
+      and (_rtxt.index('"参数|用法"') - _why_pos) < _dm.start())
+
 print("")
 if fails:
     print("FAILED %d: %s" % (len(fails), " | ".join(fails)))
     sys.exit(1)
-print("ALL PASS (%d checks)" % (24 + 24 + 13 + 11 + 13))
+print("ALL PASS (%d checks)" % _nchecks[0])
 sys.exit(0)

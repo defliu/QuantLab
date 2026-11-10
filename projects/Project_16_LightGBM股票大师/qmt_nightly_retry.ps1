@@ -277,6 +277,7 @@ $why = switch -Regex ($deployResult) {
     "构建|产物"  { "[原因] 构建或产物校验没过（GBK 编码 / 首行 # coding=gbk / BUILD_TAG / 静态扫描）。请读 data\schedules\qmt_nightly.log 的构建段与 [DEPLOY] 行。" }
     "未出|TAG"   { "[原因] 已落盘重启但日志回读不到期望 BUILD_TAG ⇒ 优先怀疑模型未注册（configFormula not exist）或该客户端版本不加载明文 python\*.py。读 results\qmt_nightly\latest.md 的「客户端扫描」一节；必要时按 spec §10.11 的回滚预案在 2.1.19 对照组复现。" }
     "重启失败"   { "[原因] 客户端进程起不来（缺文件/安装不完整）。日志出现 initPythonEnv failed 即按 AGENTS「客户端启动失败判据」补 bin.x64。" }
+    "参数|用法"  { "[原因] 部署器命令行参数 / 用法错误（rc=2 与时段闸共用退出码，已按部署器输出文案细分）。优先查 qmt_nightly.py 把 --build-arg 透传给 qmt_autodeploy.py 的形式：值以 -- 开头时必须用等号 --build-arg=<值>，空格写法会被 argparse 当成选项并报 expected one argument。读 results\qmt_nightly\latest.json 的 deploy.detail 与 data\schedules\qmt_nightly.log 的 [DEPLOY] 段。不是登录、不是时段闸、不是产物/模型注册问题，也无需核对 $sandbox 路径。" }
     "未执行"     { "[原因] 闭环报告里 deploy 段是「未执行」⇒ 本轮在部署前就中断（构建腿之外的异常），读 latest.md 全文定位。" }
     default      { "[原因] 未归类的失败签名（deploy={0}），请读 results\qmt_nightly\latest.md。" -f $deployResult }
 }

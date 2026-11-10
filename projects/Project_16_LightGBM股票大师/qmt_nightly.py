@@ -375,6 +375,31 @@ def run_autodeploy(product, model, qmt_dir, build=None, timeout=300, extra=()):
     return p.returncode, out, tag
 
 
+def classify_deploy_rc(rc, out=""):
+    """把 autodeploy 退出码映射成 deploy.result（latest.json + 补跑卡片分级共用）。
+
+    ★ 2026-11-11（T-20261111-001）：**rc=2 有二义**——qmt_autodeploy 的时段闸 fail(2)，
+      argparse 的用法错误也 sys.exit(2)。旧实现 `elif rc == 2: "拒绝（交易时段）"` 一律
+      归时段闸，01:00 补跑实测把「--build-arg 参数拼错」判成「目标不是沙箱、请核对
+      D:\\QMT交易端模拟 是否被改动」，把人带去查一条根本不存在的故障（当时是凌晨，
+      不在 09:00-15:05；两台客户端也都正常登录）。改为**正向识别时段闸文案**：
+      只有部署器明确说「当前处于交易时段」才归时段闸，其余 rc=2 归参数/用法错误。
+    """
+    if rc == 0:
+        return "PASS"
+    if rc == 2:
+        if "当前处于交易时段" in (out or ""):
+            return "拒绝（交易时段）"
+        return "FAIL（部署器参数/用法错误 rc=2）"
+    if rc == 3:
+        return "FAIL（构建/产物）"
+    if rc == 4:
+        return "FAIL（未出 BUILD_TAG）"
+    if rc == 5:
+        return "FAIL（重启失败）"
+    return "FAIL（rc=%d）" % rc
+
+
 def cmd_loop(args):
     stamp = time.strftime("%Y%m%d-%H%M%S")
     product = args.product if os.path.isabs(args.product) else os.path.join(HERE, args.product)
@@ -388,8 +413,13 @@ def cmd_loop(args):
     extra = []
     # 构建参数透传（T-20261110-001）：沙箱闭环必须带 --account 70180771，
     # 否则构建出的产物账号是主号 67014907，部署到沙箱即账号错配（autodeploy 账号门禁会拦）。
+    # ★ 2026-11-11（T-20261111-001）：**必须用等号形式**。`--build-arg` 的值本身可能以 `--`
+    #   开头（这里就是 `--account`），写成 `["--build-arg", _ba]` 时 argparse 会把下一个
+    #   `--account` 当成选项而不是值，直接 `error: argument --build-arg: expected one argument`
+    #   并 sys.exit(2) —— 2026-11-11 00:00~01:00 连续 5 槽补跑全卡在这里（详见下方 rc=2 分级）。
+    #   `--build-arg=%s` 的 explicit_arg 形式不受此限，能正确还原成 ["--account","70180771"]。
     for _ba in (getattr(args, "build_arg", None) or []):
-        extra.extend(["--build-arg", _ba])
+        extra.extend(["--build-arg=%s" % _ba])
     if args.force_offhours:
         extra.append("--force-offhours")
     if args.no_restart:
@@ -413,18 +443,7 @@ def cmd_loop(args):
                          since=(deploy_start if d == args.qmt_dir else None))
              for d in args.scan_qmt_dir]
 
-    if rc == 0:
-        deploy["result"] = "PASS"
-    elif rc == 2:
-        deploy["result"] = "拒绝（交易时段）"
-    elif rc == 3:
-        deploy["result"] = "FAIL（构建/产物）"
-    elif rc == 4:
-        deploy["result"] = "FAIL（未出 BUILD_TAG）"
-    elif rc == 5:
-        deploy["result"] = "FAIL（重启失败）"
-    else:
-        deploy["result"] = "FAIL（rc=%d）" % rc
+    deploy["result"] = classify_deploy_rc(rc, out)
 
     if rc == 0:
         if args.no_restart or args.deploy_dry_run:
