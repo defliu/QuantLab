@@ -107,11 +107,19 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $loopArgs = @(
     "$dir/qmt_nightly.py", "loop",
     "--build", "build_p16_g2_selfcontained.py",
-    "--product", "build/strategy_p16_g2_selfcontained.py",
+    "--build-arg=--account", "--build-arg=70180771",
+    "--product", "build/strategy_p16_g2_selfcontained_70180771.py",
     "--model", "STRATEGY_P16_G2_SELFCONTAINED",
     "--qmt-dir", "D:\QMT交易端模拟",
     "--timeout", "300"
 )
+# ★ 2026-11-10（T-20261110-001）：沙箱闭环必须构建/部署**沙箱账号**产物。
+#   此前这里用的是主号产物 build/strategy_p16_g2_selfcontained.py（ACCOUNT_ID=67014907），
+#   部署到 70180771 客户端 ⇒ position/order 全查空 → 白名单空 → 永久 passive，
+#   日志看着「正常」实则空壳；一旦解除被动还会用错号 passorder（废单）。
+#   现在：--build-arg 透传 --account 70180771 给构建脚本（产物名带账号后缀、
+#   vendor 快照走 _g2_signal_snapshots_70180771.py、L3 账本空仓起步、资金池取分配表 2 万），
+#   且 qmt_autodeploy.py 新增账号门禁：产物账号 != 目标客户端账号即拒绝落盘。
 # 演练用 --deploy-dry-run（只校验/构建，既不落盘也不重启）：
 # 不能用 --no-restart —— 那会写新产物进客户端 python\ 目录但不重启加载，
 # 造成「盘上文件 TAG ≠ 运行中代码」的失真状态。

@@ -1,24 +1,70 @@
 # coding: utf-8
-"""Project_16 g2 大QMT 文件桥 · 构建脚本。
+"""Project_16 g2 全内置（自闭环）版 · 构建脚本。
 
 读 strategy/strategy_p16_g2_selfcontained_src.py (UTF-8 源码)，
-替换 BUILD_TAG 为当前时间戳，GBK 编码写出到 build/strategy_p16_g2_selfcontained.py，
-并做 Python 3.6 语法检查（QMT 内置兼容）。
+注入 vendor（模型树 / 21 特征 / L3 信号快照），替换 BUILD_TAG 为当前时间戳，
+GBK 编码写出到 build/，并做 Python 3.6 语法检查（QMT 内置兼容）。
+
+★ 2026-11-10（T-20261110-001）账号参数化 + 快照刷新链：
+  - `--account` 决定产物里的 ACCOUNT_ID / BRIDGE_DIR / vendor 快照 / 产物文件名。
+    此前账号写死 67014907，而夜间闭环把产物部署到沙箱 70180771 客户端 ⇒
+    position/order 全查空 → 白名单空 → 永久 passive，且 passorder 会用错号（废单）。
+  - 构建前**自动重跑** gen_g2_signal_snapshots.py 刷新 L3 快照（此前无任何调度调用它，
+    快照停在 20261023、age 17d 天天告警）。刷新失败即中止构建，不拿陈旧快照出产物。
+    `--no-refresh-snapshot` 为逃生阀（只用于离线复现/回归，生产夜间链不得使用）。
+  - 门禁：快照 ACCOUNT_STAMP 必须 == 请求账号；源码 ACCOUNT_ID 赋值必须恰为 1 处；
+    产物写后复核账号戳。任一不过即中止，绝不产出「账号错配」的产物。
 
 用法:
-  python build_p16_g2_selfcontained.py
+  python build_p16_g2_selfcontained.py                      # 主号 67014907
+  python build_p16_g2_selfcontained.py --account 70180771   # 沙箱（夜间闭环用）
 产物:
-  build/strategy_p16_g2_selfcontained.py   # coding=gbk, BUILD_TAG=最新时间戳
+  build/strategy_p16_g2_selfcontained.py             # 主号，coding=gbk
+  build/strategy_p16_g2_selfcontained_70180771.py    # 沙箱，coding=gbk
 """
+import argparse
 import os
 import re
 import subprocess
 import sys
 import time
 
+# 控制台编码兜底（AGENTS「判定类脚本」条）：GBK 控制台遇到放不下字符会抛
+# UnicodeEncodeError，让构建在产物已写成功之后仍以非 0 退出 -> 夜间闭环误判构建失败。
+# 本脚本跑在研究侧 Python 3.11（不是 QMT 内置 3.6），reconfigure 可用。
+try:
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+except (AttributeError, ValueError):
+    pass
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "strategy", "strategy_p16_g2_selfcontained_src.py")
 OUT = os.path.join(HERE, "build", "strategy_p16_g2_selfcontained.py")
+
+# 账号口径与 gen_g2_signal_snapshots.py 保持一致（那边是唯一事实源，这里只做构建期门禁）
+DEFAULT_ACCOUNT = "67014907"
+KNOWN_ACCOUNTS = ("67014907", "70180771")
+GEN_SNAPSHOT = os.path.join(HERE, "gen_g2_signal_snapshots.py")
+# 沙箱桥目录标签：文件桥已废止（内置 open 一律 Foribdden FileIO），此常量只用于日志自述，
+# 但必须与主号区分——否则沙箱日志打印 bridge=D:/QMT_POOL/g2_bridge 会误导排障方向。
+SANDBOX_BRIDGE_DIR = "D:/QMT_POOL/g2_sbx_selfcontained"
+
+
+def out_path_for(account):
+    """产物路径：非默认账号带后缀，防两号互相覆盖（与快照生成器同一约定）。"""
+    if account == DEFAULT_ACCOUNT:
+        return OUT
+    return os.path.join(HERE, "build", "strategy_p16_g2_selfcontained_%s.py" % account)
+
+
+def snapshot_path_for(account):
+    """vendor 快照路径：与 gen_g2_signal_snapshots.py 的输出命名逐字对齐。"""
+    name = "_g2_signal_snapshots.py"
+    if account != DEFAULT_ACCOUNT:
+        name = "_g2_signal_snapshots_%s.py" % account
+    return os.path.join(HERE, "strategy", name)
+
 
 # ---- vendor 注入（s4-5d G2/ENS 信号内产版）----
 # 源码内用行 `# __VENDOR__:<键>` 占位，构建时替换为对应文件全文（外加 BEGIN/END 注释围栏）。
@@ -31,11 +77,11 @@ VENDOR_FILES = {
 VENDOR_SIZE_LIMIT = 550 * 1024   # §九 item5 拍板后体积目标 <550KB
 
 
-def _inject_vendor(src):
+def _inject_vendor(src, vendor_files=None):
     """把 `# __VENDOR__:<键>` 占位行替换为 vendor 文件全文。
     vendor 文件首行编码声明/编码头剔除（避免单文件内出现第二个 coding 声明与
     重复 shebang 类行），其余原样注入。替换结果行数会变（门禁基于最终源扫描）。"""
-    for key, path in VENDOR_FILES.items():
+    for key, path in (vendor_files or VENDOR_FILES).items():
         token = "# __VENDOR__:%s" % key
         if token not in src:
             continue
@@ -94,16 +140,97 @@ def _is_blob_data_line(line):
     return re.fullmatch(r"[A-Za-z0-9+/=]{8,}", inner) is not None
 
 
-def build():
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+def _refresh_snapshot(account):
+    """构建前刷新 L3 信号快照（T-20261110-001 缺陷③：此前无任何调度调用生成器）。
+
+    失败即中止构建——绝不拿陈旧快照出产物（陈旧估值特征会污染 F1/F4/F6 打分）。
+    生成器自身已做账号隔离与资金池 fail-loud，这里只负责调用与退出码判定。
+    """
+    if not os.path.exists(GEN_SNAPSHOT):
+        raise SystemExit("[SNAP-REJECT] 快照生成器不存在: %s" % GEN_SNAPSHOT)
+    print("[snap] 构建前刷新 L3 快照: --arm g2 --account %s" % account)
+    rc = subprocess.call([sys.executable, GEN_SNAPSHOT, "--arm", "g2", "--account", account],
+                         cwd=HERE)
+    if rc != 0:
+        raise SystemExit("[SNAP-REJECT] 快照刷新失败 rc=%d，中止构建（不拿陈旧快照出产物）" % rc)
+
+
+def _check_snapshot_stamp(account, snap_path):
+    """门禁：快照 ACCOUNT_STAMP 必须 == 请求账号（T-20260823-004 账本防错红线）。"""
+    if not os.path.exists(snap_path):
+        raise SystemExit("[SNAP-REJECT] 快照文件不存在: %s" % snap_path)
+    with open(snap_path, "r", encoding="utf-8") as f:
+        body = f.read()
+    m = re.search(r'^ACCOUNT_STAMP\s*=\s*"(\d+)"', body, re.M)
+    if not m:
+        raise SystemExit("[SNAP-REJECT] 快照缺 ACCOUNT_STAMP 赋值: %s" % snap_path)
+    if m.group(1) != account:
+        raise SystemExit("[SNAP-REJECT] 快照账号戳 %s != 请求账号 %s（%s）"
+                         "——拿错号账本交易属红线，中止构建" % (m.group(1), account, snap_path))
+    d = re.search(r'^SNAPSHOT_DATE\s*=\s*"(\d{8})"', body, re.M)
+    print("[snap] 账号戳核对通过 %s，快照数据日 %s" % (account, d.group(1) if d else "?"))
+    return d.group(1) if d else ""
+
+
+def _rewrite_account(src, account):
+    """把源码里的 ACCOUNT_ID（及非默认账号的 BRIDGE_DIR 标签）改写为请求账号。
+
+    与 BUILD_TAG 同一套加固：赋值必须恰为 1 处，替换后复核，防静默漏替第二处。
+    源码本体保持主号字面量不动——gen_ens_bridge_src.py 的同步清单钉住了
+    `BRIDGE_DIR = "D:/QMT_POOL/g2_bridge"` 等字面量，改源码会让 ENS 生成器中止。
+    """
+    pat = re.compile(r'^ACCOUNT_ID\s*=\s*"(\d+)"', re.M)
+    found = pat.findall(src)
+    if len(found) != 1:
+        raise SystemExit("[ACCOUNT-REJECT] 源码 ACCOUNT_ID 赋值应恰为 1 处，实测 %d 处" % len(found))
+    src = pat.sub('ACCOUNT_ID = "%s"' % account, src, count=1)
+    if pat.findall(src) != [account]:
+        raise SystemExit("[ACCOUNT-REJECT] ACCOUNT_ID 替换后校验不通过")
+    if account != DEFAULT_ACCOUNT:
+        bpat = re.compile(r'^BRIDGE_DIR\s*=\s*"([^"]+)"', re.M)
+        if len(bpat.findall(src)) != 1:
+            raise SystemExit("[ACCOUNT-REJECT] 源码 BRIDGE_DIR 赋值应恰为 1 处，实测 %d 处"
+                             % len(bpat.findall(src)))
+        src = bpat.sub('BRIDGE_DIR = "%s"' % SANDBOX_BRIDGE_DIR, src, count=1)
+        if bpat.findall(src) != [SANDBOX_BRIDGE_DIR]:
+            raise SystemExit("[ACCOUNT-REJECT] BRIDGE_DIR 替换后校验不通过")
+    print("[account] 产物账号 = %s（源码字面量 %s 已在构建期改写）" % (account, found[0]))
+    return src
+
+
+def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True):
+    if account not in KNOWN_ACCOUNTS:
+        raise SystemExit("[ACCOUNT-REJECT] 未知账号 %r，可选 %s" % (account, list(KNOWN_ACCOUNTS)))
+    out = out_path_for(account)
+    snap_path = snapshot_path_for(account)
+    vendor_files = dict(VENDOR_FILES)
+    vendor_files["snapshot"] = snap_path
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+
+    # -1. 刷新 L3 快照 + 账号戳门禁（必须在 vendor 注入之前）
+    if refresh_snapshot:
+        _refresh_snapshot(account)
+    else:
+        print("[snap][WARN] --no-refresh-snapshot：跳过刷新，使用盘上快照（仅限离线复现/回归）")
+    snap_date = _check_snapshot_stamp(account, snap_path)
+
     with open(SRC, "r", encoding="utf-8") as f:
         src = f.read()
 
+    # -0.5 账号改写（ACCOUNT_ID / BRIDGE_DIR 标签）
+    src = _rewrite_account(src, account)
+
     # 0. vendor 注入（模型/特征/快照）—— 门禁全部作用于注入后的最终源
-    src = _inject_vendor(src)
+    src = _inject_vendor(src, vendor_files)
+
+    # 0.5 注入后再核一次账号戳（vendor 内容进了最终源，防注入路径被改坏）
+    if len(re.findall(r'^ACCOUNT_STAMP\s*=\s*"%s"' % account, src, re.M)) != 1:
+        raise SystemExit("[SNAP-REJECT] 最终源 ACCOUNT_STAMP=%s 赋值不恰为 1 处" % account)
+    if len(re.findall(r'^ACCOUNT_ID\s*=\s*"%s"' % account, src, re.M)) != 1:
+        raise SystemExit("[ACCOUNT-REJECT] 最终源 ACCOUNT_ID=%s 赋值不恰为 1 处" % account)
 
     # 1. 语法检查（py3.6 兼容正则已另有覆盖；此处用编译器查基础语法错误）
-    _tmp = OUT + ".syntax_check.tmp"
+    _tmp = out + ".syntax_check.tmp"
     with open(_tmp, "w", encoding="utf-8") as f:
         f.write(src)
     try:
@@ -141,6 +268,23 @@ def build():
             if token in line:
                 raise SystemExit("[MOCK-REJECT] 第%d行 含 %s: %s" % (i, desc, line.strip()))
 
+    # 2.6 GBK 可编码性门禁（2026-11-10 加，T-20261110-001）：产物必须 GBK 落盘，
+    #   源码是 UTF-8，任何 GBK 放不下的字符（如 U+21D2 ⇒）都会在 f.write 时抛
+    #   UnicodeEncodeError 并留下 0 字节残产物。这里提前逐行扫，报出行号与字符，
+    #   让夜间闭环的失败日志可直接定位，而不是丢一个 position=511052 的裸异常。
+    for i, line in enumerate(src_lines, 1):
+        bad = []
+        for ch in line:
+            try:
+                ch.encode("gbk")
+            except UnicodeEncodeError:
+                if ch not in bad:
+                    bad.append(ch)
+        if bad:
+            raise SystemExit("[GBK-REJECT] 第%d行 含 GBK 无法编码的字符 %s（U+%s）: %s" % (
+                i, ",".join(repr(c) for c in bad),
+                ",".join("%04X" % ord(c) for c in bad), line.strip()[:120]))
+
     # 3. 替换 BUILD_TAG（T-20261003-003 加固：源码赋值必须恰为 1 处；原 count=1 弱校验会静默漏替第二处）
     tag = time.strftime("%Y%m%d-%H%M%S")
     _assign = re.compile(r'BUILD_TAG\s*=\s*"\d{8}-?\d{0,6}"')
@@ -161,27 +305,60 @@ def build():
     #   且用 newline="\n" 保持 LF 行尾写出：文本模式默认把 \n 翻译成 \r\n，
     #   每行 +1 字节，2026-10-17 实测开销 7,176 B（会让 549KB 产物虚胖到 556KB
     #   被门禁误杀）。QMT 策略编辑器粘贴与 QMT Python 解析对 LF/CRLF 无差异。
-    with open(OUT, "w", encoding="gbk", newline="\n") as f:
-        f.write(new_src)
-    actual = os.path.getsize(OUT)
+    #   2026-11-10：写出失败必须删掉残产物——否则留下 0 字节/半截文件，
+    #   下一次部署校验虽会拒，但盘上多一个看着像产物的垃圾，排障时极易误读。
+    try:
+        with open(out, "w", encoding="gbk", newline="\n") as f:
+            f.write(new_src)
+    except BaseException:
+        if os.path.exists(out):
+            os.remove(out)
+        raise
+    actual = os.path.getsize(out)
     if actual > VENDOR_SIZE_LIMIT:
-        os.remove(OUT)
+        os.remove(out)
         raise SystemExit("[SIZE-REJECT] 产物 %d bytes > %d bytes (550KB)，已删除产物" % (
             actual, VENDOR_SIZE_LIMIT))
     print("[vendor] 产物实际体积 = %d bytes (%.1f KB) / 上限 %d bytes" % (
         actual, actual / 1024.0, VENDOR_SIZE_LIMIT))
 
     # 5. GBK 写出（T-20261003-003 加固：写后回读复核，防截断/未刷新/编码异常）
-    with open(OUT, "r", encoding="gbk") as f:
+    #    2026-11-10 追加账号复核：产物里的 ACCOUNT_ID / ACCOUNT_STAMP 必须都是请求账号，
+    #    否则部署到另一台客户端就是「查空持仓 + 用错号下单」（T-20261110-001 缺陷①）。
+    with open(out, "r", encoding="gbk") as f:
         _back = f.read()
     if (not _back.lstrip().startswith("# coding=gbk")
             or 'BUILD_TAG = "%s"' % tag not in _back
             or len(_back.split("\n")) != len(src.split("\n"))):
         raise SystemExit("[BUILD_TAG-REJECT] 产物写后复核失败（首行/BUILD_TAG/行数）")
-    size = os.path.getsize(OUT)
-    print("生成: %s (%d bytes) BUILD_TAG=%s" % (OUT, size, tag))
+    if len(re.findall(r'^ACCOUNT_ID\s*=\s*"%s"' % account, _back, re.M)) != 1:
+        raise SystemExit("[ACCOUNT-REJECT] 产物写后复核失败：ACCOUNT_ID != %s" % account)
+    if len(re.findall(r'^ACCOUNT_STAMP\s*=\s*"%s"' % account, _back, re.M)) != 1:
+        raise SystemExit("[SNAP-REJECT] 产物写后复核失败：ACCOUNT_STAMP != %s" % account)
+    size = os.path.getsize(out)
+    print("生成: %s (%d bytes) BUILD_TAG=%s account=%s snapshot=%s" % (
+        out, size, tag, account, snap_date))
+    # 口径自述（构建日志留痕，便于夜间报告与人工核对；运行期同款行见源码 [CALIBER]）
+    _sig = re.search(r'^SIGNAL_ENABLED\s*=\s*(True|False)', _back, re.M)
+    _codes = re.search(r'^G2_CODES\s*=\s*\(([^)]*)\)', _back, re.M)
+    print("[CALIBER] SIGNAL_ENABLED=%s G2_CODES=%s -> %s" % (
+        _sig.group(1) if _sig else "?",
+        "空" if (_codes and not _codes.group(1).strip()) else "非空",
+        "内置信号未启用，本产物只做执行/风控壳（开启需另行拍板）"
+        if (_sig and _sig.group(1) == "False") else "内置信号已启用"))
     return tag
 
 
+def main():
+    ap = argparse.ArgumentParser(description="Project_16 G2 全内置版构建（账号参数化 + 快照刷新）")
+    ap.add_argument("--account", default=DEFAULT_ACCOUNT, choices=list(KNOWN_ACCOUNTS),
+                    help="产物账号戳；沙箱 70180771 与主号 67014907 产物/快照完全隔离")
+    ap.add_argument("--no-refresh-snapshot", action="store_true",
+                    help="跳过构建前快照刷新（仅限离线复现/回归；生产夜间链不得使用）")
+    args = ap.parse_args()
+    build(account=args.account, refresh_snapshot=not args.no_refresh_snapshot)
+    return 0
+
+
 if __name__ == "__main__":
-    build()
+    sys.exit(main())

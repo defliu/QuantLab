@@ -386,6 +386,10 @@ def cmd_loop(args):
     # 部署目标侧只看「本次部署之后」的记录：否则白天累积的旧告警会让每次部署都判 ATTENTION/FAIL
     deploy_start = time.strftime("%Y-%m-%d %H:%M:%S")
     extra = []
+    # 构建参数透传（T-20261110-001）：沙箱闭环必须带 --account 70180771，
+    # 否则构建出的产物账号是主号 67014907，部署到沙箱即账号错配（autodeploy 账号门禁会拦）。
+    for _ba in (getattr(args, "build_arg", None) or []):
+        extra.extend(["--build-arg", _ba])
     if args.force_offhours:
         extra.append("--force-offhours")
     if args.no_restart:
@@ -483,6 +487,8 @@ def main():
     lp.add_argument("--model", required=True, help="QMT 模型名")
     lp.add_argument("--qmt-dir", required=True, help="要部署并重启的客户端目录")
     lp.add_argument("--build", default=None, help="可选：先执行的构建脚本")
+    lp.add_argument("--build-arg", action="append", default=[],
+                    help="透传给构建脚本的参数（可重复），如 --build-arg=--account --build-arg=70180771")
     lp.add_argument("--timeout", type=int, default=300, help="等 BUILD_TAG 秒数")
     lp.add_argument("--scan-qmt-dir", action="append", default=None,
                     help="体检扫描的客户端目录（可重复）；缺省=部署目标 + 生产端只读")

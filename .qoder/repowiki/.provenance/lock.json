@@ -342,9 +342,9 @@
       "size": 32319
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md": {
-      "mtime": 1794237510,
-      "sha256": "eb03cb4c66608866b7d42b3dc2082adb32e25f772c6a2b087413bb7735f74989",
-      "size": 288389
+      "mtime": 1794280102,
+      "sha256": "95c7f82ed8dcd81a3d0f636b21189e39976dab3e6ace1482bdf9d7cb491e0555",
+      "size": 293225
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/编码规范.md": {
       "mtime": 1790605381,
@@ -1112,9 +1112,9 @@
       "size": 31231
     },
     "zh/content/部署与运维/环境搭建与部署配置.md": {
-      "mtime": 1794198022,
-      "sha256": "ea3776426dda40a836e024a2f0d0a8b4f6d664e38082b5ae2028eee84c9e8b9a",
-      "size": 76343
+      "mtime": 1794280102,
+      "sha256": "c02ec45328f1980bb0677a0bf2b7fcd41eb4103098f840db803ca2d4173e78d5",
+      "size": 80462
     },
     "zh/content/项目概述/系统架构设计/因子框架设计/FactorBase基类体系.md": {
       "mtime": 1787907362,
@@ -1193,9 +1193,9 @@
     }
   },
   "last_append": {
-    "at": "2026-11-09T23:18:30",
+    "at": "2026-11-10T11:08:22",
     "drift_forced": false,
-    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md"
+    "file": "zh/content/部署与运维/环境搭建与部署配置.md"
   },
   "root": "repowiki",
   "schema": 1,

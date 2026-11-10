@@ -82,6 +82,62 @@ def is_forbidden_client(qmt_dir):
 
 TAG_RE = re.compile(r"""BUILD_TAG\s*=\s*["']([0-9A-Za-z._\-]+)["']""")
 
+# ★ 2026-11-10（T-20261110-001 缺陷①）产物账号 vs 目标客户端账号门禁。
+#   事故形态：全内置版产物把 ACCOUNT_ID 写死 67014907，夜间闭环却把它部署到沙箱
+#   70180771 客户端 ⇒ position/order 全查空 → 白名单空 → 永久 passive（日志看着「正常」），
+#   且一旦解除被动，passorder 会用错号 = 废单。账号与客户端必须严格对应（AGENTS 红线）。
+#   路径比对一律先归一（normcase+normpath+abspath+去尾分隔符），与 is_gate_exempt 同款。
+CLIENT_ACCOUNTS = {
+    r"D:\国金QMT交易端模拟": "67014907",   # 主号（模拟盘，跑 V13/G2 执行壳）
+    r"D:\QMT交易端模拟": "70180771",       # 沙箱（模拟盘，灰度/验证目标）
+}
+PRODUCT_ACCOUNT_RE = re.compile(r'^ACCOUNT_ID\s*=\s*["\'](\d+)["\']', re.M)
+PRODUCT_STAMP_RE = re.compile(r'^ACCOUNT_STAMP\s*=\s*["\'](\d+)["\']', re.M)
+
+
+def expected_account(qmt_dir):
+    """目标客户端应承载的账号；未知客户端返回 None（只 WARN 不拦，无法判定）。"""
+    if not qmt_dir:
+        return None
+    a = os.path.normcase(os.path.normpath(os.path.abspath(qmt_dir))).rstrip(os.sep)
+    for path, acct in CLIENT_ACCOUNTS.items():
+        b = os.path.normcase(os.path.normpath(os.path.abspath(path))).rstrip(os.sep)
+        if a == b:
+            return acct
+    return None
+
+
+def check_product_account(text, qmt_dir):
+    """产物账号必须与目标客户端账号一致；不一致即 fail(3)，绝不落盘。
+
+    三种放行边界（都是「无法判定」而非「判定通过」，各自留痕）：
+      - 产物没有 ACCOUNT_ID 字面量（探针/纯风控壳等）⇒ 跳过；
+      - 目标客户端不在映射表 ⇒ WARN 跳过（新增客户端须先登记 CLIENT_ACCOUNTS）；
+      - 产物内 ACCOUNT_ID 与 ACCOUNT_STAMP 自相矛盾 ⇒ 一律 fail（构建期门禁漏了）。
+    """
+    ids = PRODUCT_ACCOUNT_RE.findall(text)
+    stamps = PRODUCT_STAMP_RE.findall(text)
+    if len(set(ids)) > 1 or len(set(stamps)) > 1:
+        fail(3, "产物内账号字面量不唯一: ACCOUNT_ID=%r ACCOUNT_STAMP=%r" % (ids, stamps))
+    if ids and stamps and ids[0] != stamps[0]:
+        fail(3, "产物账号自相矛盾: ACCOUNT_ID=%s != ACCOUNT_STAMP=%s（拿错号账本交易属红线）"
+             % (ids[0], stamps[0]))
+    if not ids:
+        log("[INFO] 产物无 ACCOUNT_ID 字面量，跳过账号门禁（探针/非交易产物）")
+        return None
+    want = expected_account(qmt_dir)
+    if want is None:
+        log("[WARN] 目标客户端不在 CLIENT_ACCOUNTS 映射表，无法核对账号（产物账号 %s）；"
+            "新增客户端请先登记映射" % ids[0])
+        return ids[0]
+    if ids[0] != want:
+        fail(3, "产物账号 %s != 目标客户端 %s 的账号 %s —— 拒绝部署。"
+                "请用构建脚本 --account %s 重新构建对应产物"
+                "（账号错配会导致查空持仓+永久被动，解除被动后还会用错号下单）"
+             % (ids[0], qmt_dir, want, want))
+    log("账号门禁通过: 产物 %s == 客户端 %s" % (ids[0], want))
+    return ids[0]
+
 
 def _safe(s):
     """把控制台编码不支持的字符替换掉（3.6 没有 reconfigure，需在打印前兜底）。"""
@@ -392,6 +448,8 @@ def main():
     ap.add_argument("--model", required=True, help="QMT 模型名（= python 目录下文件名，不含 .py）")
     ap.add_argument("--qmt-dir", required=True, help="QMT 客户端安装目录，如 D:\\QMT交易端模拟")
     ap.add_argument("--build", default=None, help="可选：先执行的构建脚本（相对项目目录）")
+    ap.add_argument("--build-arg", action="append", default=[],
+                    help="透传给构建脚本的参数（可重复），如 --build-arg=--account --build-arg=70180771")
     ap.add_argument("--no-restart", action="store_true", help="只落盘不重启")
     ap.add_argument("--force-offhours", action="store_true", help="跳过交易时段闸（危险，需人工确认）")
     ap.add_argument("--timeout", type=int, default=300, help="等待 BUILD_TAG 的超时秒数")
@@ -426,8 +484,8 @@ def main():
         script = args.build if os.path.isabs(args.build) else os.path.join(HERE, args.build)
         if not os.path.exists(script):
             fail(6, "构建脚本不存在: %s" % script)
-        log("执行构建: %s" % os.path.basename(script))
-        rc = subprocess.call([sys.executable, script], cwd=HERE)
+        log("执行构建: %s %s" % (os.path.basename(script), " ".join(args.build_arg)))
+        rc = subprocess.call([sys.executable, script] + list(args.build_arg), cwd=HERE)
         if rc != 0:
             fail(3, "构建脚本返回非 0 (%d)" % rc)
 
@@ -436,6 +494,10 @@ def main():
     raw, tag = validate_product(product)
     log("产物校验通过: %s (%d bytes) BUILD_TAG=%s"
         % (os.path.basename(product), len(raw), tag))
+
+    # 3.5) ★ 账号门禁（T-20261110-001）：产物账号必须 == 目标客户端账号，否则拒绝落盘。
+    #      放在 dry-run 之前 ⇒ 演练也能抓到账号错配，不会等到真部署才发现。
+    check_product_account(raw.decode("gbk"), args.qmt_dir)
 
     check_model_seeded(args.qmt_dir, args.model)
 

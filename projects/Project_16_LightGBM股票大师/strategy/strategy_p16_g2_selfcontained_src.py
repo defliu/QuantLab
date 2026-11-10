@@ -1610,9 +1610,10 @@ def _write_heartbeat(date, cmd_seq):
     if now - _g_last_heart_ts < 60:
         return
     _g_last_heart_ts = now
-    print("[P16G2I][HEART] %s date=%s pending=%d positions=%d risk_sold=%d risk_count=%d fills=%d slippage=%d passive=%s" % (
+    print("[P16G2I][HEART] %s date=%s pending=%d positions=%d risk_sold=%d risk_count=%d fills=%d slippage=%d passive=%s signal=%s whitelist=%d" % (
         _now_str(), date, len(_g_pending), len(_g_positions), len(_g_risk_sold),
-        _g_today_risk_count, _g_today_fill_count, _g_slippage_alert_count, _g_passive))
+        _g_today_risk_count, _g_today_fill_count, _g_slippage_alert_count, _g_passive,
+        "on" if SIGNAL_ENABLED else "off", len(_g_whitelist)))
     _print_holdings()
 
 
@@ -1935,6 +1936,34 @@ def init(C):
               "疑似沙箱/接口异常，请重启客户端并确认交易账号登录成功后重载策略: %s" % traceback.format_exc())
     print("[P16G2I][BUILD] BUILD_TAG=%s account=%s mode=自闭环信号内产(零文件) bridge=%s" % (
         BUILD_TAG, ACCOUNT_ID, BRIDGE_DIR))
+    # ★ 2026-11-10（T-20261110-001）口径自述行：产品名叫 selfcontained 不等于「信号+风控都在内置跑」。
+    #   SIGNAL_ENABLED=False 时买卖信号不在内置产生；被动或无纳管持仓时内置风控也不评估。
+    #   旁路报告/人工核对一律以本行 + HEART 的 signal= 字段为准，不得凭产品名推断口径。
+    #   注意：上一行 mode= 字面量被 gen_ens_bridge_src.py 的同步清单钉住，不可改（改了 ENS 生成器会中止）。
+    #   ★ 整段 try/except：这是纯诊断输出，绝不能成为 init 的承重点。SNAPSHOT_DATE 是 vendor
+    #   注入常量，裸源码（单测 exec 不注入 vendor）下未定义；若让 NameError 冒出去，
+    #   init 直接崩 = 策略根本不跑，比 passive 更糟（2026-11-10 T20 回归实测抓到）。
+    try:
+        _risk_eval = (not _g_passive) and len(_g_positions) > 0
+        try:
+            _snap_date_str = str(SNAPSHOT_DATE)
+        except Exception:
+            _snap_date_str = "未注入"
+        print("[P16G2I][CALIBER] signal=%s risk_eval=%s passive=%s managed=%d whitelist=%d snapshot=%s capital=%.0f account=%s" % (
+            "on" if SIGNAL_ENABLED else "off", "on" if _risk_eval else "off",
+            _g_passive, len(_g_positions), len(_g_whitelist),
+            _snap_date_str, _g_signal_capital, ACCOUNT_ID))
+        if not SIGNAL_ENABLED:
+            print("[P16G2I][CALIBER][WARN] 内置信号未启用(SIGNAL_ENABLED=False)：本产物只做执行/风控壳，"
+                  "买卖信号由外部管道产生，「全内置信号版」口径不成立（2026-10-22 拍板 F，"
+                  "开启需先解决 F2/F5/F6 数据面并另行拍板）")
+        if not _risk_eval:
+            print("[P16G2I][CALIBER][WARN] 内置风控本轮不评估（passive=%s 纳管持仓=%d）："
+                  "白名单为空或状态重建失败时 handlebar 在风控段之前就返回，"
+                  "positions=0 只说明「本策略无纳管持仓」，绝不等于「账户空仓」" % (
+                      _g_passive, len(_g_positions)))
+    except Exception:
+        print("[P16G2I][CALIBER-ERR] 口径自述行打印失败（不影响运行态）: %s" % traceback.format_exc())
     print("[P16G2I][INIT] date=%s passive=%s last_seq=%d pending=%d positions=%d risk_sold=%d whitelist=%d" % (
         _g_today, _g_passive, _g_last_cmd_seq, len(_g_pending), len(_g_positions), len(_g_risk_sold), len(_g_whitelist)))
 

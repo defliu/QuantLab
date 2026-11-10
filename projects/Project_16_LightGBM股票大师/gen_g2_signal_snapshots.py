@@ -2,8 +2,8 @@
 """G2 信号内产版 · 构建期静态快照生成器（s4-5d，v3 int32 定点打包版）。
 
 产出 strategy/_g2_signal_snapshots.py（纯数据常量，供 build_p16_g2_selfcontained.py 注入 QMT 单文件）:
-  SNAPSHOT_DATE   快照生成日（YYYYMMDD，init 打印 + 过期告警）
-  ACCOUNT_STAMP   账号戳（70180771，账本防错红线 T-20260823-004）
+  SNAPSHOT_DATE   面板数据日（YYYYMMDD，init 打印 + 过期告警；= merged 面板 max(trade_date)）
+  ACCOUNT_STAMP   账号戳（由 --account 注入，账本防错红线 T-20260823-004）
   SNAP_N          宇宙票数（与各平行数组长度一致）
   SNAP_BLOB       lzma+base64 二进制块，布局（全部 SNAP_N 票对齐）:
                     keys  9B/票  "000001.SZ" 定长 ascii
@@ -16,14 +16,24 @@
   IND_POOL        行业名池（文本元组）
   HOLD_DATES      L3 期初账本·持仓建仓日 {code: YYYYMMDD}（g2_hold_dates.json）
   ENS_HOLDS       ENS 互斥持仓 code 元组（g2_ens_hold_dates.json）
-  CAPITAL_SNAP    L3 资金池快照（g2_strategy_capital.json，缺失回退 100000.0）
+  CAPITAL_SNAP    L3 资金池快照（主号 g2_strategy_capital.json，缺失回退 100000.0；
+                  沙箱取分配表 g2_exec_sandbox，缺失即中止不回退）
 
 ★ float_share 不入快照：运行时按必修③ 取 C.get_instrument_detail(code)['FloatVolume']/1e4。
 ★ 口径规则（H2 修复，2026-10-17）：估值/股本必须「逐字段取该票最后有效值」，严禁整行取。
 ★ 行集规则（H1 修复）：只生成「过滤帧」= universe(enabled) ∩ is_st==0 ∩ 剔 688/4/8
   （build_features_v2.py L93-97 逐字复刻），与 B21 训练行集一致。
 ★ 体积（<550KB 红线）：文本元组 295KB -> f32 打包 100KB -> int32 定点打包约 66KB。
-用法: python gen_g2_signal_snapshots.py
+★ 账号隔离（2026-11-10 修，T-20261110-001）：`--account` 决定 ACCOUNT_STAMP 与 L3 账本来源。
+  沙箱 70180771 **绝不读主号 67014907 的 hold_dates / 资金池**（读错号 = 拿别人的账本交易，
+  T-20260823-004 红线）；沙箱 L3 期初为空仓起步，资金池取 config/capital_allocation.yaml
+  的 g2_exec_sandbox（2 万，唯一事实源），读不到即 fail-loud 中止，不回退 10 万。
+  非默认账号的产物名带账号后缀（_g2_signal_snapshots_70180771.py），避免两号互相覆盖。
+  ⚠️ 沙箱 2 万额度在分配表里登记给执行壳灰度位（g2_exec_sandbox）。全内置版当前
+  SIGNAL_ENABLED=False + G2_CODES 空 ⇒ passive 空转不下单，快照里的 CAPITAL_SNAP 只用于
+  心跳/日志口径，**不构成第二份占用**；将来若要开 SIGNAL_ENABLED，必须先在
+  config/capital_allocation.yaml 新增独立池并跑 scripts/check_capital_allocation.py。
+用法: python gen_g2_signal_snapshots.py [--arm g2|ens] [--account 67014907|70180771]
 """
 import base64
 import json
@@ -55,7 +65,12 @@ ARMS = {
 # 2026-10-22 拍板：G2/ENS 由 70180771 迁至 67014907（70180771 未开通 miniQMT）。
 # 本生成器读的是 *_strategy_capital.json 的资金池戳，必须同步，否则读不到资金池
 # 会静默回退 START_CAPITAL(10 万)，导致内置快照的资金基准与实际不符。
-ACCOUNT_ID = "67014907"
+# ★ 2026-11-10：账号不再写死，由 --account 注入（默认仍 67014907，保持主号口径不变）。
+DEFAULT_ACCOUNT = "67014907"
+KNOWN_ACCOUNTS = ("67014907", "70180771")
+# 沙箱资金池唯一事实源（AGENTS 资金分配红线）：config/capital_allocation.yaml
+ALLOCATION_YAML = r"D:\QuantLab\config\capital_allocation.yaml"
+SANDBOX_CAPITAL_KEY = "g2_exec_sandbox"
 CODE_LEN = 9          # "000001.SZ" 定长
 PE_SCALE = 1000.0
 PB_SCALE = 1000.0
@@ -72,17 +87,65 @@ def _load_json(path):
         return json.load(f)
 
 
+def _sandbox_capital(account):
+    """沙箱资金池：只认 config/capital_allocation.yaml 的 g2_exec_sandbox（唯一事实源）。
+
+    读不到 / 账号不符 / 额度非正 ⇒ **中止**，绝不回退 START_CAPITAL(10 万)——
+    那会让沙箱灰度位拿到 5 倍于分配表的额度（AGENTS 资金分配红线）。
+    """
+    try:
+        import yaml
+    except ImportError:
+        raise SystemExit("[snap] 缺 pyyaml，无法核对资金分配表；沙箱快照禁止回退默认额度")
+    if not os.path.exists(ALLOCATION_YAML):
+        raise SystemExit("[snap] 资金分配表不存在: %s" % ALLOCATION_YAML)
+    with open(ALLOCATION_YAML, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    items = cfg.get("strategies") or cfg.get("allocations") or []
+    if isinstance(cfg, dict) and not items:
+        for v in cfg.values():
+            if isinstance(v, list):
+                items = v
+                break
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        if str(it.get("key", "")) != SANDBOX_CAPITAL_KEY:
+            continue
+        if str(it.get("account_id", "")) != account:
+            raise SystemExit("[snap] 分配表 %s 账号 %r != 请求账号 %s" % (
+                SANDBOX_CAPITAL_KEY, it.get("account_id"), account))
+        cap = float(it.get("capital_base", 0) or 0)
+        if cap <= 0:
+            raise SystemExit("[snap] 分配表 %s capital_base 非正: %r" % (
+                SANDBOX_CAPITAL_KEY, it.get("capital_base")))
+        print("[snap] 沙箱资金池取自分配表 %s = %.0f（账号 %s）" % (
+            SANDBOX_CAPITAL_KEY, cap, account))
+        return cap
+    raise SystemExit("[snap] 分配表未找到 key=%s，沙箱快照中止（不回退默认额度）" % SANDBOX_CAPITAL_KEY)
+
+
 def main():
     t0 = time.time()
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--arm", default="g2", choices=sorted(ARMS.keys()))
+    ap.add_argument("--account", default=DEFAULT_ACCOUNT, choices=list(KNOWN_ACCOUNTS),
+                    help="账号戳 + L3 账本归属；沙箱 70180771 与主号账本完全隔离")
     args = ap.parse_args()
+    account = args.account
     _out_name, hold_rel, oppo_rel, capital_file = ARMS[args.arm]
+    if account != DEFAULT_ACCOUNT:
+        # 非默认账号：产物名带后缀（防两号互相覆盖），L3 账本走沙箱专属路径
+        _out_name = _out_name.replace(".py", "_%s.py" % account)
+        hold_rel = os.path.join("data", "rebalance_g2", "sbx", "g2_hold_dates.json")
+        oppo_rel = None      # ENS 2026-10-30 已拍板搁置，沙箱无互斥臂
+        capital_file = None  # 沙箱资金池只认分配表，不读主号桥目录
     hold_dates_file = os.path.join(HERE, hold_rel)
-    opponent_file = os.path.join(HERE, oppo_rel)
+    opponent_file = os.path.join(HERE, oppo_rel) if oppo_rel else None
     out_path = os.path.join(HERE, "strategy", _out_name)
-    print("[snap] arm=%s hold=%s opponent=%s" % (args.arm, hold_rel, oppo_rel))
+    print("[snap] arm=%s account=%s hold=%s opponent=%s" % (
+        args.arm, account, hold_rel, oppo_rel))
     mg = pd.read_parquet(MERGED, columns=[
         "ts_code", "trade_date", "float_share", "pe_ttm", "pb", "dv_ttm",
         "adj_factor", "is_st"])
@@ -181,20 +244,25 @@ def main():
     hold_dates = {}
     if os.path.exists(hold_dates_file):
         d = _load_json(hold_dates_file)
-        if str(d.get("account_id", "")) != ACCOUNT_ID:
-            raise SystemExit("[snap] hold_dates account_id 不匹配: %r" % d.get("account_id"))
+        if str(d.get("account_id", "")) != account:
+            raise SystemExit("[snap] hold_dates account_id 不匹配: %r != %s" % (
+                d.get("account_id"), account))
         hold_dates = dict(d.get("hold_dates", {}) or {})
     oppo_holds = []
-    if os.path.exists(opponent_file):
+    if opponent_file and os.path.exists(opponent_file):
         d = _load_json(opponent_file)
         oppo_holds = sorted(str(k) for k in (d.get("hold_dates", {}) or {}).keys())
-    capital = START_CAPITAL
-    if os.path.exists(capital_file):
-        d = _load_json(capital_file)
-        if str(d.get("account_id", "")) == ACCOUNT_ID and float(d.get("capital", 0) or 0) > 0:
-            capital = float(d["capital"])
-        else:
-            print("[snap] 资金池 account_id 不匹配/空，回退 START_CAPITAL")
+    if capital_file is None:
+        # 沙箱：只认分配表，读不到即中止（见 _sandbox_capital）
+        capital = _sandbox_capital(account)
+    else:
+        capital = START_CAPITAL
+        if os.path.exists(capital_file):
+            d = _load_json(capital_file)
+            if str(d.get("account_id", "")) == account and float(d.get("capital", 0) or 0) > 0:
+                capital = float(d["capital"])
+            else:
+                print("[snap] 资金池 account_id 不匹配/空，回退 START_CAPITAL")
     print("[snap] hold_dates=%d oppo_holds=%d capital=%.0f" % (
         len(hold_dates), len(oppo_holds), capital))
 
@@ -209,10 +277,10 @@ def main():
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("# coding: utf-8\n")
         f.write('"""%s 信号内产版静态快照（gen_g2_signal_snapshots.py 自动生成，禁止手改）。\n' % args.arm.upper())
-        f.write("    生成日 %s  过滤帧 %d 只  账号 %s\n" % (snap_date, n, ACCOUNT_ID))
+        f.write("    生成日 %s  过滤帧 %d 只  账号 %s\n" % (snap_date, n, account))
         f.write('"""\n')
         f.write('SNAPSHOT_DATE = "%s"\n' % snap_date)
-        f.write('ACCOUNT_STAMP = "%s"\n' % ACCOUNT_ID)
+        f.write('ACCOUNT_STAMP = "%s"\n' % account)
         f.write("SNAP_N = %d\n" % n)
         f.write("CODE_LEN = %d\n" % CODE_LEN)
         f.write("PE_SCALE = %s\n" % repr(PE_SCALE))
