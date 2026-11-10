@@ -160,7 +160,6 @@ def test_c_allow():
             ("card", "[QMT] 夜间闭环补跑 PASS", "BUILD_TAG=20261108-211002"),
             ("card", "[QD] 夸克数据源 有新版本", "版本 更新至2026.11.6：就绪 7"),
             ("text", "", "【G2对账 20261109】委托回报超时 ErrorID: 200003（正文含 P0 关键词）"),
-            ("text", "", "【DE保障 nightly 20261109】DE 执行异常 exit=124，报告: X"),
             ("card", "V13 数据健康[ERROR] 1 项", "V13-pool 坍缩 SC_F5：恒值=主源失效"),
         ]
         for i, item in enumerate(cases):
@@ -169,9 +168,18 @@ def test_c_allow():
             _check("C%02d 白名单放行 %s" % (i + 1, (title or body)[:34]),
                    d["allow"] and d["action"] == "allow", d)
 
+        # DE 执行异常：2026-11-10 起脚本层已不推，策略层改为「当日限 1 条」兜底
+        # （不再是 C 组无条件白名单，防止旧版本脚本/手工补跑重复刷）
+        ctx_de = _ctx(tmp)
+        d1 = PP.decide("text", "", "【DE保障 nightly 20261109】DE 执行异常 exit=124，报告: X", **ctx_de)
+        d2 = PP.decide("text", "", "【DE保障 data 20261109】DE 执行异常 exit=1，报告: Y", **ctx_de)
+        _check("C14 DE 执行异常当日首条放行", d1["allow"] and d1["action"] == "daily_limit_pass", d1)
+        _check("C15 DE 执行异常当日第 2 条静默",
+               (not d2["allow"]) and d2["rule"] == "B-DE异常限频", d2)
+
         # 真 P0 关键词在正文（scope=subject_and_body）也必须放行，即使标题像成功通知
         d = PP.decide("text", "", "G2 每日复跑 PASS\n但柜台回报 200003 超时，委托丢失", **_ctx(tmp))
-        _check("C15 正文含 200003 时压过 A-PASS 静默", d["allow"] and d["rule"] == "C-真P0", d)
+        _check("C16 正文含 200003 时压过 A-PASS 静默", d["allow"] and d["rule"] == "C-真P0", d)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

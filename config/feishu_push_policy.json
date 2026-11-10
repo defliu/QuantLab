@@ -12,7 +12,7 @@
     {"id": "C-夜间真结果", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?夜间闭环补跑"},
     {"id": "C-夸克新版本", "pattern": "夸克数据源 有新版本"},
     {"id": "C-真P0", "pattern": "200003|委托回报超时|ORDER-LOST|整夜未登录|登录失败|持仓异常|账实不符|对账异常|补跑 FAIL|FAIL（未出|PASS（未确认|止损触发", "scope": "subject_and_body"},
-    {"id": "C-真异常", "pattern": "【DE保障[^】]*】DE 执行异常|数据健康\\[ERROR\\]|飞书推送失败"}
+    {"id": "C-真异常", "pattern": "数据健康\\[ERROR\\]|飞书推送失败"}
   ],
 
   "mute": [
@@ -42,7 +42,7 @@
     {"id": "B-夸克当日一条", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?夸克数据源", "limit": 1},
     {"id": "B-G2换仓当日一条", "pattern": "【G2换仓", "limit": 1},
     {"id": "B-链路巡检异常", "pattern": "^(?:\\[[A-Za-z0-9]+\\]\\s*)?P16 链路巡检异常", "limit": 3},
-    {"id": "B-DE异常限频", "pattern": "【DE保障 .*】DE 执行异常", "limit": 2},
+    {"id": "B-DE异常限频", "pattern": "【DE保障 .*】DE 执行异常", "limit": 1, "note": "已由脚本层改为不推；策略层保留兜底，防止旧版本脚本或手工补跑再推"},
     {"id": "B-DE完成限频", "pattern": "【DE保障[^】]*】执行完成 exit=", "limit": 2,
      "note": "带风险项的 DE 完成通知仍要人看，但同一天多次（intraday/data/nightly/reconcile）只留前 2 条"}
   ]

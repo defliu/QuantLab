@@ -29,13 +29,24 @@ $log = Join-Path $sched ($tag + ".log")
 $promptFile = Join-Path $sched ($tag + ".prompt.txt")
 $outFile = Join-Path $sched ($tag + ".md")
 $py = "C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe"
-# 2026-11-03（T-20261103-005 B）：deveco.cmd 的引号会被 cmd.exe 吞（AGENTS 11-01 订正），
-# 改用原生 deveco.exe（v0.2.4，路径无空格；--dangerously-skip-permissions 仍被 0.2.4 接受）。
+# 2026-11-10（T-20261110-003）：LLM 执行引擎默认切到 QD CLI headless（qd_cli_run.ps1），
+# 原因：deveco 华为 ID 登录态 11-10 失效（`Sign in with HUAWEI ID...`）导致 4 个 DE 任务
+# 全部 rc=1；QD CLI 本地凭据持久、单次进程无会话依赖、连续 5/5 rc=0。
+# 保留 deveco.exe 定义作为一键回退：落 data\schedules\de_engine_deveco 即回退。
 $deveco = "C:\Users\Administrator\AppData\Roaming\npm\node_modules\@deveco\deveco-code\bin\deveco.exe"
+$engineFallback = Join-Path $sched "de_engine_deveco"
+$qdRunner = Join-Path $proj "qd_cli_run.ps1"
 
 # ============ 飞书完成通知（2026-09-16 T-20260915-003 延续：所有完成路径都推送） ============
 # 每日一次任务（health/reconcile/nightly/data）无论结果都推；intraday 每 30 分钟一次，仅触发/异常才推，
 # 避免窗口外跳过/无异常刷屏。
+# 停机开关（AGENTS 硬规则：编辑被计划任务调用的脚本前先落开关）
+$offSwitch = Join-Path $sched "de_guard_off"
+if (Test-Path $offSwitch) {
+    Write-Host "[STOP] 停机开关存在（$offSwitch）——本轮跳过"
+    exit 0
+}
+
 function Send-Notify([string]$text) {
     $pyPush = "import sys; sys.path.insert(0, r'D:\QuantLab\projects\Project_16_LightGBM股票大师'); from qmt_bridge_client import notify_feishu; notify_feishu(sys.argv[1])"
     $oPush = (& $py -c $pyPush "$text" 2>&1 | Out-String)
@@ -201,10 +212,21 @@ switch ($Mode) {
 
 Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] ==== DE 保障 $Mode 开始 ($date) ====" -Encoding UTF8
 Add-Content -Path $log -Value "触发: $triggerInfo" -Encoding UTF8
-$msg = "Read the file $promptFile and strictly follow every instruction in it. This is a READ-ONLY guard task. Do NOT place orders, do NOT use --live, do NOT modify any files, do NOT commit. Write your report to the output path specified in the file. Trigger info: $triggerInfo"
-& $deveco run $msg --dangerously-skip-permissions --dir D:\QuantLab --format json *>> $log
-$rc = $LASTEXITCODE
-Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] deveco exit=$rc" -Encoding UTF8
+if (Test-Path $engineFallback) {
+    # 回退通道：deveco 原样调用（登录态恢复后或 QD CLI 异常时人工落开关启用）
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] engine=deveco (fallback switch)" -Encoding UTF8
+    $msg = "Read the file $promptFile and strictly follow every instruction in it. This is a READ-ONLY guard task. Do NOT place orders, do NOT use --live, do NOT modify any files, do NOT commit. Write your report to the output path specified in the file. Trigger info: $triggerInfo"
+    & $deveco run $msg --dangerously-skip-permissions --dir D:\QuantLab --format json *>> $log
+    $rc = $LASTEXITCODE
+} else {
+    # 默认：QD CLI headless（版本钉死 / clean_env / GLM-5.3-Flash / 超时轮询 / 产物校验
+    # 全部封装在 qd_cli_run.ps1；其日志独立写 <outFile>.qd.log，不混进本 UTF-16 主日志）
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] engine=qdcli (GLM-5.3-Flash)" -Encoding UTF8
+    & $qdRunner -PromptFile $promptFile -OutFile $outFile -WorkDir "D:\QuantLab" `
+        -Model "GLM-5.3-Flash" -TimeoutMinutes 30 -LogFile ([System.IO.Path]::ChangeExtension($outFile, ".qd.log"))
+    $rc = $LASTEXITCODE
+}
+Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] engine exit=$rc" -Encoding UTF8
 Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] ==== DE 保障 $Mode 结束 ====" -Encoding UTF8
 
 $risky = ""
@@ -213,7 +235,10 @@ if (Test-Path $outFile) {
     if ($head -match "P0|P1|风险|⚠|FAIL|异常|不一致") { $risky = " ⚠ 报告含风险项，详见文件" }
 }
 if ($rc -ne 0) {
-    Send-Notify "【DE保障 $Mode $date】DE 执行异常 exit=$rc，报告: $outFile 未完整产出，需人工核查"
+    # 2026-11-10：引擎失败时**不再推空壳告警**（只有路径/退出码，用户看不到内容）。
+    # 失败可见性由 本地日志 + qd_cli_run 的 .qd.log/.qd.err.txt + 任务 LastTaskResult 承担。
+    # 保留「当日首条带真实原因」由后续巡检/报告链处理，避免每天刷一条同款噪声。
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] 引擎失败 exit=$rc，本次不推飞书（详见 .qd.log）" -Encoding UTF8
 } else {
     $pushMsg = "【DE保障 $Mode $date】执行完成 exit=$rc，报告: $outFile$risky"
     Send-Notify $pushMsg
