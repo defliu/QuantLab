@@ -867,6 +867,92 @@ def _build_card(strategies, date):
     }
 
 
+def collect_strategies(date, m=None):
+    """组装各策略经营指标（单一事实源，供卡片与盘后复盘共用）。
+
+    ★ 2026-11-11（T-20261111-003 A 方案）：原「各策略经营指标」独立卡随
+    `Quant_P16_DE_Report_Pregenerate`（DE 死腿）停用后消失。诚哥要的不是
+    「再推一张卡」而是把资金池/收益/已实现·浮动数据并进 16:50 盘后复盘卡。
+    故把 main() 里这段 loader 装配抽成函数，让 p16_close_report.py 复用同一
+    loader / 同一口径，不另起一套读文件逻辑（避免「卡片一个数、复盘另一个数」）。
+
+    m：沙箱外账户指标 dict。None（默认）时现采（QAM.collect，含 xtquant 只读
+    + 写当日留档）——与独立卡 main() 完全一致；p16_close_report 会显式传
+    QAM.load(date) 的当日留档或 {}，走纯读、不现采、不落盘、不推卡。
+    """
+    if m is None:
+        m = _sandbox_metrics(date)
+    strategies = [
+        _load_exec_shell(date, m, "G2X", "G2 执行壳", "G2X",
+                         os.path.join(POOL, "g2_bridge", "g2_trade_log.csv")),
+        _load_exec_shell(date, m, "V13X", "V1.3 执行壳", "V13X",
+                         None, note="V13 账本未接，持仓按 0 报"),
+        _load_v13(date, m=m),
+        _load_v2(date, mets=m),
+        _load_bridge(G2_CAP, G2_HEART_DIR, "heart_", G2_RECON_DIR, "reconcile_g2_",
+                     date, "G2 内产版", "QMT内置 · 70180771",
+                     fills_path=G2_FILLS, short="G2I", sb_tag="G2I", m=m),
+        _load_bridge(ENS_CAP, ENS_HEART_DIR, "heart_", ENS_RECON_DIR, "reconcile_g2_ens_",
+                     date, "融合内产版", "QMT内置 · 70180771",
+                     fills_path=ENS_FILLS, short="ENSI", sb_tag="ENSI", m=m),
+    ]
+    # ★ 2026-11-02：文件桥时代的老条目（心跳停在 10 月中）与新版执行壳并列会误导，
+    #   统一标注「已停更」，不删（保留历史资金/收益口径可追溯）。
+    for s in strategies:
+        hb = s.get("heartbeat") or ""
+        if hb[:10]:
+            try:
+                _d = time.mktime(time.strptime(hb[:10], "%Y-%m-%d"))
+                if (time.time() - _d) > 3 * 86400:
+                    s["version_slice"] = ((s.get("version_slice") or "") +
+                                          " · 已停更(>3d，文件桥时代，仅供参考)").strip(" ·")
+                    s["stale"] = True
+            except Exception:
+                pass
+    return strategies
+
+
+def metrics_text_lines(strategies):
+    """把经营指标渲染成盘后复盘的纯文本行（不推卡、不建 Card 2.0）。
+
+    ★ 2026-11-11（T-20261111-003 A 方案）：16:50 盘后复盘是纯 markdown 正文
+    （push_alert_card.py --body-file），不是 Card 2.0，故这里用纯文本行输出
+    「资金池 / 累计 / 已实现·浮动 / 各策略账本净持仓」——与独立卡 _build_card
+    同源（同一 strategies + 同一 _money/_cum_pct/_signed_with_pct 口径），只换
+    载体。只列活跃（未停更、capital 非空）策略；停更旧条目不计入合计。
+
+    入参 strategies 由 collect_strategies() 产出；本函数不读文件、不采集、不推送，
+    纯格式化，便于回归测试钉住口径。返回 list[str]。
+    """
+    dep = [s for s in strategies
+           if s.get("capital") is not None and not s.get("stale")]
+    tot_cap = sum(float(s["capital"]) for s in dep)
+    tot_base = CAP_BASE * len(dep)
+    tot_cum = ((tot_cap / tot_base - 1) * 100) if tot_base else None
+
+    lines = ["  已部署 %d 个策略 ｜ 合计资金池 %s ｜ 综合累计 %s" % (
+        len(dep), _money(tot_cap),
+        ("%+.2f%%" % tot_cum) if tot_cum is not None else "—")]
+    for s in dep:
+        cum = _cum_pct(s.get("capital"))
+        head = "  %s：资金池 %s ｜ 累计 %s ｜ 持仓 %d 只 ｜ 成交 %s" % (
+            s.get("name") or s.get("short") or "?",
+            _money(s.get("capital")),
+            ("%+.2f%%" % cum) if cum is not None else "—",
+            int(s.get("hold") or 0), _trade_txt(s))
+        lines.append(head)
+        # 已实现 / 浮动（缺失如实标 —，不臆造 0）
+        lines.append("      已实现 %s ｜ 浮动 %s ｜ 持仓市值 %s ｜ build %s" % (
+            _signed_with_pct(s.get("realized")),
+            _signed_with_pct(s.get("float")),
+            _money(s.get("mv")) if s.get("mv") is not None else "—",
+            s.get("build") or "—"))
+    lines.append("  ⚠ 口径：累计收益=(资金池-10万)/10万；资金池/已实现·浮动为策略级口径"
+                 "（账户现金共享、不按策略拆分），由账本反推/capital 文件现读；"
+                 "逐策略账本净持仓以盘后复盘【各策略账本净持仓】节为准（同源数据，不重列）。")
+    return lines
+
+
 def main():
     ap = argparse.ArgumentParser(description="各策略经营指标卡片推送")
     ap.add_argument("--date", default=time.strftime("%Y%m%d"))
@@ -883,33 +969,7 @@ def main():
     else:
         print("[SANDBOX] 沙箱外数据源不可用，全部退回旧文件源")
 
-    strategies = [
-        _load_exec_shell(args.date, m, "G2X", "G2 执行壳", "G2X",
-                         os.path.join(POOL, "g2_bridge", "g2_trade_log.csv")),
-        _load_exec_shell(args.date, m, "V13X", "V1.3 执行壳", "V13X",
-                         None, note="V13 账本未接，持仓按 0 报"),
-        _load_v13(args.date, m=m),
-        _load_v2(args.date, mets=m),
-        _load_bridge(G2_CAP, G2_HEART_DIR, "heart_", G2_RECON_DIR, "reconcile_g2_",
-                     args.date, "G2 内产版", "QMT内置 · 70180771",
-                     fills_path=G2_FILLS, short="G2I", sb_tag="G2I", m=m),
-        _load_bridge(ENS_CAP, ENS_HEART_DIR, "heart_", ENS_RECON_DIR, "reconcile_g2_ens_",
-                     args.date, "融合内产版", "QMT内置 · 70180771",
-                     fills_path=ENS_FILLS, short="ENSI", sb_tag="ENSI", m=m),
-    ]
-    # ★ 2026-11-02：文件桥时代的老条目（心跳停在 10 月中）与新版执行壳并列会误导，
-    #   统一标注「已停更」，不删（保留历史资金/收益口径可追溯）。
-    for s in strategies:
-        hb = s.get("heartbeat") or ""
-        if hb[:10]:
-            try:
-                _d = time.mktime(time.strptime(hb[:10], "%Y-%m-%d"))
-                if (time.time() - _d) > 3 * 86400:
-                    s["version_slice"] = ((s.get("version_slice") or "") +
-                                          " · 已停更(>3d，文件桥时代，仅供参考)").strip(" ·")
-                    s["stale"] = True
-            except Exception:
-                pass
+    strategies = collect_strategies(args.date, m)
 
     for s in strategies:
         cum = _cum_pct(s.get("capital"))

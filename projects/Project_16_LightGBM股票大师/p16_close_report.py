@@ -12,7 +12,13 @@
 ENS 已于 2026-10-30 搁置，不对账。
 
 产物：data/schedules/p16_close_<date>.md + 飞书卡（LARK_SRC_TAG=[QD]）。
-退出码：0 正常 / 2 推送失败。
+退出码：0 正常（含停机开关跳过） / 2 推送失败。
+
+★ 2026-11-11（T-20261111-003 A 方案）：并入【经营指标】段——原「各策略经营指标」
+独立卡随 DE 死腿停用后消失，诚哥选择不恢复独立卡、不新增消息，而是把资金池/
+累计/已实现·浮动数据并进本卡的正文，复用 push_strategy_metrics_card 的 loader
+（单一事实源）。本卡仍是**一张卡**（末尾一次 push_alert_card.py），经营指标段
+只读、绝不现采 xtquant / 写留档 / 单独推卡。
 """
 from __future__ import print_function
 
@@ -208,7 +214,55 @@ def _v13_ledger_line():
     return (txt, False)
 
 
+def _metrics_section_lines():
+    """【经营指标】段：把经营指标卡的资金/收益口径并进盘后复盘正文。
+
+    ★ 2026-11-11（T-20261111-003 A 方案）：诚哥要的是「经营指标数据回来」，
+    不是「再推一张卡」。故这里只产出正文的文本行，由 main() 拼进唯一的
+    盘后复盘卡（push_alert_card.py --body-file），不新增飞书消息、不新建/恢复
+    定时任务、不恢复独立「各策略经营指标 ·」旧卡（策略层 A-盘后旧卡仍静默之）。
+
+    单一事实源：复用 push_strategy_metrics_card.collect_strategies + 同一套
+    metrics_text_lines 口径；绝不另写一套读文件/算资金池的逻辑。
+
+    只读护栏：显式传当日留档 QAM.load(D)（不现采 xtquant、不写留档），留档
+    缺失就传 {} 让各 loader 回退旧文件源；整段 try/except，经营指标取数失败
+    只留一行 WARN，绝不拖垮盘后复盘主卡（计划/成交/对账/持仓/运行态照常出）。
+    返回 list[str]（含节标题与末尾空行），任一步异常也返回可渲染的兜底行。
+    """
+    lines = ["【经营指标】（资金池/收益口径，与原经营指标卡同源 loader；不另推卡）"]
+    try:
+        import push_strategy_metrics_card as PM
+        try:
+            m = PM.QAM.load(D) or {}
+        except Exception:
+            m = {}
+        # 只读当日账户留档/旧文件源，asof 明写：避免把陈旧归档当成 16:50 现采数据。
+        # 资金池/累计/已实现·浮动本就来自各策略 capital 文件与账本反推（不依赖
+        # xtquant 现采），留档只补充 build/心跳/成交等日志派生字段。
+        gen = (m.get("generated_at") or "") if isinstance(m, dict) else ""
+        gen_day = gen[:10].replace("-", "")   # "2026-11-11 16:41:42" -> "20261111"
+        if gen_day == D:
+            lines.append("  数据源：当日账户留档 %s（资金口径以各策略 capital 文件为源）" % gen)
+        else:
+            lines.append("  数据源：旧文件源（当日账户留档缺失或非当日%s，资金口径取各策略 capital 文件与账本，asof 见各文件）"
+                         % (("，最近 %s" % gen) if gen else ""))
+        strategies = PM.collect_strategies(D, m)
+        lines.extend(PM.metrics_text_lines(strategies))
+    except Exception as e:
+        lines.append("  [WARN] 经营指标取数失败（不影响本卡其余复盘段）：%s" % (str(e)[:100],))
+    lines.append("")
+    return lines
+
+
 def main():
+    # 停机开关（AGENTS 硬规则：编辑被计划任务调用的脚本前先落开关）。
+    # 本任务 Quant_P16_DE_Report_Close 直接跑本 .py（无 ps1 包装），护栏落在这里：
+    # data/schedules/p16_close_report_off 存在即整轮跳过（退 0，不推卡、不写档）。
+    off_switch = os.path.join(SCHED, "p16_close_report_off")
+    if os.path.exists(off_switch):
+        print("[CLOSE] 停机开关存在（%s）——本轮跳过" % off_switch)
+        return 0
     no_push = "--no-push" in sys.argv
     try:
         _cal = ITD.load_calendar()
@@ -234,6 +288,11 @@ def main():
     else:
         lines.append("【hub】%d ✘ 未监听" % M.HUB_PORT)
     lines.append("")
+
+    # ★ 2026-11-11（T-20261111-003 A 方案）：经营指标数据并入本卡（不另推卡）。
+    #   放在最前面当「账户全景」，诚哥一眼看到资金池/累计/已实现·浮动；
+    #   取数失败也只是本段一行 WARN，下方计划/成交/对账/持仓照常渲染。
+    lines.extend(_metrics_section_lines())
 
     problems = []
     _to_seen = set()   # 同客户端两壳共用日志，超时按客户端去重
@@ -465,7 +524,7 @@ def main():
     except Exception as e:
         lines.append("【持仓存档】写入失败：%s" % (str(e)[:80],))
     lines.append("")
-    lines.append("【口径】计划=09:42/09:40 纯脚本任务（V13/G2）；成交=客户端 FormulaOutput 的 [P16SIG][EXEC] 行；对账=G2 reconcile 活口径产物 + V1.3 hub 账本（xtquant 死通道源已于 2026-11-03 停用）；持仓=账号级 POS 自报（策略共用，非各策略独立账本）+ 各策略账本净额反推（2026-11-04 修正）。")
+    lines.append("【口径】经营指标=经营指标卡同源 loader（资金池/累计/已实现·浮动，只读当日账户留档，2026-11-11 并入本卡、不另推卡）；计划=09:42/09:40 纯脚本任务（V13/G2）；成交=客户端 FormulaOutput 的 [P16SIG][EXEC] 行；对账=G2 reconcile 活口径产物 + V1.3 hub 账本（xtquant 死通道源已于 2026-11-03 停用）；持仓=账号级 POS 自报（策略共用，非各策略独立账本）+ 各策略账本净额反推（2026-11-04 修正）。")
     if problems:
         lines.append("")
         lines.append("【需关注】")
