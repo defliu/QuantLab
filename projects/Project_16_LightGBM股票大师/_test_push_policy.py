@@ -184,6 +184,18 @@ def test_c_allow():
         _check("C15 DE 执行异常当日第 2 条静默",
                (not d2["allow"]) and d2["rule"] == "B-DE异常限频", d2)
 
+        # 2026-11-11：夜间闭环补跑 FAIL 卡不再无条件走白名单（11-11 00:00~01:00 同因连刷 5 张），
+        # 改为当日限 2 条兜底；PASS / 6 次收口卡仍走 C-夜间真结果白名单。
+        ctx_qmt = _ctx(tmp)
+        q1 = PP.decide("card", "[QMT] 夜间闭环补跑 FAIL", "deploy=拒绝（交易时段）", **ctx_qmt)
+        q2 = PP.decide("card", "[QMT] 夜间闭环补跑 FAIL", "deploy=拒绝（交易时段）", **ctx_qmt)
+        q3 = PP.decide("card", "[QMT] 夜间闭环补跑 FAIL", "deploy=FAIL（重启失败）", **ctx_qmt)
+        _check("C17 夜间补跑 FAIL 首条放行", q1["allow"] and q1["rule"] == "B-夜间补跑FAIL限频", q1)
+        _check("C18 夜间补跑 FAIL 第 2 条放行（留一次给不同原因）",
+               q2["allow"] and q2["rule"] == "B-夜间补跑FAIL限频", q2)
+        _check("C19 夜间补跑 FAIL 第 3 条静默",
+               (not q3["allow"]) and q3["rule"] == "B-夜间补跑FAIL限频", q3)
+
         # 真 P0 关键词在正文（scope=subject_and_body）也必须放行，即使标题像成功通知
         d = PP.decide("text", "", "G2 每日复跑 PASS\n但柜台回报 200003 超时，委托丢失", **_ctx(tmp))
         _check("C16 正文含 200003 时压过 A-PASS 静默", d["allow"] and d["rule"] == "C-真P0", d)

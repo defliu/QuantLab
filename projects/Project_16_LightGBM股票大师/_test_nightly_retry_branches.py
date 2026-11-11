@@ -107,7 +107,10 @@ def build_env(tmp, logged=None, exit_code=None, state=None, scenario=None,
     if scenario is not None:
         env["QMT_TEST_SCENARIO"] = scenario
     env["QMT_TEST_RC"] = str(rc)
-    env["QMT_TEST_HHMM"] = hhmm or ""
+    # 2026-11-11：默认固定在夜间槽 02:00。原来缺省用墙钟时间，导致同一套用例在
+    # 16:29 跑时落到日间槽（写 day counter 而不是 night counter），C1「attempts=1」
+    # 假失败。显式传 hhmm 的用例不受影响（仍各自钉自己的时段）。
+    env["QMT_TEST_HHMM"] = hhmm or "0200"
     return env
 
 
@@ -428,7 +431,9 @@ c, rc = run(s, build_env(tmp, logged=1, exit_code=0, scenario="gate_reject", rc=
 check("C22 gate-reject: exit 1 + error card", rc == 1 and len(c.cards()) == 1
       and c.cards()[0]["level"] == "error")
 b22 = c.cards()[0]["body"] if c.cards() else ""
-check("C22 gate-reject: card names the trading-hours gate", "交易时段闸" in b22)
+check("C22 gate-reject: card explains the rc=2 ambiguity", "rc=2" in b22 and "classify_deploy_rc" in b22)
+check("C22 gate-reject: card must NOT send reader to check sandbox path",
+      "请核对" not in b22 or "别去核对" in b22)
 check("C22 gate-reject: card must NOT send reader to product/model registration",
       "模型未注册" not in b22)
 check("C22 gate-reject: no PASS mark", not any("qmt_nightly_pass_" in x for x in c.marks()))
@@ -450,6 +455,24 @@ check("C24 sandbox 10:00 not logged: WAIT (no deploy, no card)",
       not c.nightly_called() and len(c.cards()) == 0 and rc == 0)
 check("C24 sandbox 10:00 not logged: WAIT is attributed to login, not to the gate",
       "WAIT" in c.log() and "时段闸" not in c.log())
+
+# --- C25 same FAIL cause on a later slot must NOT push a second card -----------
+# 2026-11-11 00:00~01:00 实测：--build-arg 拼错 → rc=2 被旧 classify 误标
+# 「拒绝（交易时段）」，同一原因每 15 分钟连推 5 张 error 卡。脚本层按 deploy.result
+# 落当日 mark，同因第二次（QMT_TEST_HHMM 不同、attempts 递增）只记日志不推卡。
+tmp, s = new_case()
+c, rc = run(s, build_env(tmp, logged=1, exit_code=0, scenario="gate_reject", rc=2, hhmm="0000"), tmp)
+check("C25 first FAIL: 1 error card", rc == 1 and len(c.cards()) == 1
+      and c.cards()[0]["level"] == "error")
+check("C25 first FAIL: card says this cause is pushed once today", "本原因今日只推这一张" in c.cards()[0]["body"])
+c2, rc2 = run(s, build_env(tmp, logged=1, exit_code=0, scenario="gate_reject", rc=2, hhmm="0015"), tmp)
+check("C25 same cause 2nd slot: still exit 1 but NO new card", rc2 == 1 and len(c2.cards()) == 1)
+check("C25 same cause 2nd slot: log records the skip", "同一失败原因当日已推卡" in c2.log())
+# 同一天换成另一种失败原因，仍应推一张（真故障不能被同因去重吞掉）
+tmp, s = new_case()
+c, rc = run(s, build_env(tmp, logged=1, exit_code=0, scenario="gate_reject", rc=2, hhmm="0000"), tmp)
+c2, rc2 = run(s, build_env(tmp, logged=1, exit_code=0, scenario="fail_report", rc=4, hhmm="0015"), tmp)
+check("C26 different FAIL cause: still pushes a 2nd card", rc2 == 1 and len(c2.cards()) == 2)
 
 print("")
 if fails:

@@ -273,7 +273,7 @@ Write-Log ("FAIL 补跑未过 deploy={0} verdict={1} 期望 BUILD_TAG={2}（exit
 #   而 qmt_nightly.py 的 deploy.result 本身就带原因（拒绝（交易时段）/ 构建产物 / 未出 TAG /
 #   重启失败），拿它分级就能把 4 类完全不同的故障分开指路。
 $why = switch -Regex ($deployResult) {
-    "拒绝"      { "[原因] 被闭环自带的交易时段闸（09:00-15:05）拒绝重启 ⇒ 目标不是沙箱（沙箱已免闸），请核对 $sandbox 是否被改动。不是产物也不是模型注册问题。" }
+    "拒绝"      { "[原因] 部署器在 09:00-15:05 时段闸拒绝了**非沙箱**目标（沙箱已免闸）。⚠ 2026-11-11 订正：rc=2 有二义，argparse 参数错误也会出 rc=2；qmt_nightly.py::classify_deploy_rc 已改为正向识别「当前处于交易时段」文案，其余 rc=2 归「参数/用法错误」并走下面那条分支。若本卡出现在凌晨/夜间，多半是旧版 latest.json 残留，请以 results\qmt_nightly\latest.json 的 deploy.detail 与 qmt_nightly.log 的 [DEPLOY] 段为准，别去核对 $sandbox 路径。" }
     "构建|产物"  { "[原因] 构建或产物校验没过（GBK 编码 / 首行 # coding=gbk / BUILD_TAG / 静态扫描）。请读 data\schedules\qmt_nightly.log 的构建段与 [DEPLOY] 行。" }
     "未出|TAG"   { "[原因] 已落盘重启但日志回读不到期望 BUILD_TAG ⇒ 优先怀疑模型未注册（configFormula not exist）或该客户端版本不加载明文 python\*.py。读 results\qmt_nightly\latest.md 的「客户端扫描」一节；必要时按 spec §10.11 的回滚预案在 2.1.19 对照组复现。" }
     "重启失败"   { "[原因] 客户端进程起不来（缺文件/安装不完整）。日志出现 initPythonEnv failed 即按 AGENTS「客户端启动失败判据」补 bin.x64。" }
@@ -281,5 +281,19 @@ $why = switch -Regex ($deployResult) {
     "未执行"     { "[原因] 闭环报告里 deploy 段是「未执行」⇒ 本轮在部署前就中断（构建腿之外的异常），读 latest.md 全文定位。" }
     default      { "[原因] 未归类的失败签名（deploy={0}），请读 results\qmt_nightly\latest.md。" -f $deployResult }
 }
-Push-Card "[QMT] 夜间闭环补跑 FAIL" ("沙箱已登录但闭环仍 FAIL（{0}槽 第 {1} 次补跑）。`ndeploy={2} verdict={3}`n期望 BUILD_TAG={4}，deploy 退出码={5}`n{6}`n注意：已登录 ⇒ 不再是券商登录问题；但具体往哪查以上面【原因】为准，别一律当成产物/模型注册。临时停用请建 data\schedules\qmt_retry_off。" -f $(if ($isDaySlot) { "日间" } else { "夜间" }), $runNo, $deployResult, $verdict, $tag, $rc, $why) "error"
+# ★ 2026-11-11（诚哥「这个还有」）：**同一失败原因当日只推一张**。
+# 11-11 00:00~01:00 因 --build-arg 参数拼错 → rc=2 被旧版 classify 误标「拒绝（交易时段）」，
+# 同一原因每 15 分钟连推 5 张 error 卡，且每张都把人带去查「$sandbox 是否被改动」这条
+# 根本不存在的故障。WAIT 中途不推（防刷屏）的约定同样应覆盖「同一 FAIL 原因重复出现」。
+# 按原因分文件 ⇒ 不同原因仍各推一张（真故障不会被吞）；PASS 后 $mark 会让后续整轮安静退出。
+$failKey = ($deployResult -replace '[\/\\:\*\?"<>\|]', '_')
+if ([string]::IsNullOrWhiteSpace($failKey)) { $failKey = "NO_RESULT" }
+if ($failKey.Length -gt 40) { $failKey = $failKey.Substring(0, 40) }
+$failMark = Join-Path $sched ("qmt_nightly_fail_{0}_{1}.mark" -f $today, $failKey)
+if (Test-Path $failMark) {
+    Write-Log ("SKIP 同一失败原因当日已推卡（{0}），本次只记日志不重复推：{1}" -f $failKey, (Split-Path $failMark -Leaf))
+    exit 1
+}
+Set-Content -Path $failMark -Value (Get-Date -Format "yyyy-MM-dd HH:mm:ss") -Encoding UTF8
+Push-Card "[QMT] 夜间闭环补跑 FAIL" ("沙箱已登录但闭环仍 FAIL（{0}槽 第 {1} 次补跑）。`ndeploy={2} verdict={3}`n期望 BUILD_TAG={4}，deploy 退出码={5}`n{6}`n本原因今日只推这一张（同因重复补跑静默）；如需人工停用请建 data\schedules\qmt_retry_off。" -f $(if ($isDaySlot) { "日间" } else { "夜间" }), $runNo, $deployResult, $verdict, $tag, $rc, $why) "error"
 exit 1
