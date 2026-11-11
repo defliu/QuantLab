@@ -260,14 +260,14 @@ def _pushes(counter, tag):
 def test_guard():
     before = _snapshot(PROD_SCHED)
 
-    # G1 默认 qdcli：引擎被调用、有报告、推送 1 次、rc 0
+    # G1 默认 qdcli：引擎被调用、有报告、成功也零推送（报告/日志/rc 承担可见性）、rc 0
     tmp = tempfile.mkdtemp(prefix="qd_g1_")
     try:
         ps1, sched, counter = build_guard(tmp)
         rc, out = _run(ps1, ["-Mode", "data"])
         _check("G1 默认引擎=qdcli", _pushes(counter, "QDCLI") == 1, out[-300:])
         _check("G1 未调用 deveco", _pushes(counter, "DEVECO") == 0, out[-200:])
-        _check("G1 有内容推 1 次", _pushes(counter, "PUSH") == 1, out[-200:])
+        _check("G1 引擎成功零飞书推送（不推路径空壳）", _pushes(counter, "PUSH") == 0, out[-200:])
         _check("G1 rc=0", rc == 0, (rc, out[-200:]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -313,6 +313,9 @@ def test_guard():
     _check("G6 guard 含 deveco 回退开关", "de_engine_deveco" in g)
     _check("G6 guard 含停机开关", "de_guard_off" in g)
     _check("G6 guard 引擎失败不推空壳", "本次不推飞书" in g and "DE 执行异常 exit=" not in g)
+    _check("G6 guard 引擎成功也不推路径空壳",
+           "引擎成功 exit=0" in g and "本次不推飞书" in g
+           and '$risky = ""' not in g and '$head -match "P0|P1|风险' not in g)
     _check("G6 执行层默认钉 1.1.80 且可一处放开",
            "qoderclicn-1.1.80.exe" in l and '$ExpectedVersion = "1.1.80"' in l
            and "$ver -ne $ExpectedVersion" in l)

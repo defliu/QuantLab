@@ -229,18 +229,17 @@ if (Test-Path $engineFallback) {
 Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] engine exit=$rc" -Encoding UTF8
 Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] ==== DE 保障 $Mode 结束 ====" -Encoding UTF8
 
-$risky = ""
-if (Test-Path $outFile) {
-    $head = Get-Content $outFile -TotalCount 150 -Encoding UTF8 | Out-String
-    if ($head -match "P0|P1|风险|⚠|FAIL|异常|不一致") { $risky = " ⚠ 报告含风险项，详见文件" }
-}
 if ($rc -ne 0) {
     # 2026-11-10：引擎失败时**不再推空壳告警**（只有路径/退出码，用户看不到内容）。
     # 失败可见性由 本地日志 + qd_cli_run 的 .qd.log/.qd.err.txt + 任务 LastTaskResult 承担。
-    # 保留「当日首条带真实原因」由后续巡检/报告链处理，避免每天刷一条同款噪声。
     Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] 引擎失败 exit=$rc，本次不推飞书（详见 .qd.log）" -Encoding UTF8
 } else {
-    $pushMsg = "【DE保障 $Mode $date】执行完成 exit=$rc，报告: $outFile$risky"
-    Send-Notify $pushMsg
+    # 2026-11-11（诚哥「看不到内容推送没有意义」）：成功时同样**不推**。
+    # 旧实现推「执行完成 + 报告路径 + ⚠报告含风险项」，但 $risky 是用
+    # `"P0|P1|风险|⚠|FAIL|异常|不一致"` 扫报告前 150 行——任何诊断报告的
+    # 章节标题都含「风险归因 / 系统性风险：无 / 异常」⇒ 恒真，于是每天推一条
+    # 既没有报告内容、又带假风险标记的空壳消息。现统一改为本地可见：
+    # 报告 md + 本日志 + 任务 rc=0；真 P0 由 C-真P0 白名单的心跳巡检/盘后复盘链承担。
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] 引擎成功 exit=0，报告: $outFile（本次不推飞书）" -Encoding UTF8
 }
 exit $rc

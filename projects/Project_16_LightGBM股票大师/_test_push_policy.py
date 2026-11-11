@@ -77,16 +77,23 @@ def test_a_mute():
             ("G2/ENS 每日复跑 PASS（双方均无融合候选）", "A-每日复跑PASS"),
             ("【DE报告 close 20261110】❌ 推送正文抽取失败，本次未推送报告内容", "A-无内容空壳告警"),
             ("【DE报告 midday 20261110】❌ 推送正文抽取失败，本次未推送报告内容", "A-无内容空壳告警"),
+            # 2026-11-11：$risky 恒真导致「执行完成 + ⚠报告含风险项」每天推空壳；
+            # 脚本已改为不推，策略层再把 unless 收窄（只留「发现风险/差异」真差异），
+            # 这里锁住「假风险标记也必须静默」。
+            ("【DE保障 intraday 20261111】执行完成 exit=0，报告: D:\\QuantLab\\data\\schedules\\de_intraday_20261111.md ⚠ 报告含风险项，详见文件", "A-DE完成"),
+            ("【DE保障 data 20261111】执行完成 exit=0，报告: X ⚠ 报告含风险项，详见文件", "A-DE完成"),
         ]
         for i, (line, expect_rule) in enumerate(cases):
             d = PP.decide("text", "", line, **_ctx(tempfile.mkdtemp(prefix="pp_a%d_" % i)))
             _check("A%02d 静默 %s（%s）" % (i + 1, expect_rule, line[:28]),
                    (not d["allow"]) and d["action"] == "mute" and d["rule"] == expect_rule, d)
 
-        # unless 例外：带风险项的执行完成不应被静默
+        # 2026-11-11：旧的「报告含风险项」unless 例外已移除（$risky 恒真、每天推空壳）。
+        # 现在带假风险标记的执行完成也必须静默；只有真「发现风险/差异」才放行。
         d = PP.decide("text", "", "【DE保障 data 20261109】执行完成 exit=0，报告: X ⚠ 报告含风险项",
                       **_ctx(tmp))
-        _check("A16 unless 例外放行（报告含风险项）", d["allow"], d)
+        _check("A16 假风险标记不再放行（静默）",
+               (not d["allow"]) and d["rule"] == "A-DE完成", d)
         d = PP.decide("text", "", "【DE兜底 G2 20261109】deveco exit=0，⚠ 发现风险/差异",
                       **_ctx(tmp))
         _check("A17 unless 例外放行（DE 风险差异）", d["allow"], d)
