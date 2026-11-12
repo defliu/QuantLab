@@ -127,8 +127,8 @@ data/feishu_bridge/
 # 本地工作区与已弃用产物（.workbuddy-ai 记忆 / _superseded_* 旧文件，不入库；2026-10-13 补）
 workspace/
 
-# 浏览器会话日志（browse/ 下一次性 jsonl，不入库；2026-10-13 补）
-browse/*.jsonl
+# 浏览器会话日志与探针输出（browse/ 整目录不入库；2026-10-13 补 jsonl，2026-11-12 P1 扩至全目录）
+browse/
 
 # agent 工具会话残留（organize-* 一次性目录，不入库；2026-10-25 补）
 organize-*/

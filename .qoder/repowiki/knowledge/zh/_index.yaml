@@ -400,8 +400,6 @@ modules:
             - .workbuddy/
             - .zcode/
             - __pycache__/
-            - _tavily_search.py
-            - _tavily_extract.py
             - 讨论室/
         source_files: []
         children:
