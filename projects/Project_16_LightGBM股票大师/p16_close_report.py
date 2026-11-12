@@ -238,14 +238,15 @@ def _metrics_section_lines():
         except Exception:
             m = {}
         # 只读当日账户留档/旧文件源，asof 明写：避免把陈旧归档当成 16:50 现采数据。
-        # 资金池/累计/已实现·浮动本就来自各策略 capital 文件与账本反推（不依赖
-        # xtquant 现采），留档只补充 build/心跳/成交等日志派生字段。
+        # ★ 2026-11-12 方案2：现役两个执行壳的资金池/浮动改由各自真实账本反推
+        #   （G2=g2_trade_log.csv、V1.3=qmt_trade_log.csv），不再是 capital 文件口径；
+        #   留档只补充 build/心跳/成交等日志派生字段，且只用于现役执行壳。
         gen = (m.get("generated_at") or "") if isinstance(m, dict) else ""
         gen_day = gen[:10].replace("-", "")   # "2026-11-11 16:41:42" -> "20261111"
         if gen_day == D:
-            lines.append("  数据源：当日账户留档 %s（资金口径以各策略 capital 文件为源）" % gen)
+            lines.append("  数据源：当日账户留档 %s（现役执行壳资金池由各自账本反推）" % gen)
         else:
-            lines.append("  数据源：旧文件源（当日账户留档缺失或非当日%s，资金口径取各策略 capital 文件与账本，asof 见各文件）"
+            lines.append("  数据源：旧文件源（当日账户留档缺失或非当日%s，现役执行壳资金池由各自账本反推，留档仅补日志派生字段）"
                          % (("，最近 %s" % gen) if gen else ""))
         strategies = PM.collect_strategies(D, m)
         lines.extend(PM.metrics_text_lines(strategies))

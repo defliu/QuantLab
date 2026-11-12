@@ -175,7 +175,7 @@ check("M3 含已实现/浮动", "已实现" in joined and "浮动" in joined)
 check("M3 已实现负值口径 -6,499", "-6,499" in joined, joined)
 check("M3 含 build", "20261106-165616" in joined)
 check("M3 停更/空 capital 不逐条列出", "停更旧桥" not in joined and "未部署" not in joined)
-check("M3 口径行注明「不重列」逐策略账本净持仓", "不重列" in joined)
+check("M3 口径行注明「只统计现役执行壳」方案2", "只统计现役两个内置执行壳" in joined)
 # 空输入不崩
 check("M3 空 strategies 不崩且仍给合计行",
       "已部署 0 个策略" in "\n".join(PM.metrics_text_lines([])))
@@ -296,6 +296,78 @@ check("M7 指标段是纯文本（无 schema/Card 2.0 结构）",
       "schema" not in _helper_src and "interactive_container" not in _mt_src)
 check("M7 【口径】行注明经营指标并入且不另推卡",
       "经营指标=经营指标卡同源 loader" in cl_src and "不另推卡" in cl_src)
+
+# ---------------- M8 方案2：V1.3 接账本 + 剔僵尸（2026-11-12）----------------
+print("[M8] 方案2 口径：V13X 接真实账本 / 只认现役执行壳")
+import time as _t
+check("M8 ACTIVE_SHELL_SHORTS 白名单 = G2X/V13X",
+      "ACTIVE_SHELL_SHORTS = (\"G2X\", \"V13X\")" in pm_src)
+check("M8 V13_LEDGER 指向 data/qmt_trade_log.csv",
+      PM.V13_LEDGER.endswith(os.path.join("data", "qmt_trade_log.csv")) and
+      "V13_LEDGER = os.path.join(PROJECT" in pm_src, PM.V13_LEDGER)
+check("M8 同源：PM.V13_LEDGER == CL.V13_LEDGER（单一事实源）",
+      os.path.normcase(os.path.abspath(PM.V13_LEDGER)) ==
+      os.path.normcase(os.path.abspath(CL.V13_LEDGER)),
+      "%s vs %s" % (PM.V13_LEDGER, CL.V13_LEDGER))
+check("M8 _build_card 成交明细也用 dep（不含僵尸）",
+      "_fills_table(dep)" in pm_src)
+
+# 用桩捕获 V13X/G2X 收到的 ledger 参数，并构造带「当日心跳」的僵尸验证漏洞已修
+_captured = {}
+_saved2 = {}
+for _fn in ("_load_exec_shell", "_load_v13", "_load_v2", "_load_bridge"):
+    _saved2[_fn] = getattr(PM, _fn)
+
+
+def _stub_exec2(date, m, tag, name, short, ledger, note=""):
+    _captured[short] = ledger
+    return _strategy(name, 100000.0, 0.0, 0.0, 5, 0, 0, short=short)
+
+
+def _stub_load2(name, short, capital=100000.0):
+    def _f(*a, **k):
+        return _strategy(name, capital, 0.0, 0.0, 3, 0, 0, short=short)
+    return _f
+
+
+# _strategy 没有 hb 参数，这里单独造带当日 heartbeat 的僵尸；
+# _load_bridge 被调用两次（short=G2I / ENSI），必须按传入的 short 分别返回。
+def _zombie(*a, **k):
+    sh = k.get("short") or "G2I"
+    d = _strategy(sh, 93501.0, 0.0, 0.0, 10, 0, 0, short=sh)
+    d["heartbeat"] = _t.strftime("%Y-%m-%d") + " 14:59:38"   # 当日心跳：旧判据会漏判
+    return d
+
+
+try:
+    PM._load_exec_shell = _stub_exec2
+    PM._load_v13 = _stub_load2("Project_16 V1.3", "V1.3")
+    PM._load_v2 = _stub_load2("价值小盘V2", "价值小盘V2", capital=None)
+    PM._load_bridge = _zombie
+    out = PM.collect_strategies("20261111", m={})
+    check("M8 V13X 收到真实账本（非 None）",
+          _captured.get("V13X") == PM.V13_LEDGER, str(_captured.get("V13X")))
+    check("M8 G2X 仍是 g2_trade_log.csv",
+          str(_captured.get("G2X") or "").endswith("g2_trade_log.csv"), str(_captured.get("G2X")))
+    by_short = {s.get("short"): s for s in out}
+    check("M8 现役 G2X/V13X 不 stale",
+          not by_short["G2X"].get("stale") and not by_short["V13X"].get("stale"))
+    check("M8 文件桥/退役 4 条全 stale（白名单硬判）",
+          all(by_short[k].get("stale") for k in ("V1.3", "价值小盘V2", "G2I", "ENSI")),
+          str({k: by_short[k].get("stale") for k in by_short}))
+    check("M8 漏洞已修：G2I 当日心跳仍被剔（不靠 heartbeat>3d）",
+          by_short["G2I"].get("stale") is True and
+          "文件桥时代" in (by_short["G2I"].get("version_slice") or ""),
+          by_short["G2I"].get("version_slice"))
+    dep2 = [s for s in out if s.get("capital") is not None and not s.get("stale")]
+    check("M8 dep 只剩现役 2 个执行壳",
+          sorted(s["short"] for s in dep2) == ["G2X", "V13X"],
+          str([s["short"] for s in dep2]))
+    j2 = "\n".join(PM.metrics_text_lines(dep2))
+    check("M8 渲染为「已部署 2 个策略」", "已部署 2 个策略" in j2, j2)
+finally:
+    for k, v in _saved2.items():
+        setattr(PM, k, v)
 
 print("")
 if fails:

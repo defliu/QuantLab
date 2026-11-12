@@ -134,15 +134,24 @@ check("P4 MODEL_META 沙箱账号已订正",
       TC.MODEL_META["STRATEGY_P16_G2_SELFCONTAINED"][1] == "70180771")
 
 # ---------- P5 真实报告产物（结构断言，不绑死某日持仓数）----------
+# ★ 2026-11-12 修脆弱断言：CL.D 取系统当日，盘前(如 06:11 补跑)生成的是
+#   found=False 的空快照 —— 报告如实写「当日日志无 POS 自报行」，本就不该有
+#   账号级持仓行。旧断言无条件要求「账号 67014907/70180771 在报告里」，盘前
+#   天天假失败。改成：账号级断言只在报告真有 POS 数据时校验；无 POS 时改为
+#   校验「不把查不到写成空仓」的 fail-safe 文案（与 P6 同源）。
 report = os.path.join(HERE, "data", "schedules", "p16_close_%s.md" % CL.D)
 if os.path.isfile(report):
     body = io.open(report, encoding="utf-8").read()
     check("P5 持仓按账号只列一次", body.count("【持仓（按账号") == 1)
-    check("P5 主号账号 67014907 在报告里", "账号 67014907" in body)
-    check("P5 沙箱账号 70180771 在报告里", "账号 70180771" in body)
     check("P5 单列各策略账本净持仓", "【各策略账本净持仓】" in body)
     check("P5 委托口径已改为「委托提交」", "委托提交" in body)
     check("P5 不再写「下单 N 腿」", "下单 0 腿" not in body and "下单 4 腿" not in body)
+    if "有效持仓" in body:   # 有 POS 自报行：账号级持仓应各列一次
+        check("P5 主号账号 67014907 在报告里", "账号 67014907" in body)
+        check("P5 沙箱账号 70180771 在报告里", "账号 70180771" in body)
+    else:                    # 盘前无 POS：必须如实报「查不到」，不臆造空仓
+        check("P5 无 POS 时明写以客户端为准、不推测",
+              "无 POS 自报行" in body and "不推测" in body, body[-500:])
     # 2026-11-06 柜台 200003 事故：报告必须从客户端主日志识别并进【需关注】。
     # ★ 2026-11-11 修脆弱断言：旧写法把「5 笔」(=11-06 当日事故) 硬编码，对
     #   每天重生成的当日报告做 in-body 判定，事故日之后天天假失败。改成结构
@@ -154,18 +163,29 @@ if os.path.isfile(report):
     # else: 当日无柜台超时事故，本就不该出现该段（正常，不判失败）
 
 # ---------- P6 存档 JSON 向后兼容 ----------
+# ★ 2026-11-12：判据用 len(accounts) 而不是 found。found=bool(models)，盘前
+#   无 POS 时 models 仍可能非空（每个模型带 err/n=0 的 fail-safe 占位），
+#   此时 found 仍是 True，但 accounts={} —— 只有 accounts 非空才代表真解析
+#   到账号级 POS、才该校验「4 模型 / 2 账号」等盘后结构。
 arch = os.path.join(HERE, "data", "real", "positions_qmt_%s.json" % CL.D)
 if os.path.isfile(arch):
     d = json.load(io.open(arch, encoding="utf-8"))
     check("P6 旧键仍在（date/source/found/models）",
           all(k in d for k in ("date", "source", "found", "models")))
-    check("P6 found=True", d["found"] is True)
-    check("P6 models 保留 4 个模型兼容副本", len(d["models"]) == 4)
-    check("P6 models 条目标注 scope=account_level",
-          all(m.get("scope") == "account_level" for m in d["models"].values()))
-    check("P6 accounts 按客户端去重 = 2", len(d.get("accounts", {})) == 2,
-          str(list(d.get("accounts", {}).keys())))
+    has_accounts = len(d.get("accounts") or {}) >= 1
+    check("P6 所有 model 条目标注 scope=account_level",
+          all(m.get("scope") == "account_level" for m in (d.get("models") or {}).values()))
     check("P6 strategies 含 G2/V1.3", set(d.get("strategies", {})) == {"G2", "V1.3"})
+    if has_accounts:             # 盘后有 POS：账号级视图齐全
+        check("P6 models 保留 4 个模型兼容副本", len(d["models"]) == 4)
+        check("P6 accounts 按客户端去重 = 2", len(d.get("accounts", {})) == 2,
+              str(list(d.get("accounts", {}).keys())))
+    else:                        # 盘前无 POS：每个 model 必须带 err、不写空仓快照
+        check("P6 无 POS 时每个 model 带 err 且不臆造持仓",
+              len(d.get("models") or {}) >= 1 and
+              all((m.get("err") or "") and int(m.get("n") or 0) == 0
+                  for m in (d.get("models") or {}).values()),
+              str(d.get("models"))[:200])
 
 # ---------- P7 报告侧独立识别柜台 200003（不依赖执行壳版本）----------
 d7 = tempfile.mkdtemp()

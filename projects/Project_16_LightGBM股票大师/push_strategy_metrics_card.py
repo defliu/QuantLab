@@ -59,6 +59,22 @@ V13_CAP = os.path.join(PROJECT, "data", "strategy_capital.json")
 V13_HEART_DIR = os.path.join(POOL, "p16_v13_risk", "state")
 V13_CMD_DIR = os.path.join(POOL, "p16_v13_risk", "cmd")
 
+# ★ 2026-11-12（T-20261112-001 诚哥「方案2」）：V1.3 执行壳的真实成交账本。
+#   与 p16_close_report.V13_LEDGER 是同一个文件、读法一致（都是 /report/v13
+#   落的 67014907 账本、按 BUY-SELL 净额推持仓）。此前 collect_strategies
+#   给 V13X 传 None，代码注释「V13 账本未接，持仓按 0 报」⇒ 经营指标段
+#   恒显示 V1.3「持仓 0 只 / 资金池恰 ¥100,000 / 浮动 0」，而同一张盘后
+#   复盘卡下半节【各策略账本净持仓】读本文件显示 V1.3 实有 5 只，自相矛盾。
+V13_LEDGER = os.path.join(PROJECT, "data", "qmt_trade_log.csv")
+
+# 现役策略白名单（short）：只有主号 67014907 上两个内置执行壳在跑。
+# 其余 4 条（Project_16 V1.3 / 价值小盘V2 / G2 内产版 / 融合内产版）都是
+# 文件桥时代或已退役（V2 已 10-22 清仓、ENS 10-30 搁置），不再计入合计。
+# 用 short 白名单硬判，不依赖 heartbeat —— 当日账户留档会把文件桥条目的
+# heartbeat 刷成当日（日志 [HOLD] 解析），旧的「心跳>3天」停更判据会漏判，
+# 已经发生 G2 内产版（资金池文件冻结在 10-30、¥93,501）混进合计的事故。
+ACTIVE_SHELL_SHORTS = ("G2X", "V13X")
+
 V2_STATE = os.path.join(POOL, "v2_holdings_state.json")
 V2_LOG = os.path.join(POOL, "strategy_log_v2.txt")
 V2_CAP = os.path.join(POOL, "v2_strategy_capital.json")
@@ -389,8 +405,9 @@ def _load_exec_shell(date, m, tag, name, short, ledger_csv, note=""):
     """主号执行壳（G2_EXEC / V13_EXEC）：运行版本 + 持仓 + 当日成交。
 
     ★ 持仓口径：执行壳的 POS 自报是**整个账号**的（G2/V13 共用 67014907），
-      不能按模型直接切分 ⇒ 这里用**各自账本**推导持仓（G2=g2_trade_log；
-      V13 暂无账本，如实报 0），POS 只用来佐证「账号级真相」并计数校验。
+      不能按模型直接切分 ⇒ 这里用**各自账本**推导持仓（G2=g2_trade_log.csv；
+      V13=qmt_trade_log.csv，2026-11-12 方案2 接上，此前传 None 恒报 0 只），
+      POS 只用来佐证「账号级真相」并计数校验，不参与资金池/浮动计算。
     """
     log = (m or {}).get("log") or {}
     builds = log.get("builds") or {}
@@ -838,7 +855,9 @@ def _build_card(strategies, date):
     ]
     for s in dep:
         elements.append(_block(s))
-    tbl = _fills_table(strategies)
+    # ★ 2026-11-12 方案2：成交明细也只列现役条目（dep），否则被剔出合计的
+    #   文件桥僵尸仍会以「今日成交明细」出现，与「已部署 N 个策略」自相矛盾。
+    tbl = _fills_table(dep)
     if tbl:
         elements.append({"tag": "markdown", "content": "**今日成交明细**"})
         elements.append({"tag": "markdown", "content": tbl})
@@ -879,6 +898,15 @@ def collect_strategies(date, m=None):
     m：沙箱外账户指标 dict。None（默认）时现采（QAM.collect，含 xtquant 只读
     + 写当日留档）——与独立卡 main() 完全一致；p16_close_report 会显式传
     QAM.load(date) 的当日留档或 {}，走纯读、不现采、不落盘、不推卡。
+
+    ★ 2026-11-12（T-20261112-001 方案2）：两处口径修正（与诚哥核对后定）：
+      ① V13X 接上真实账本 V13_LEDGER（data/qmt_trade_log.csv），持仓/浮动/
+         成交不再恒 0，与盘后复盘【各策略账本净持仓】节同源对齐。
+      ② 只让 ACTIVE_SHELL_SHORTS（G2X/V13X 两个现役执行壳）进入合计；
+         文件桥时代/已退役 4 条统一打 stale=True 排除。判据改为 short
+         白名单硬判，替代会被留档刷新 heartbeat 骗过的「心跳>3天」旧判据。
+      仍返回全部 6 条（保留历史可追溯），由 _build_card / metrics_text_lines
+      的「not stale」过滤决定谁进合计/明细 —— 两卡共用同一份结果。
     """
     if m is None:
         m = _sandbox_metrics(date)
@@ -886,7 +914,7 @@ def collect_strategies(date, m=None):
         _load_exec_shell(date, m, "G2X", "G2 执行壳", "G2X",
                          os.path.join(POOL, "g2_bridge", "g2_trade_log.csv")),
         _load_exec_shell(date, m, "V13X", "V1.3 执行壳", "V13X",
-                         None, note="V13 账本未接，持仓按 0 报"),
+                         V13_LEDGER),
         _load_v13(date, m=m),
         _load_v2(date, mets=m),
         _load_bridge(G2_CAP, G2_HEART_DIR, "heart_", G2_RECON_DIR, "reconcile_g2_",
@@ -896,9 +924,17 @@ def collect_strategies(date, m=None):
                      date, "融合内产版", "QMT内置 · 70180771",
                      fills_path=ENS_FILLS, short="ENSI", sb_tag="ENSI", m=m),
     ]
-    # ★ 2026-11-02：文件桥时代的老条目（心跳停在 10 月中）与新版执行壳并列会误导，
-    #   统一标注「已停更」，不删（保留历史资金/收益口径可追溯）。
+    # ★ 现役白名单硬判（2026-11-12 方案2）：非现役执行壳一律 stale=True。
+    #   不删条目（保留历史资金/收益口径可追溯），只排除出合计/明细。
+    #   _build_card 与 metrics_text_lines 都用「not stale」过滤，故两卡同步。
+    #   兼容：未带 short 的外部构造（如回归桩）走原「心跳>3天」判据，不误伤。
     for s in strategies:
+        short = s.get("short") or ""
+        if short and short not in ACTIVE_SHELL_SHORTS:
+            s["version_slice"] = ((s.get("version_slice") or "") +
+                                  " · 文件桥时代/已退役，不计入现役合计").strip(" ·")
+            s["stale"] = True
+            continue
         hb = s.get("heartbeat") or ""
         if hb[:10]:
             try:
@@ -947,9 +983,10 @@ def metrics_text_lines(strategies):
             _signed_with_pct(s.get("float")),
             _money(s.get("mv")) if s.get("mv") is not None else "—",
             s.get("build") or "—"))
-    lines.append("  ⚠ 口径：累计收益=(资金池-10万)/10万；资金池/已实现·浮动为策略级口径"
-                 "（账户现金共享、不按策略拆分），由账本反推/capital 文件现读；"
-                 "逐策略账本净持仓以盘后复盘【各策略账本净持仓】节为准（同源数据，不重列）。")
+    lines.append("  ⚠ 口径：只统计现役两个内置执行壳（G2X/V13X），文件桥时代/已退役"
+                 "条目不计入合计（2026-11-12 方案2）；V1.3 持仓/浮动已接真实账本 "
+                 "qmt_trade_log.csv，与【各策略账本净持仓】节同源；累计=(资金池-10万)/10万；"
+                 "资金池/已实现·浮动为策略级口径（账户现金共享、不按策略拆分），账本反推现读。")
     return lines
 
 
