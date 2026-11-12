@@ -38,6 +38,8 @@ import pandas as pd
 ASTOCK = r"D:/astock"
 TARGET = os.path.join(ASTOCK, "daily", "stock_daily.parquet")
 KEYS = os.path.join(r"D:/QuantLab", "config", "data_source_keys.json")
+SWITCH_DIR = os.path.join(r"D:/QuantLab", "data", "schedules")
+BAK_KEEP = 3   # 每日 bak_tushare 备份保留个数（2026-11-12 P0：106 个 bak 堆 29.9G 致 D 盘 97%）
 
 COLS = ["open", "high", "low", "close", "pre_close", "change", "pct_chg", "vol", "amount",
         "up_limit", "down_limit", "turnover_rate", "turnover_rate_f", "volume_ratio",
@@ -49,6 +51,29 @@ COLS = ["open", "high", "low", "close", "pre_close", "change", "pct_chg", "vol",
 def log(msg):
     print("[DAILY] " + str(msg))
     sys.stdout.flush()
+
+
+def _rotate_tushare_baks(target, keep=BAK_KEEP):
+    """备份轮转（2026-11-12 P0）：只删「纯时间戳命名」的 bak_tushare_YYYYmmdd_HHMMSS，
+    保留最近 keep 个；命名锚点（bak_isst_* / bak_20261003 / bak_online 等）一律不碰。
+    清理失败只告警，绝不影响补数主流程。背景：每日 copy2 全量主库（~1.3GB）无轮转。"""
+    import re
+    d = os.path.dirname(target)
+    base = os.path.basename(target)
+    pat = re.compile("^" + re.escape(base) + r"\.bak_tushare_(\d{8}_\d{6})$")
+    try:
+        stamps = []
+        for n in os.listdir(d):
+            m = pat.match(n)
+            if m:
+                stamps.append((m.group(1), n))
+        stamps.sort()
+        olds = stamps[:max(0, len(stamps) - keep)]
+        for _, n in olds:
+            os.remove(os.path.join(d, n))
+            log("备份轮转: 删除 %s（保留最近 %d 个时间戳备份）" % (n, keep))
+    except Exception as e:
+        log("WARN 备份轮转失败（不影响补数）: %r" % (e,))
 
 
 def _token():
@@ -109,6 +134,12 @@ def main():
     ap.add_argument("--start", default=None, help="起始日 YYYYmmdd（默认=本地最新日+1）")
     ap.add_argument("--end", default=None, help="结束日 YYYYmmdd（默认今天）")
     a = ap.parse_args()
+
+    # 停机开关（编辑/排障期间用，AGENTS 硬规则；2026-11-12 P0 补）
+    off = os.path.join(SWITCH_DIR, "refresh_daily_tushare_off")
+    if os.path.exists(off):
+        log("停机开关存在（%s），本轮跳过补数，exit 0" % off)
+        return 0
 
     import tushare as ts
     pro = ts.pro_api(_token())
@@ -175,6 +206,8 @@ def main():
         return 2
     os.replace(tmp, TARGET)
     log("已写入 %s（最大 trade_date=%s，总行数=%d）" % (TARGET, mx.date(), len(merged)))
+    # 新主库落盘成功后才轮转旧备份（写失败时旧备份一个不动）
+    _rotate_tushare_baks(TARGET, keep=BAK_KEEP)
     return 0
 
 

@@ -51,6 +51,7 @@ STOCK_BASIC = os.path.join(DC.ASTOCK_DIR, "basic", "stock_basic.parquet")
 ENH6 = ["ex_days_since", "fc_pchange", "dv_year_sum", "ex_yoy", "industry_mom20", "turnover_rank"]
 HIST_START = "2018-10-01"   # mom20 需要 20 个交易日回看，面板起点 2019-01-10
 MAX_LAG_DAYS = 7            # v2 面板落后 merged 最大自然日数
+BAK_KEEP = 3                # 每日时间戳备份保留个数（2026-11-12 P0：38 个 bak 堆 16.6G 致 D 盘 97%）
 
 
 def log(msg):
@@ -63,12 +64,42 @@ def fail(msg):
     sys.exit(1)
 
 
+def _rotate_panel_baks(panel_path, keep=BAK_KEEP):
+    """备份轮转（2026-11-12 P0）：只删「纯时间戳命名」的旧备份（.bak_YYYYmmdd_HHMMSS），
+    保留最近 keep 个；命名锚点（.bak_vintage0822_20260930 / .bak_20261031 等不匹配
+    纯时间戳后缀的）一律不碰。清理失败只告警，绝不影响刷新主流程。
+    背景：每日 copy2 全量面板（~745MB）无轮转，09-29~11-09 堆 21 个 / 15.6GB。"""
+    import re
+    d = os.path.dirname(panel_path)
+    base = os.path.basename(panel_path)
+    pat = re.compile("^" + re.escape(base) + r"\.bak_(\d{8}_\d{6})$")
+    try:
+        stamps = []
+        for n in os.listdir(d):
+            m = pat.match(n)
+            if m:
+                stamps.append((m.group(1), n))
+        stamps.sort()
+        olds = stamps[:max(0, len(stamps) - keep)]
+        for _, n in olds:
+            os.remove(os.path.join(d, n))
+            log(f"    备份轮转: 删除 {n}（保留最近 {keep} 个时间戳备份）")
+    except Exception as e:
+        log(f"    [WARN] 备份轮转失败（不影响刷新）: {e!r}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    # ---------- 0. 前置检查 ----------
+    # ---------- 0. 停机开关（编辑/排障期间用，AGENTS 硬规则） ----------
+    off = os.path.join(DATA, "schedules", "refresh_panel_enh_off")
+    if os.path.exists(off):
+        log(f"[enh] 停机开关存在（{off}），本轮跳过刷新，exit 0")
+        return
+
+    # ---------- 0b. 前置检查 ----------
     meta = json.load(open(META, encoding="utf-8"))
     feat33 = meta["feature_cols"]
     base27 = [c for c in feat33 if c not in ENH6]
@@ -239,6 +270,8 @@ def main():
         out_cols = out_cols + ["entry_blocked"]
     df = df[out_cols]
     df.to_parquet(ENH_PANEL, index=False)
+    # 新面板落盘成功后才轮转旧备份（写失败时旧备份一个不动）
+    _rotate_panel_baks(ENH_PANEL, keep=BAK_KEEP)
     meta["n_rows"] = len(df)
     meta["date_range"] = [str(df["trade_date"].min().date()), str(df["trade_date"].max().date())]
     meta["refreshed_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
