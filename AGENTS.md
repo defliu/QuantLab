@@ -395,4 +395,4 @@
   - 上下文压缩后：先 `mem_session_summary` 持久化，再 `mem_context` 恢复。
 - **中文检索硬约束（实测已验证）**：engram 底层 FTS5 `unicode61` 对中文连续串整体成一个 token，**纯中文查询必然 miss**。所有记忆条目必须采用「**英文锚点标题 + 中文说明正文**」写法（Tushare / moneyflow / Project_16 / QMT / passorder / IC / LightGBM / ATR 等英文锚点天然充足），检索一律用英文锚点。
 - **存储铁律（防 MCP 不可见）**：记忆一律经 **MCP 工具**落库（MCP 进程带 `--project` 覆盖，条目正确绑定项目）。**禁止用 CLI 裸 `engram save`**——CLI 裸存不绑定项目（落到 `project=""`），MCP 的 `quantlab` 作用域会把它排除，导致 WorkBuddy 检索不到。已发生一次（id5 游离）并清理。
-- engram 是**增量**层，与 WorkBuddy 三层记忆（云 conversation_search / 用户级 MEMORY.md / 工作区日志）并存，不迁移。选型与验证报告见 `Agent记忆工具选型对比_20260904.md`。
+- engram 是**增量**层，与 WorkBuddy 三层记忆（云 conversation_search / 用户级 MEMORY.md / 工作区日志）并存，不迁移。选型与验证报告见 `docs/reports/Agent记忆工具选型对比_20260904.md`。

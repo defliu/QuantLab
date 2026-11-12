@@ -52,6 +52,8 @@ projects/Project_16_LightGBM股票大师/research/_opx_maps_*.pkl
 /models/
 archive/
 reports/
+# P2 报告归档 docs/reports/ 是入库资产，例外放行——上面 reports/ 通配会误伤此目录（2026-11-12 T-20261112-004）
+!docs/reports/
 .freebuff/
 .trae-html-share-packages/
 mcp/
