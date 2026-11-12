@@ -28,6 +28,7 @@
 | `run_quark_backup.ps1` | 夸克网盘备份 → `quark_backup.py` | Quant_QuarkBackup_Daily |
 | `run_quark_share_update.ps1` | 夸克分享更新 → `quark_share_update.py` | Quant_QuarkShare_Update |
 | `scan_deadcode.py` | 死代码周扫 | Quant_P16_DeadcodeScan_Weekly |
+| `workspace_hygiene_check.py` | 工作区卫生巡检（P5 防复发，只读：根散落/探针堆积/P16 _tmp_/bak 磁盘） | Quant_Workspace_Hygiene_Monthly（每 4 周周六 09:00，S4U） |
 | `check_scorecard_health.py` | 评分卡健康巡检（三道防线·B） | Quant_P16_ScorecardHealth_Daily |
 | `check_v13_health.py` | V1.3 健康巡检 | Quant_P16_V13Health_Daily |
 | `check_ens_health.py` | ENS 健康巡检（任务当前 Disabled） | Quant_P16_ENSHealth_Daily |
@@ -53,6 +54,7 @@
 |---|---|
 | `qmt_restart_client.ps1` | 手工调试重启（-Target 沙箱\|主号，按 ExecutablePath 认进程，查部署锁，带 reboot） |
 | `register_qmt_signal_hub_task.ps1` | 注册/撤销 SignalHub 启停任务（-Unregister） |
+| `register_workspace_hygiene_task.ps1` | 注册/撤销工作区卫生巡检任务（-Unregister，ASCII-only，4 周周六触发） |
 | `register_creditdaddy_autostart.ps1` | 注册 CreditDaddy 自启 |
 | `fix_qmt_nightly_retry_trigger.ps1` | 幂等重建 NightlyRetry 两段触发器（-NoDaySlot 撤日间档） |
 | `hide_interactive_tasks.ps1` | 幂等重建 5 条 Interactive 任务为零窗口启动器 |
@@ -95,12 +97,12 @@
 | `export_trae_sessions.mjs` | 导出 TRAE 会话归档（node 运行） |
 | `repowiki_provenance.py` | 知识卡封存/追加（seal/append/lint/check，sha256 防漂移） |
 
-## 七、回归测试（16 个，原位保留）
+## 七、回归测试（17 个，原位保留）
 
 `_test_colcmp.py`、`_test_daily_tushare_rotation.py`、`_test_login_probe_path.py`、`_test_proj.py`、
 `_test_quark_one_click.py`、`_test_repowiki_provenance.py`、`_test_run_hidden.py`、`_test_task_bugs_20261104.py`、
 `_test_trae_memory_digest.py`、`_test_trae_memory_search.py`、`_test_trae_sessions_archive.py`、`_test_version_flag.py`、
-`test_passorder.py`、`test_passorder_with_monitor.py`、`test_qmt_financial.py`、`test_qmt_pe.py`
+`_test_workspace_hygiene.py`、`test_passorder.py`、`test_passorder_with_monitor.py`、`test_qmt_financial.py`、`test_qmt_pe.py`
 
 > 测试套件必须本地跑测验证（AGENTS 铁律），不因 TOKEN 考量委派 DE。
 
@@ -125,9 +127,31 @@ P3 经全仓引用索引（4095 个追踪文本文件扫描）+ 计划任务核�
 > ⚠️ 教训：判「零引用」不能只 grep `basename.py`，还必须查 **`import <stem>` / `from <stem>`**（无扩展名）。
 > P3 首轮按 basename 扫描漏掉 8 个被回归测试 import 的探针，跑测试才暴露，已整簇移回（见第八节）。
 
+## 十、工作区卫生巡检（P5 防复发，T-20261112-004）
+
+`workspace_hygiene_check.py` 是**只读**扫描器（纯标准库），把 P0–P4 的「一次性清理」变成**持续监控**。
+每次扫描落报告 `data/schedules/workspace_hygiene_latest.md`，超阈值经 `push_alert_card.py` 推飞书卡（`--level warn`，`LARK_SRC_TAG=[QD]`）。
+
+| 指标 | 含义 | 阈值 | 说明 |
+|---|---|---|---|
+| H1 | 仓库根散落的 `.md`/`.py`（不在白名单） | `TH_ROOT_STRAY=0` | 根白名单见脚本 `ROOT_MD_WHITELIST`/`ROOT_PY_WHITELIST`；新报告应进 `docs/reports/`，新脚本进对应目录 |
+| H2 | `scripts/` 根 `_probe_*`/`_audit_*`/`_diag_*` | 仅信息项 | 有引用探针按第八节保留原位，不报警；新探针进 `oneoff/` |
+| H3 | P16 根 `_tmp_*` 临时脚本 | `TH_P16_TMP=5` | 超 5 个提醒清理（零引用者删，有引用者留） |
+| H4 | 全仓 `*.bak_*` 备份总字节 | `TH_BAK_BYTES=10 GiB` | 稳态≈5.4 GiB（3 个 enh 轮转备份 + 4 个命名锚点），P0 事故=16.6 GB；10 GiB 卡在两者之间 |
+| H5 | `scripts/oneoff/` 归档探针数 | 仅信息项 | 增长趋势参考，不报警 |
+
+- **任务**：`Quant_Workspace_Hygiene_Monthly`（每 4 周周六 09:00，S4U+Highest，周末零交易并发）。
+  注册/撤销：`register_workspace_hygiene_task.ps1`（ASCII-only，`-Unregister` 撤销，`-WeeksInterval`/`-DayOfWeek`/`-At` 可调）。
+  ⚠️ 本机 `New-ScheduledTaskTrigger` **无 `-Monthly` 参数**，CIM `MSFT_TaskMonthlyTrigger` 的 `MonthOfYear` 转换脆弱，故用 `-Weekly -WeeksInterval 4` 近似月度。
+- **退出码**：0=干净；1=有告警（H1>0 / H3>5 / H4>10 GiB 任一）。`--push` 仅在非干净时推卡。
+- **手动跑**：`python scripts/workspace_hygiene_check.py --out data/cache/hygiene_now.md`（不加 `--push` 即只扫不推）。
+- **回归**：`_test_workspace_hygiene.py`（42 项，含只读性 before/after 快照比对、推送桩不推真卡、真实退出码）。
+- **未落地（待拍板）**：根白名单写进 `.gitignore`（属「git 追踪策略」变更，计划标注需诚哥确认）；当前白名单只在扫描器内生效，不阻止 git 追踪新散落文件。
+
 ## 移动规则（防复发）
 
 1. **新一次性探针默认进 `scripts/oneoff/`**，不要平铺到根目录。
-2. 移动任何脚本前：`grep` 全仓引用（**basename.py + `import <stem>`/`from <stem>` 两种**）+ 查 `Get-ScheduledTask` 任务 wiring + 查 `data/schedules/` 运行态脚本，三者全零才可移；移完**必须跑相关回归测试**验证（import 断链只有跑测试才暴露）。
-3. **生产脚本（第一、二节）与回归测试（第七节）一律原位保留**——移动 = 改任务注册并回读校验，风险远大于收益。
-4. 含中文的 `.ps1` 编辑后必须校验 UTF-8 BOM 恰好 1 个（`check_bom_scheduled_ps1.ps1`）。
+2. **新报告默认进 `docs/reports/`**，不要平铺到仓库根（根 `.md` 白名单见第十节 H1；`reports/` 已 gitignore，`docs/reports/` 是白名单例外）。
+3. 移动任何脚本前：`grep` 全仓引用（**basename.py + `import <stem>`/`from <stem>` 两种**）+ 查 `Get-ScheduledTask` 任务 wiring + 查 `data/schedules/` 运行态脚本，三者全零才可移；移完**必须跑相关回归测试**验证（import 断链只有跑测试才暴露）。
+4. **生产脚本（第一、二节）与回归测试（第七节）一律原位保留**——移动 = 改任务注册并回读校验，风险远大于收益。
+5. 含中文的 `.ps1` 编辑后必须校验 UTF-8 BOM 恰好 1 个（`check_bom_scheduled_ps1.ps1`）。

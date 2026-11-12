@@ -1,0 +1,284 @@
+# coding: utf-8
+"""工作区卫生巡检（P5 防复发机制，2026-11-13 立，T-20261112-004）。
+
+把「骨架清理」从一次性运动变成持续监控：只读扫描，检测散落文件 / 探针堆积 /
+备份磁盘占用是否回潮，超阈值落报告 + 推飞书卡。与 scan_deadcode.py（死代码防线A）
+互补——那个查代码缺陷，这个查工作区卫生。
+
+检测项（全部只读，不改任何文件）：
+  H1 根目录散落 .md/.py：根目录只允许入口文档 + 入口/构建/连接测试脚本（白名单），
+     新散落文件即回潮信号（报告应进 docs/reports/，探针应进 scripts/oneoff/）。
+  H2 scripts/ 根探针堆积：_probe_* / _audit_* / _diag_* 仍平铺在 scripts/ 根
+     （P3 已把零引用探针归档 oneoff/，这里监控是否又堆回来；有引用的保留原位属正常）。
+  H3 P16 根 _tmp_* 临时探针：超过阈值即回潮（P4 已清，保留有引用的 _tmp_g2check.py）。
+  H4 备份磁盘占用：全仓 *.bak_* 文件总字节（P0 磁盘事故的根因监控）。
+  H5 scripts/oneoff/ 归档规模：信息项（归档区增长，不告警）。
+
+用法：
+  python workspace_hygiene_check.py                 # 扫描默认根 D:\\QuantLab，控制台摘要
+  python workspace_hygiene_check.py --out report.md # 同时落报告
+  python workspace_hygiene_check.py --push          # 超阈值时推飞书卡（经 P16 push_alert_card.py）
+  python workspace_hygiene_check.py --root <dir>    # 覆盖仓库根（测试用）
+  python workspace_hygiene_check.py --json          # 机器可读输出
+
+退出码：0=卫生（无硬阈值超标）；1=有超标项（H1/H3/H4 任一）。
+阈值（硬）：H1 根散落 > 0；H3 P16 _tmp_ > 5；H4 *.bak_* 总量 > 10 GiB（稳态≈5.4GiB，见 TH_BAK_BYTES 注释）。
+H2/H5 为信息项，只报告不告警（有引用探针保留原位是 P3 的既定设计）。
+
+接入点：月度定时任务 Quant_Workspace_Hygiene_Monthly（S4U，只读，--push）。
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+
+for _stream in ("stdout", "stderr"):
+    try:
+        getattr(sys, _stream).reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+ROOT = r"D:\QuantLab"
+P16_REL = os.path.join("projects", "Project_16_LightGBM股票大师")
+
+# 根目录入口白名单（现有已追踪文件；新散落 .md/.py 默认视为回潮）
+ROOT_MD_WHITELIST = {
+    "AGENTS.md", "CLAUDE.md", "README.md",
+    "全局控制台.md", "全局复利与踩坑日志.md", "快速启动.md",
+    "研究总览与路线图.md", "资金分配总表与约束.md",
+}
+ROOT_PY_WHITELIST = {
+    "main.py", "setup.py", "test_connection.py",
+    "test_connection_qmt.py", "test_in_qmt.py", "validate_build.py",
+}
+
+# 硬阈值
+TH_ROOT_STRAY = 0        # H1：根散落 > 0 即告警
+TH_P16_TMP = 5           # H3：P16 根 _tmp_* > 5 即告警
+# H4：*.bak_* 总量 > 10 GiB 即告警。
+# 阈值依据：P0 轮转（refresh_panel_enh.BAK_KEEP=3）后，面板备份稳态 ≈ 5.4 GiB
+#   = 3 个纯时间戳 enh 备份（~780MB×3）+ 4 个命名锚点（vintage0822 / v2·v3·merged 的 20261031，
+#     轮转有意保留作回滚里程碑）。这是「设计内稳态」，不该告警。
+#   P0 事故形态是 38 个 bak 堆 16.6 GB（轮转缺失）→ 10 GiB 阈值卡在稳态与事故之间，只抓真回潮。
+TH_BAK_BYTES = 10 * 1024 ** 3
+
+PROBE_PREFIXES = ("_probe_", "_audit_", "_diag_")
+SKIP_DIRS = {"__pycache__", ".venv", "venv", "node_modules", ".git"}
+
+
+def _root_files(root):
+    """根目录直属文件（不递归）。"""
+    out = []
+    try:
+        for name in os.listdir(root):
+            if os.path.isfile(os.path.join(root, name)):
+                out.append(name)
+    except OSError:
+        pass
+    return sorted(out)
+
+
+def h1_root_stray(root):
+    """H1：根目录散落 .md/.py（不在入口白名单）。"""
+    stray = []
+    for name in _root_files(root):
+        if name.endswith(".md") and name not in ROOT_MD_WHITELIST:
+            stray.append(name)
+        elif name.endswith(".py") and name not in ROOT_PY_WHITELIST:
+            stray.append(name)
+    return stray
+
+
+def h2_scripts_probes(root):
+    """H2：scripts/ 根仍平铺的 _probe_*/_audit_*/_diag_*（信息项）。"""
+    sdir = os.path.join(root, "scripts")
+    out = []
+    if os.path.isdir(sdir):
+        for name in sorted(os.listdir(sdir)):
+            if not os.path.isfile(os.path.join(sdir, name)):
+                continue
+            if name.endswith(".py") and name.startswith(PROBE_PREFIXES):
+                out.append(name)
+    return out
+
+
+def h3_p16_tmp(root):
+    """H3：P16 根 _tmp_* 临时探针。"""
+    p16 = os.path.join(root, P16_REL)
+    out = []
+    if os.path.isdir(p16):
+        for name in sorted(os.listdir(p16)):
+            if os.path.isfile(os.path.join(p16, name)) and name.startswith("_tmp_"):
+                out.append(name)
+    return out
+
+
+def h4_bak_bytes(root):
+    """H4：全仓 *.bak_* 文件总字节 + 计数（跳过 SKIP_DIRS）。"""
+    total = 0
+    count = 0
+    biggest = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for fn in filenames:
+            if ".bak_" in fn:
+                fp = os.path.join(dirpath, fn)
+                try:
+                    sz = os.path.getsize(fp)
+                except OSError:
+                    continue
+                total += sz
+                count += 1
+                biggest.append((sz, os.path.relpath(fp, root)))
+    biggest.sort(reverse=True)
+    return total, count, biggest[:10]
+
+
+def h5_oneoff_count(root):
+    """H5：scripts/oneoff/ 归档文件数（信息项）。"""
+    odir = os.path.join(root, "scripts", "oneoff")
+    if not os.path.isdir(odir):
+        return 0
+    return sum(1 for n in os.listdir(odir) if os.path.isfile(os.path.join(odir, n)))
+
+
+def collect(root):
+    """汇总所有检测项，返回 dict（纯数据，便于测试与 JSON 输出）。"""
+    stray = h1_root_stray(root)
+    probes = h2_scripts_probes(root)
+    tmp = h3_p16_tmp(root)
+    bak_bytes, bak_count, bak_top = h4_bak_bytes(root)
+    oneoff = h5_oneoff_count(root)
+    alerts = []
+    if len(stray) > TH_ROOT_STRAY:
+        alerts.append("H1 根目录散落 %d 个 .md/.py（应进 docs/reports/ 或 scripts/oneoff/）" % len(stray))
+    if len(tmp) > TH_P16_TMP:
+        alerts.append("H3 P16 根 _tmp_* 探针 %d 个（> %d）" % (len(tmp), TH_P16_TMP))
+    if bak_bytes > TH_BAK_BYTES:
+        alerts.append("H4 *.bak_* 备份总量 %.2f GiB（> %.0f GiB）" % (bak_bytes / 1024 ** 3, TH_BAK_BYTES / 1024 ** 3))
+    return {
+        "root": root,
+        "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "h1_root_stray": stray,
+        "h2_scripts_probes": probes,
+        "h3_p16_tmp": tmp,
+        "h4_bak_bytes": bak_bytes,
+        "h4_bak_count": bak_count,
+        "h4_bak_top": bak_top,
+        "h5_oneoff_count": oneoff,
+        "alerts": alerts,
+        "clean": not alerts,
+    }
+
+
+def render_report(d):
+    """把 collect 结果渲染成 md 报告行列表。"""
+    L = ["# 工作区卫生巡检报告（P5 防复发，T-20261112-004）", "",
+         "- 扫描时间：%s" % d["ts"],
+         "- 仓库根：`%s`" % d["root"],
+         "- 结论：%s" % ("**卫生（PASS）**" if d["clean"] else "**有回潮项（ALERT）**"), ""]
+    if d["alerts"]:
+        L.append("## 告警项")
+        for a in d["alerts"]:
+            L.append("- %s" % a)
+        L.append("")
+    L.append("## H1 根目录散落 .md/.py（阈值 > %d）" % TH_ROOT_STRAY)
+    L.append("- 计数：%d" % len(d["h1_root_stray"]))
+    for n in d["h1_root_stray"]:
+        L.append("  - `%s`" % n)
+    L.append("")
+    L.append("## H2 scripts/ 根探针（信息项，有引用保留原位属正常）")
+    L.append("- 计数：%d" % len(d["h2_scripts_probes"]))
+    for n in d["h2_scripts_probes"][:50]:
+        L.append("  - `%s`" % n)
+    L.append("")
+    L.append("## H3 P16 根 _tmp_*（阈值 > %d）" % TH_P16_TMP)
+    L.append("- 计数：%d" % len(d["h3_p16_tmp"]))
+    for n in d["h3_p16_tmp"]:
+        L.append("  - `%s`" % n)
+    L.append("")
+    L.append("## H4 *.bak_* 备份磁盘占用（阈值 > %.0f GiB）" % (TH_BAK_BYTES / 1024 ** 3))
+    L.append("- 总量：%.2f GiB（%d 个文件）" % (d["h4_bak_bytes"] / 1024 ** 3, d["h4_bak_count"]))
+    for sz, rel in d["h4_bak_top"]:
+        L.append("  - %.1f MiB  `%s`" % (sz / 1024 ** 2, rel))
+    L.append("")
+    L.append("## H5 scripts/oneoff/ 归档规模（信息项）")
+    L.append("- 文件数：%d" % d["h5_oneoff_count"])
+    L.append("")
+    return L
+
+
+def push_alert(d, push_script):
+    """超阈值时经 P16 push_alert_card.py 推飞书卡（长正文走 --body-file）。失败只记录不阻断。"""
+    body_lines = ["工作区卫生巡检发现回潮项：", ""]
+    for a in d["alerts"]:
+        body_lines.append("- " + a)
+    body_lines += ["", "详见报告。处理口径：新报告进 docs/reports/，新探针进 scripts/oneoff/，"
+                       "备份超阈值按 P0 轮转/清理（删除前需拍板）。"]
+    body = "\n".join(body_lines)
+    tmp = os.path.join(os.environ.get("TEMP", "."), "hygiene_alert_body.txt")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(body)
+    except OSError as e:
+        print("[PUSH-FAIL] 正文落盘失败: %r" % (e,))
+        return False
+    env = dict(os.environ)
+    env["LARK_SRC_TAG"] = "[QD]"
+    try:
+        rc = subprocess.call(
+            [sys.executable, push_script, "--title", "工作区卫生回潮", "--body-file", tmp, "--level", "warn"],
+            cwd=os.path.dirname(push_script), env=env,
+        )
+        print("[PUSH] rc=%d" % rc)
+        return rc == 0
+    except Exception as e:
+        print("[PUSH-FAIL] %r" % (e,))
+        return False
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description="工作区卫生巡检（P5 防复发，只读）")
+    ap.add_argument("--root", default=ROOT, help="仓库根，默认 D:\\QuantLab")
+    ap.add_argument("--out", default=None, help="同时写报告 md 路径")
+    ap.add_argument("--push", action="store_true", help="超阈值时推飞书卡")
+    ap.add_argument("--json", action="store_true", help="机器可读 JSON 输出")
+    args = ap.parse_args()
+
+    root = os.path.abspath(args.root)
+    d = collect(root)
+
+    if args.json:
+        print(json.dumps(d, ensure_ascii=False, indent=2))
+    else:
+        lines = render_report(d)
+        print("\n".join(lines))
+
+    if args.out:
+        od = os.path.dirname(os.path.abspath(args.out))
+        if od:
+            os.makedirs(od, exist_ok=True)
+        with open(args.out, "w", encoding="utf-8", newline="") as f:
+            f.write("\n".join(render_report(d)) + "\n")
+        if not args.json:
+            print("报告已写: %s" % args.out)
+
+    if args.push and not d["clean"]:
+        push_script = os.path.join(root, P16_REL, "push_alert_card.py")
+        if os.path.exists(push_script):
+            push_alert(d, push_script)
+        else:
+            print("[PUSH-SKIP] 未找到 push_alert_card.py: %s" % push_script)
+
+    sys.exit(0 if d["clean"] else 1)
+
+
+if __name__ == "__main__":
+    main()
