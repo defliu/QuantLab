@@ -828,7 +828,8 @@ def _check_stop(C, env, today, hhmm, positions, orders, sid):
             continue
         ret, px, prtype = _place(C, leg)
         _g["legs_side"][leg["code"]] = "SELL"
-        _log("STOP-ORDER ret=%s prtype=%s px=%.2f %s" % (ret, prtype, px, line))
+        _log("STOP-ORDER ret=%s prtype=%s px=%.2f pxsrc=%s %s" % (
+            ret, prtype, px, _g.get("last_px_src") or "?", line))
         n_placed += 1
         if ret == 0:
             _g["stop_sold"].add(leg["code"])    # 成功才记，失败下轮重试（桥口径）
@@ -843,13 +844,64 @@ def _check_stop(C, env, today, hhmm, positions, orders, sid):
 # ============================================================
 # 下单
 # ============================================================
-def _limit_price(leg):
-    """BUY 加价、SELL 降价，保证穿价成交（回测按开盘价成交，一点点让价反而更贴口径）。"""
-    p = float(leg.get("price") or 0.0)
-    if p <= 0:
+# ★ 2026-11-12（T-20261112-002 诚哥「先修让价基准」）：限价基准从「计划价」改为
+#   「下单时刻 get_full_tick 实时价」，计划价只作兜底与偏离护栏的锚。
+#   事故：11-12 V1.3 计划 09:42 落盘（腾讯实时快照 600487=44.97 / 600522=24.72），
+#   执行壳 09:46 才下单，旧 _limit_price 拿这 4 分钟前的计划价 ×1.003 挂限价
+#   （45.10 / 24.79）。两只开盘后急拉（600487 最高 46.90、600522 最高 25.29），
+#   BUY 限价低于市价 → 挂「已报」等价格回落：600522 直到 10:50 才穿价成交，
+#   600487 全天未成交。知识库 AGENTS.md:108 的「prType=11 + 让价 0.3%」本身没错，
+#   错在让价基准是陈旧计划价；改实时价后挂单当下就贴近盘口、当场穿价。
+#   零新 API（get_full_tick 止损腿已在用）、不撤单、不重挂、不动执行窗口径。
+TICK_MAX_DEVIATION = 0.05   # 实时价相对计划价偏离 >5% 视为脏/除权/串码，回退计划价
+TICK_MIN_PRICE = 1.0        # 实时价低于此值视为无效（停牌/集合竞价脏值）
+
+
+def _resolve_limit_price(action, plan_price, tick_price, slip_bps=PRICE_SLIP_BPS):
+    """纯函数：决定最终限价（可离线回归）。
+
+    基准优先级：有效实时价 > 计划价。两者都无效返回 0.0（调用方退回 PRTYPE_LATEST）。
+    让价方向：BUY 加价 / SELL 降价，保证穿价成交。
+    护栏：实时价相对计划价偏离超 TICK_MAX_DEVIATION 时回退计划价——防止脏 tick
+    把 BUY 挂到涨停附近、或除权日昨收口径错配导致穿价过猛。
+    """
+    try:
+        plan = float(plan_price or 0.0)
+    except (TypeError, ValueError):
+        plan = 0.0
+    try:
+        tick = float(tick_price or 0.0)
+    except (TypeError, ValueError):
+        tick = 0.0
+    base = plan
+    src = "plan"
+    if tick >= TICK_MIN_PRICE and (plan <= 0.0 or abs(tick - plan) / plan <= TICK_MAX_DEVIATION):
+        base = tick
+        src = "tick"
+    if base <= 0.0:
+        return 0.0, src
+    k = 1.0 + slip_bps / 10000.0 if action == "BUY" else 1.0 - slip_bps / 10000.0
+    return round(base * k, 2), src
+
+
+def _tick_price(C, code):
+    """取下单时刻实时价（get_full_tick）。失败/异常/无该票返回 0.0，绝不抛到 handlebar。"""
+    try:
+        ticks = C.get_full_tick([code]) or {}
+        t = ticks.get(code) or {}
+        return float(t.get("lastPrice") or 0.0)
+    except Exception as e:
+        _log("LIMIT tick 取行情失败 %s %r（回退计划价）" % (code, e))
         return 0.0
-    k = 1.0 + PRICE_SLIP_BPS / 10000.0 if leg["action"] == "BUY" else 1.0 - PRICE_SLIP_BPS / 10000.0
-    return round(p * k, 2)
+
+
+def _limit_price(leg, tick_price=0.0):
+    """BUY 加价、SELL 降价，保证穿价成交（回测按开盘价成交，一点点让价反而更贴口径）。
+
+    2026-11-12：基准改为实时价（_resolve_limit_price），tick_price=0 时等价旧行为。
+    返回 (px, src)；src 仅用于 ORDER 日志标注价格来源，便于事后审计穿价是否贴盘口。
+    """
+    return _resolve_limit_price(leg["action"], leg.get("price"), tick_price)
 
 
 def _short_token(sid):
@@ -864,7 +916,11 @@ def _short_token(sid):
 
 def _place(C, leg):
     op = OP_BUY if leg["action"] == "BUY" else OP_SELL
-    px = _limit_price(leg)
+    # ★ 2026-11-12：用下单时刻实时价做让价基准；取不到才回退计划价（旧行为）。
+    #   只在这里取一次 tick（每腿一次、不做重试），get_full_tick 是 QMT 内部同步 API。
+    _tick = _tick_price(C, leg["code"])
+    px, _src = _limit_price(leg, tick_price=_tick)
+    _g["last_px_src"] = _src
     prtype = PRTYPE_LIMIT if px > 0 else PRTYPE_LATEST
     # ★ 2026-11-02 关键修（remark 归属从未生效）：
     #   passorder 签名 = (opType, orderType, acct, code, prType, price, volume,
@@ -1018,7 +1074,8 @@ def handlebar(C):
             ret, px, prtype = _place(C, leg)
             _g["legs_side"][leg["code"]] = leg["action"]
             _g["n_legs"] += 1
-            _log("ORDER ret=%s prtype=%s px=%.2f %s" % (ret, prtype, px, line))
+            _log("ORDER ret=%s prtype=%s px=%.2f pxsrc=%s %s" % (
+                ret, prtype, px, _g.get("last_px_src") or "?", line))
             # ★ 2026-11-06：不再用 12 秒阻塞式校验当唯一证据——登记到回执队列，
             #   由 _check_order_watch 逐 tick 复核到 ORDER_CONFIRM_SEC（覆盖柜台 120s 超时）。
             if ret == 0:
