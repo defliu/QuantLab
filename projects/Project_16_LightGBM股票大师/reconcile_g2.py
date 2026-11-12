@@ -166,7 +166,8 @@ def collect(date):
     except Exception as e:
         print("[归属] ENS 账本读取失败（孤儿判定少一道归属，仅提示）: %r" % (e,))
 
-    pos, pos_meta = TC.latest_positions(MAIN_QMT_DIR, date)
+    # latest_positions 用 %Y%m%d 拼日志文件名；--date 接受 2026-11-12，须归一
+    pos, pos_meta = TC.latest_positions(MAIN_QMT_DIR, date.replace("-", ""))
     return {
         "trades": trades, "fills": fills, "ledger": ledger,
         "v13_ledger": v13_ledger, "ens_ledger": ens_ledger,
