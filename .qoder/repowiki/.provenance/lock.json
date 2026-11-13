@@ -1182,9 +1182,9 @@
       "size": 17209
     },
     "zh/content/风控与资金管理/风控体系与资金分配.md": {
-      "mtime": 1791877036,
-      "sha256": "f9fa63c742e65c96470452cc2cce29c7fb68c155b93605399264b640e3b46f77",
-      "size": 7005
+      "mtime": 1794578104,
+      "sha256": "3ce5797c0638d770a5247cf8a5bd657835cca198f29b3caa10b7d4e221d0abbe",
+      "size": 14259
     },
     "zh/content/验证与测试/验证框架设计.md": {
       "mtime": 1794561591,
@@ -1193,9 +1193,9 @@
     }
   },
   "last_append": {
-    "at": "2026-11-13T17:19:51",
+    "at": "2026-11-13T21:55:04",
     "drift_forced": false,
-    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md"
+    "file": "zh/content/风控与资金管理/风控体系与资金分配.md"
   },
   "root": "repowiki",
   "schema": 1,
