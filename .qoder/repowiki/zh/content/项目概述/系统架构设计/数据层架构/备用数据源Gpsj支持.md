@@ -340,3 +340,16 @@ flowchart TD
 
 ## 结论
 GpsDuckDBReader 为 QuantLab 提供了独立可靠的备用数据源支撑，通过严谨的列映射与不复权价+复权因子的统一处理，实现了与主数据源 astock 的高度口径一致，并通过完整的跨源对比机制确保回测结果的稳健性。在实际使用中，需严格遵守覆盖范围与时间滞后限制，按照规范进行切换与回滚、以及持续的口径验证，以确保策略研发与实盘的可靠性与可追溯性。
+
+## 2026-11-13 更新：AGENTS/看板行号引用漂移统一说明
+
+<!-- prov
+口径: 工程计数（文件数/行数/规则数）与路径映射，非收益口径数字
+来源: 2026-11-13 当前 `git status`、`.gitignore`、`AGENTS.md`、`全局控制台.md`、`docs/board/`、`docs/rules/` 与本批次验证脚本输出
+复算: `git status --short`、`git check-ignore --no-index`、`scripts/workspace_hygiene_check.py --json`、`scripts/repowiki_provenance.py lint/check` 的 rc 与产物；本批次 append 后再跑 provenance `check`
+校验: VERIFIED
+-->
+
+- 2026-11-13 行号漂移统一说明：本卡历史正文中的 `AGENTS.md:L..`、`全局控制台.md:L..`、`file://...#L..-L..` 等硬编码行引用按撰写时快照保留，**禁止编辑器直改**。
+- 当前定位一律用章节标题 / 任务 ID / 文件名锚点：`全局控制台.md`「三、当前任务看板」是当前活跃看板，历史 DONE 在 `docs/board/`；`AGENTS.md` 当前红线在仓库根主文件，长事故与历史正文在 `docs/rules/`。
+- 活跃工具与源码注释已改章节锚点；封存卡旧链接通过本 provenance append 注记说明漂移，结论仍以当前代码、`AGENTS.md`、主看板与审计报告复核为准。

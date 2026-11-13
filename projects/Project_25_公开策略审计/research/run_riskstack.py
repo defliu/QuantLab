@@ -35,7 +35,7 @@ SUMMARY_CSV = os.path.join(RESULTS, "riskstack_summary.csv")
 BASE = r"D:/astock"
 CFG_YAML = os.path.join(PROJ, "config", "cai_market_a4.yaml")
 
-# 注册 Project_16 内两个策略（薄入口负责，不改全局 strategy/ 目录）
+# 注册 Project_25（原 Project_16）内两个策略（薄入口负责，不改全局 strategy/ 目录）
 import importlib.util
 for _name in ("cai_market_audit", "cai_market_riskstack"):
     _path = os.path.join(PROJ, "strategy", "%s.py" % _name)

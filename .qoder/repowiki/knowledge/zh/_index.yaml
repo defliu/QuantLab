@@ -275,10 +275,10 @@ modules:
         depends_on: []
         related_to: []
     quant_projects/project_16_public_strategy_audit:
-        dir_name: 知乎公开策略审计（Project_16）
-        title: 知乎公开策略审计（Project_16）
+        dir_name: 知乎公开策略审计（原 Project_16，现 Project_25）
+        title: 知乎公开策略审计（原 Project_16，现 Project_25）
         scope:
-            - projects/Project_16_公开策略审计/
+            - projects/Project_25_公开策略审计/
         source_files: []
         children: []
         depends_on: []

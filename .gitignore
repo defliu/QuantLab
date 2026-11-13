@@ -42,8 +42,8 @@ _tmp_*
 config/.web_search_keys.yaml
 config/web_search_keys.yaml
 
-# Project_16 riskstack aux 缓存（292MB 二进制，本地重建即可）
-projects/Project_16_公开策略审计/results/riskstack_aux_cache.pkl
+# Project_25 公开策略审计 riskstack aux 缓存（292MB 二进制，本地重建即可）
+projects/Project_25_公开策略审计/results/riskstack_aux_cache.pkl
 
 # Project_16 DE-OP 交叉验证中间产物（opx 特征映射 pickle，460MB，本地重建即可）
 projects/Project_16_LightGBM股票大师/research/_opx_maps_*.pkl
@@ -147,3 +147,61 @@ logs/
 scripts/register_creditdaddy_autostart.ps1
 projects/Project_16_LightGBM股票大师/versions/models/*.txt
 projects/Project_16_LightGBM股票大师/build/strategy_p16_sbx_probe.py
+
+# 根目录入口白名单（2026-11-13 结构治理）：只拦未来根目录散落的 .md/.py
+/*.md
+/*.py
+!AGENTS.md
+!CLAUDE.md
+!README.md
+!全局控制台.md
+!全局复利与踩坑日志.md
+!快速启动.md
+!研究总览与路线图.md
+!资金分配总表与约束.md
+!main.py
+!setup.py
+!test_connection.py
+!test_connection_qmt.py
+!test_in_qmt.py
+!validate_build.py
+
+# P16 运行态产物（2026-11-13）：只拦未来未跟踪 churn；已跟踪证据链不 untrack
+# 规则只匹配固定目录 + 固定文件名 + 数字日期位；已跟踪历史证据链不受 ignore 影响，本批次不执行 git rm --cached。
+# 未来若确需把某日运行态产物纳入证据链，显式 git add -f 或补精确 ! 例外。
+projects/Project_16_LightGBM股票大师/data/quarterly_review_[0-9]*.md
+projects/Project_16_LightGBM股票大师/data/reconcile_[0-9]*.md
+projects/Project_16_LightGBM股票大师/data/feature_health_weekly_[0-9]*.json
+projects/Project_16_LightGBM股票大师/data/feature_health_weekly_[0-9]*.md
+projects/Project_16_LightGBM股票大师/data/feature_health_weekly_g2_[0-9]*.json
+projects/Project_16_LightGBM股票大师/data/feature_health_weekly_g2_[0-9]*.md
+projects/Project_16_LightGBM股票大师/data/features_v3_g2_strong_real_[0-9]*.json
+projects/Project_16_LightGBM股票大师/data/account_metrics/qmt_account_metrics_[0-9]*.json
+projects/Project_16_LightGBM股票大师/data/candidates_asof/[0-9]*_*_[0-9]*_selection_full.csv
+projects/Project_16_LightGBM股票大师/data/real/_preopen_summary_[0-9]*.txt
+projects/Project_16_LightGBM股票大师/data/real/forward_stats_[0-9]*.md
+projects/Project_16_LightGBM股票大师/data/real/paper_forward_exit_[0-9]*.md
+projects/Project_16_LightGBM股票大师/data/real/paper_shadow_b21_[0-9]*.md
+projects/Project_16_LightGBM股票大师/data/real/positions_qmt_[0-9]*.json
+projects/Project_16_LightGBM股票大师/data/real/sold_forward_[0-9]*.md
+projects/Project_16_LightGBM股票大师/data/real/集合竞价预判_[0-9]*.md
+projects/Project_16_LightGBM股票大师/data/rebalance_g2/candidates_asof/[0-9]*_*_[0-9]*_g2_top*.csv
+projects/Project_16_LightGBM股票大师/data/rebalance_g2/rebalance_g2_[0-9]*.dryrun.json
+projects/Project_16_LightGBM股票大师/data/rebalance_g2/rebalance_g2_[0-9]*.dryrun.md
+projects/Project_16_LightGBM股票大师/data/rebalance_g2/rebalance_g2_[0-9]*.executed.json
+projects/Project_16_LightGBM股票大师/data/rebalance_g2/rebalance_g2_[0-9]*.plan.json
+projects/Project_16_LightGBM股票大师/data/rebalance_g2/rebalance_g2_[0-9]*.plan.md
+projects/Project_16_LightGBM股票大师/data/rebalance_g2/sbx/rebalance_g2_[0-9]*.json
+projects/Project_16_LightGBM股票大师/data/rebalance_v13/rebalance_v13_[0-9]*.executed.json
+projects/Project_16_LightGBM股票大师/data/rebalance_v13/rebalance_v13_[0-9]*.plan.json
+projects/Project_16_LightGBM股票大师/data/reconcile_g2/reconcile_g2_[0-9]*.json
+projects/Project_16_LightGBM股票大师/data/reconcile_g2/reconcile_g2_[0-9]*.md
+projects/Project_16_LightGBM股票大师/data/selections/[0-9]*_model_top*.csv
+projects/Project_16_LightGBM股票大师/data/selections/[0-9]*_selection_dual.md
+projects/Project_16_LightGBM股票大师/data/selections/[0-9]*_selection_full.csv
+projects/Project_16_LightGBM股票大师/data/selections/[0-9]*_selection_full.md
+projects/Project_16_LightGBM股票大师/data/selections/[0-9]*_final_list.csv
+projects/Project_16_LightGBM股票大师/data/selections/[0-9]*_final_list.meta.json
+projects/Project_16_LightGBM股票大师/data/selections/g2/[0-9]*_g2_top*.csv
+projects/Project_16_LightGBM股票大师/data/selections/g2/[0-9]*_g2_selection.md
+projects/Project_16_LightGBM股票大师/data/selections/g2_ens/[0-9]*_g2_top*.csv
