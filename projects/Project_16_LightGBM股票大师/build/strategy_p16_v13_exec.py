@@ -25,7 +25,7 @@ r"""STRATEGY_P16_G2_EXEC —— 外部模型信号的 QMT 内执行壳（2026-10-29 立）。
 `qmt_autodeploy.py --product ... --model STRATEGY_P16_G2_EXEC --qmt-dir D:\QMT交易端模拟`。
 **新模型名需先在客户端手工注册一次**（任意内容的同名策略即可）。
 """
-BUILD_TAG = "20261112-225136"
+BUILD_TAG = "20261114-231049"
 
 import time
 
@@ -71,6 +71,11 @@ ORDER_VERIFY_SEC = 12   # 下单后首次回查账户委托（查不到=>大概率仍在模拟模式）
 #   从未可见 / 确认后又消失且无成交 => ORDER-LOST（报告侧列为 P0）。
 ORDER_CONFIRM_SEC = 150   # 回执复核窗口（覆盖柜台 120 秒超时 + 30 秒余量）
 ORDER_WATCH_MAX = 200     # 回执队列上限（防脏数据无限堆积）
+# ★ 2026-11-14（T-20261113-003）：ORDER-LOST 只留痕不处置，仓位会裸奔。
+#   11-06 603986 止损单 200003 超时后无成交、策略层无重试无告警，100 股持过周末，
+#   11-09 以 238.83 再卖（比 11-06 触发价多亏 0.82%）。止损腿丢失时当日有限次重报：
+#   仅在账户仍持有该票时重报，上限 STOP_MAX_RETRY 次，超限保留 stop_sold 防刷单并留痕。
+STOP_MAX_RETRY = 2        # 止损腿当日重报上限（不含首次）
 # 持仓自报间隔（秒）。2026-11-02：xtquant 在 2.1.33 已死，外部拿不到持仓，
 # 本壳的 POS 行是唯一可信持仓源 -> 默认 30 分钟打一次 + 持仓变化立即打。
 POS_DUMP_SEC = 1800
@@ -91,6 +96,7 @@ _g = {
     "pos_sig": None,      # 上次持仓指纹（变化即自报）
     "stop_sold": set(),   # 当日已触发止损的 code（ret==0 才记，失败下轮重试——桥 _g_risk_sold 口径）
     "stop_sold_day": "",  # stop_sold 所属交易日（跨日清零，客户端连跑多日不清进程）
+    "stop_retry": {},     # code -> 当日止损重报次数（ORDER-LOST 后重新触发，上限 STOP_MAX_RETRY）
     "last_stop_info": "", # 上次止损评估备注（变化才打日志）
     "unattr_seen": set(),   # sid 未就位期间已留痕待归属的成交 key（sid 就位即清空，重回重扫）
     "pending_reports": [],  # /report 失败的成交重试队列（handlebar 每轮先重试；hub 去重键防双写）
@@ -295,6 +301,45 @@ def _reset_watch_if_new_day(today):
         _g["order_watch"] = []
 
 
+def _position_vol(C, code):
+    """账户该票持仓股数。0=已无持仓（视为已处置）；-1=查询异常（保守不重报）。"""
+    try:
+        for p in _tdd(C, "position") or []:
+            if _obj_code(p) == code:
+                return int(_obj_int(p, ("m_nVolume", "m_nCanUseVolume")))
+    except Exception:
+        return -1
+    return 0
+
+
+def _rearm_stop(C, w):
+    """止损腿回执丢失后的处置：仍持仓则解除 stop_sold，让下 tick 重新触发。
+
+    防重复卖出三道闸：
+      1) 账户已无该票持仓 => 视为已成交/已处置，不重报；
+      2) 持仓查询异常 => 保守不重报（fail-safe，宁可少卖不重复卖）；
+      3) 当日重报次数 > STOP_MAX_RETRY => 保留 stop_sold 并留痕，交人工核对。
+    """
+    code = w.get("code")
+    vol = _position_vol(C, code)
+    if vol == 0:
+        _log("STOP-REARM-SKIP %s 账户已无持仓（视为已成交/已处置）uid=%s" % (code, w.get("uid")))
+        return
+    if vol < 0:
+        _log("STOP-REARM-SKIP %s 持仓查询异常，保守不重报 uid=%s" % (code, w.get("uid")))
+        return
+    cnt = int((_g.get("stop_retry") or {}).get(code, 0)) + 1
+    _g.setdefault("stop_retry", {})[code] = cnt
+    if cnt > STOP_MAX_RETRY:
+        _g.setdefault("stop_sold", set()).add(code)
+        _log("STOP-GIVEUP %s uid=%s 当日重报 %d 次仍未成交（%d@%.2f），保留 stop_sold 防刷单，需人工核对"
+             % (code, w.get("uid"), STOP_MAX_RETRY, int(w.get("vol") or 0), float(w.get("price") or 0)))
+        return
+    _g.setdefault("stop_sold", set()).discard(code)
+    _log("STOP-REARM %s uid=%s 止损单未成交（seen=%s），当日第 %d/%d 次重新触发（下 tick 重报，uid 换后缀）"
+         % (code, w.get("uid"), "True" if w.get("seen") else "False", cnt, STOP_MAX_RETRY))
+
+
 def _check_order_watch(C):
     """委托回执复核（2026-11-06 立，柜台 200003 超时事故）。
 
@@ -354,6 +399,8 @@ def _check_order_watch(C):
                      % (w.get("action"), w.get("code"), int(w.get("vol") or 0),
                         float(w.get("price") or 0), uid, age,
                         "True" if w.get("seen") else "False"))
+                if w.get("kind") == "STOP" and str(w.get("action") or "").upper() == "SELL":
+                    _rearm_stop(C, w)
                 continue    # 出队，不再重复报
         keep.append(w)
     _g["order_watch"] = keep
@@ -796,11 +843,13 @@ def _check_stop(C, env, today, hhmm, positions, orders, sid):
     if _g.get("stop_sold_day") != today:
         _g["stop_sold_day"] = today
         _g["stop_sold"] = set()
+        _g["stop_retry"] = {}
     _tok = _short_token(sid)
     for o in orders or []:
         try:
             _oc = _obj_code(o)
-            if _oc and (_tok + "ST") in _obj_remark(o):
+            # 覆盖首次 ST 与重报 S2/S3（见 _rearm_stop）：重启后仍能把当日止损腿认回来
+            if _oc and (_tok + "S") in _obj_remark(o):
                 _g["stop_sold"].add(_oc)
         except Exception:
             continue
@@ -818,6 +867,12 @@ def _check_stop(C, env, today, hhmm, positions, orders, sid):
             _g["last_stop_info"] = _info
             _log("STOP %s" % _info)
     for leg in legs:
+        _n = int((_g.get("stop_retry") or {}).get(leg["code"], 0))
+        if _n > 0:
+            # 重报必须换 uid，否则 qmt_order 侧按 userOrderId 去重会把它当成同一笔
+            _tk = _short_token(sid)
+            leg["uid"] = _tk + ("S%d" % min(9, _n + 1))
+            leg["remark"] = "STOP-%s-R%d" % (_tk, _n)
         line = "%s %s %d@%.3f uid=%s reason=%s" % (
             leg["action"], leg["code"], leg["vol"], leg["price"],
             leg["uid"], leg["reason"])
