@@ -1,0 +1,83 @@
+{
+  "g2": {
+    "i1_ge_o1": true,
+    "stop_counts": {
+      "A0/O1": 0,
+      "A0/I1": 0,
+      "A1/O1": 29,
+      "A1/I1": 45,
+      "A2/O1": 61,
+      "A2/I1": 92,
+      "A3/O1": 20,
+      "A3/I1": 33,
+      "A4/O1": 74,
+      "A4/I1": 107
+    },
+    "a2_stop_rate": 0.27218934911242604,
+    "no_lookahead": true,
+    "min_exit_gap": 2,
+    "n_trades": 338,
+    "nan_equals_open": true,
+    "cost_monotonic": true,
+    "nav_by_slip": {
+      "0.001": 2.584956443960468,
+      "0.002": 1.8941848992116195,
+      "0.003": 1.3361118038335085
+    },
+    "a0_no_stop": true
+  },
+  "ens": {
+    "i1_ge_o1": true,
+    "stop_counts": {
+      "A0/O1": 0,
+      "A0/I1": 0,
+      "A1/O1": 44,
+      "A1/I1": 79,
+      "A2/O1": 85,
+      "A2/I1": 155,
+      "A3/O1": 33,
+      "A3/I1": 55,
+      "A4/O1": 95,
+      "A4/I1": 167
+    },
+    "a2_stop_rate": 0.2239884393063584,
+    "no_lookahead": true,
+    "min_exit_gap": 2,
+    "n_trades": 692,
+    "nan_equals_open": true,
+    "cost_monotonic": true,
+    "nav_by_slip": {
+      "0.001": 2.040354761522913,
+      "0.002": 1.327811452077646,
+      "0.003": 0.7818282197080104
+    },
+    "a0_no_stop": true
+  },
+  "v1x": {
+    "i1_ge_o1": true,
+    "stop_counts": {
+      "A0/O1": 0,
+      "A0/I1": 0,
+      "A1/O1": 17,
+      "A1/I1": 33,
+      "A2/O1": 32,
+      "A2/I1": 71,
+      "A3/O1": 10,
+      "A3/I1": 22,
+      "A4/O1": 23,
+      "A4/I1": 52
+    },
+    "a2_stop_rate": 0.1570796460176991,
+    "no_lookahead": true,
+    "min_exit_gap": 2,
+    "n_trades": 452,
+    "nan_equals_open": true,
+    "cost_monotonic": true,
+    "nav_by_slip": {
+      "0.001": 0.049422531186060326,
+      "0.002": -0.32321951657920744,
+      "0.003": -0.563716861038281
+    },
+    "a0_no_stop": true
+  }
+}

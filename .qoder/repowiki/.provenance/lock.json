@@ -1182,9 +1182,9 @@
       "size": 17209
     },
     "zh/content/风控与资金管理/风控体系与资金分配.md": {
-      "mtime": 1794580168,
-      "sha256": "f3b87bd8b99794309b656c684c958cf6a920b6c039fda45fcb3a6ba2235d4241",
-      "size": 19826
+      "mtime": 1794660426,
+      "sha256": "1dd8ad4a2e36005d86b6fdeaf714135129dbf0951ca3df6fb219c612d1f1e86b",
+      "size": 22740
     },
     "zh/content/验证与测试/验证框架设计.md": {
       "mtime": 1794561591,
@@ -1193,7 +1193,7 @@
     }
   },
   "last_append": {
-    "at": "2026-11-13T22:29:28",
+    "at": "2026-11-14T20:47:06",
     "drift_forced": false,
     "file": "zh/content/风控与资金管理/风控体系与资金分配.md"
   },
