@@ -29,6 +29,7 @@
 | `run_quark_share_update.ps1` | 夸克分享更新 → `quark_share_update.py` | Quant_QuarkShare_Update |
 | `scan_deadcode.py` | 死代码周扫 | Quant_P16_DeadcodeScan_Weekly |
 | `workspace_hygiene_check.py` | 工作区卫生巡检（P5 防复发，只读：根散落/探针堆积/P16 _tmp_/bak 磁盘） | Quant_Workspace_Hygiene_Monthly（每 4 周周六 09:00，S4U） |
+| `check_capital_base_consistency.py` | **G2 预算基数四处一致性（T-20261115-002，只读）**：S1 分配表仓库副本 / S2 池副本 / S3 计划层资金池 / S4 执行壳 `CAPITAL_BASE` 必须同为 100000；GBK 产物按 gbk 读、yaml 行级解析只取 `g2_bridge` 段（沙箱 2 万不误判）；rc 0=一致 / 1=FAIL-LOUD / 2=输入错误 | **手动跑**（接任务待拍板）；回归 `_test_capital_base_consistency.py` 18 项 |
 | `metric_provenance_check.py` | **指标口径守卫（T-20261115-001，只读）**：17 项指标登记簿＝时点+来源+tier+生产者·刷新；P1~P6 按类别 FAIL-LOUD（含 **P6 资金池漂移**：G2 冻结值 CRITICAL / V1.3 合法滚动 WARN，基线内置、`--rebaseline` 显式才写）；资金四值对照；旧形态残留清点。默认不落盘，`--out` 才写；rc 0=无告警 / 1=有告警（仅报告） / 2=输入错误 | **手动跑**（接定时任务待拍板）；回归 `_test_metric_provenance_check.py` 34 项 |
 | `check_scorecard_health.py` | 评分卡健康巡检（三道防线·B） | Quant_P16_ScorecardHealth_Daily |
 | `check_v13_health.py` | V1.3 健康巡检 | Quant_P16_V13Health_Daily |

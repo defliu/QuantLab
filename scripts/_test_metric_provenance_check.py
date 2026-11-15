@@ -230,18 +230,20 @@ class TestProvenanceGuard(unittest.TestCase):
 
     # ---------- 多值对照 / 残留 ----------
     def test_capital_views_each_has_own_tier(self):
-        """多值对照每条必须自带口径；分配表是 VERIFIED 额度，其余 UNVERIFIED。"""
+        """多值对照每条必须自带口径；分配表与 G2 预算基数是 VERIFIED，其余 UNVERIFIED。"""
         reg, views = _fresh_registry(self.root)
         res = mpc.scan(self.root, self.root, self.root, self.asof, registry=reg)
         self.assertEqual(len(res["capital_views"]), len(mpc.CAPITAL_VIEWS))
         for v in res["capital_views"]:
             self.assertIn(v["tier"], (mpc.VERIFIED, mpc.UNVERIFIED, mpc.DERIVED, mpc.STALE))
         by_key = {v["key"]: v for v in mpc.CAPITAL_VIEWS}
-        self.assertEqual(by_key["allocation"]["tier"], mpc.VERIFIED)
-        for k in ("v13_book", "g2_book", "p23_paper"):
+        # 2026-11-15 方案 A：G2 从「冻结脏值」升级为「拍板后的固定预算基数」→ VERIFIED
+        for k in ("allocation", "g2_book"):
+            self.assertEqual(by_key[k]["tier"], mpc.VERIFIED)
+        for k in ("v13_book", "p23_paper"):
             self.assertEqual(by_key[k]["tier"], mpc.UNVERIFIED)
         self.assertGreaterEqual(sum(1 for v in mpc.CAPITAL_VIEWS
-                                    if v["tier"] == mpc.UNVERIFIED), 3)
+                                    if v["tier"] == mpc.UNVERIFIED), 2)
 
     def test_deprecated_reported_not_alerted(self):
         _write(os.path.join(self.root, "projects", "Project_16_LightGBM股票大师",
@@ -310,7 +312,7 @@ class TestProvenanceGuard(unittest.TestCase):
         rc, _ = self._run_main("--root", self.root, "--asof", "2026-11-15")
         self.assertEqual(rc, 2)
 
-    def _drift_views(self, g2=93501.0, v13=82903.97):
+    def _drift_views(self, g2=100000.0, v13=82903.97):
         _write(os.path.join(self.root, "g2.json"), json.dumps({"capital": g2}))
         _write(os.path.join(self.root, "v13.json"), json.dumps({"capital": v13}))
         return [
@@ -333,8 +335,8 @@ class TestProvenanceGuard(unittest.TestCase):
         self.assertEqual(res["baseline_kind"], "injected")
 
     def test_drift_frozen_change_is_critical(self):
-        """G2 冻结值被改 = 未拍板改动（CRITICAL）—— 买入预算基数变了。"""
-        views = self._drift_views(g2=100000.0)
+        """G2 固定预算基数被改（如回退到旧桥 93501）= 未拍板改动（CRITICAL）。"""
+        views = self._drift_views(g2=93501.0)
         reg, _ = _fresh_registry(self.root)
         with mock.patch.object(mpc, "CAPITAL_VIEWS", views):
             res = mpc.scan(self.root, self.root, self.root, self.asof,
@@ -344,7 +346,7 @@ class TestProvenanceGuard(unittest.TestCase):
         self.assertEqual(dr[0]["severity"], "CRITICAL")
         self.assertIn("93501", dr[0]["detail"])
         self.assertIn("100000", dr[0]["detail"])
-        self.assertIn("+6499.00", dr[0]["detail"])
+        self.assertIn("-6499.00", dr[0]["detail"])
 
     def test_drift_rolling_change_is_warn(self):
         """V1.3 每日 reconcile 合法滚动 = WARN（仍报告，须与当日 reconcile 核对）。"""
@@ -359,7 +361,7 @@ class TestProvenanceGuard(unittest.TestCase):
         self.assertIn("-903.97", dr[0]["detail"])
 
     def test_drift_both_change_two_alerts(self):
-        views = self._drift_views(g2=100000.0, v13=82000.0)
+        views = self._drift_views(g2=93501.0, v13=82000.0)
         reg, _ = _fresh_registry(self.root)
         with mock.patch.object(mpc, "CAPITAL_VIEWS", views):
             res = mpc.scan(self.root, self.root, self.root, self.asof,
@@ -381,10 +383,10 @@ class TestProvenanceGuard(unittest.TestCase):
     def test_baseline_file_override(self):
         """覆盖文件存在时优先读它，来源标 file。"""
         bpath = os.path.join(self.root, "baseline.json")
-        _write(bpath, json.dumps({"g2_book": {"value": 99000.0, "kind": "frozen", "note": "拍板后新基线"}}))
+        _write(bpath, json.dumps({"g2_book": {"value": 95000.0, "kind": "frozen", "note": "测试覆盖"}}))
         base, path, kind = mpc.load_baseline(self.root, bpath)
         self.assertEqual(kind, "file")
-        self.assertEqual(base["g2_book"]["value"], 99000.0)
+        self.assertEqual(base["g2_book"]["value"], 95000.0)
         self.assertEqual(path, os.path.normpath(bpath))
 
     def test_default_scan_writes_no_baseline_file(self):
@@ -402,7 +404,7 @@ class TestProvenanceGuard(unittest.TestCase):
         reg, _ = _fresh_registry(self.root)
         bpath = os.path.join(self.root, "baseline.json")
         _write(bpath, json.dumps({
-            "g2_book": {"value": 93501.0, "kind": "frozen", "note": "旧"},
+            "g2_book": {"value": 99000.0, "kind": "frozen", "note": "旧"},
             "v13_book": {"value": 82903.97, "kind": "rolling", "note": "旧"}}))
         with mock.patch.object(mpc, "CAPITAL_VIEWS", views), \
              mock.patch.object(mpc, "REGISTRY", reg):
@@ -421,7 +423,7 @@ class TestProvenanceGuard(unittest.TestCase):
         """当前值读不到时拒绝写基线（fail-loud，不写坏基线）。"""
         reg, _ = _fresh_registry(self.root)
         bpath = os.path.join(self.root, "baseline2.json")
-        _write(bpath, json.dumps({"g2_book": {"value": 93501.0, "kind": "frozen"}}))
+        _write(bpath, json.dumps({"g2_book": {"value": 99000.0, "kind": "frozen"}}))
         with mock.patch.object(mpc, "CAPITAL_VIEWS", []), \
              mock.patch.object(mpc, "REGISTRY", reg):
             rc, _out = self._run_main("--root", self.root, "--astock", self.root,
@@ -429,10 +431,10 @@ class TestProvenanceGuard(unittest.TestCase):
                                       "--baseline", bpath, "--rebaseline")
         self.assertEqual(rc, 2)
         with open(bpath, encoding="utf-8") as fh:
-            self.assertEqual(json.loads(fh.read())["g2_book"]["value"], 93501.0)
+            self.assertEqual(json.loads(fh.read())["g2_book"]["value"], 99000.0)
 
     def test_drift_zero_side_effects(self):
-        views = self._drift_views(g2=100000.0)
+        views = self._drift_views(g2=93501.0)
         reg, _ = _fresh_registry(self.root)
         before = _snapshot(self.root)
         with mock.patch.object(mpc, "CAPITAL_VIEWS", views):

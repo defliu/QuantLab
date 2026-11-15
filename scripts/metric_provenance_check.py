@@ -24,8 +24,8 @@
   P3 已登记口径债仍在             -> DEBT（WARN，按类别枚举，不写死归因）
   P4 同一指标多值对照             -> INFO（资金四个合法值，各自标 tier）
   P5 旧形态残留（*.mark / 旧桥）  -> INFO（需拍板才能下线，不告警）
-  P6 资金池漂移                   -> DRIFT（WARN）：与 2026-11-15 登记基线比对，
-     G2 93501 冻结值 / V13 82903.97；任一变化即告警（含 reconcile 合法滚动），
+  P6 资金池漂移                   -> DRIFT（WARN/CRITICAL）：与 2026-11-15 登记基线比对，
+     G2 100000 固定预算基数 / V13 82903.97；任一变化即告警（含 reconcile 合法滚动），
      因为 capital 是买入预算的直接输入（rebalance_g2.py:687 target_value =
      capital * deploy_pct / TOP_N），「悄悄变了」必须可发现。
 
@@ -108,8 +108,8 @@ REGISTRY = [
          refresh="quant_daily_update(工作日16:30) → run_scheduled.ps1 -Mode daily → reconcile_trades.py → strategy_capital.py",
          debt="浮动盈亏降级：calc_position_float() 连不上 QMT 时 except 按 0 计，capital 不含浮动；需 FAIL-LOUD 标注而非静默吞掉"),
     dict(key="capital_g2", name="G2 策略资金", rel="g2_bridge/g2_strategy_capital.json", ext="pool",
-         tier=UNVERIFIED, max_age=4, source="账本口径，非账户权益",
-         refresh="g2_config.save_g2_capital()", debt="已诊断未拍板：reconcile_g2_20261113.json 明写「本次不滚动，真修复（按账户权益滚动）需单独拍板」"),
+         tier=VERIFIED, max_age=0, source="【固定预算基数 capital_base】2026-11-15 按拍板重置为 100000（旧桥 -6499 归档不并入）；不是净值、不滚动",
+         refresh="人工拍板；check_capital_base_consistency.py 校验四处一致", debt=""),
     dict(key="capital_alloc", name="资金分配额度", rel="config/capital_allocation.yaml", ext="root",
          tier=VERIFIED, max_age=0, source="唯一事实源（额度，不是盈亏）",
          refresh="人工；check_capital_allocation.py 校验", debt=""),
@@ -136,22 +136,23 @@ CAPITAL_VIEWS = [
          tier=VERIFIED, note="额度（不是盈亏）；由 check_capital_allocation.py 单独校验，本脚本不解析 yaml"),
     dict(key="v13_book", name="V1.3 账本", rel="data/strategy_capital.json", ext="p16",
          tier=UNVERIFIED, json_key="capital", note="账本口径；写入链已定位（quant_daily_update→strategy_capital.py），但 float_pnl 降级为 0；不进决策"),
-    dict(key="g2_book", name="G2 账本(冻结)", rel="g2_bridge/g2_strategy_capital.json", ext="pool",
-         tier=UNVERIFIED, json_key="capital", note="已诊断未拍板（reconcile 不滚动）；不进决策"),
+    dict(key="g2_book", name="G2 预算基数", rel="g2_bridge/g2_strategy_capital.json", ext="pool",
+         tier=VERIFIED, json_key="capital", note="固定 budget base（拍板 10 万重新起算），非净值；四处一致性由 check_capital_base_consistency.py 校验"),
     dict(key="p23_paper", name="P23 纸面 G2", rel="results/paper_metrics.json", ext="p23",
          tier=UNVERIFIED, json_key="g2.end_asset", note="纸面链，27 交易日；不进决策"),
 ]
 
-# P6 资金池漂移基线（2026-11-15 16:00 只读实测登记，T-20261115-001）。
+# P6 资金池漂移基线（T-20261115-001 立；2026-11-15 18:41 按诚哥方案 A 第一批更新）。
 # 目的不是「判断涨跌」，而是让「有人/某条链悄悄改了买入预算基数」这件事可发现：
 #   rebalance_g2.py:687 target_value = capital * deploy_pct / TOP_N —— capital 直接进预算。
 # 两个值的语义不同，告警文案必须区分：
-#   g2_book  = 冻结值（11-13 reconcile 明写本次不滚动）→ 任何变化都是「未拍板改动」
+#   g2_book  = 【固定预算基数】2026-11-15 拍板重置为 100000（旧桥 -6499 归档不并入），
+#              不应逐日变化；任何变化都是「未拍板改动」→ CRITICAL。
 #   v13_book = 每交易日由 quant_daily_update(16:30) 合法滚动 → 变化是预期的，
 #              但同样报告（含 reconcile 滚动），因为要能回答「今天变了没有/变成多少」。
 CAPITAL_BASELINE = {
-    "g2_book": dict(value=93501.0, registered_at="2026-10-30 15:47:36",
-                    kind="frozen", note="冻结值；变化＝未拍板改动，需人工确认"),
+    "g2_book": dict(value=100000.0, registered_at="2026-11-15 18:41:05",
+                    kind="frozen", note="固定预算基数（拍板 10 万重新起算）；变化＝未拍板改动，需人工确认"),
     "v13_book": dict(value=82903.97, registered_at="2026-11-13 19:49:17",
                      kind="rolling", note="每交易日 16:30 由 reconcile+strategy_capital.py 合法滚动；变化须与当日 reconcile_<date>.md 核对"),
 }
@@ -357,7 +358,7 @@ def scan(root, astock, pool, asof, registry=None, baseline=None, baseline_path=N
         pass
     old_bridge = _norm(os.path.join(pool, "g2_bridge"))
     deprecated.append(dict(key="old_bridge", name="旧桥目录", count=1 if os.path.isdir(old_bridge) else 0,
-                           note="g2_strategy_capital.json 仍被 5+ 现役脚本读取；下线需先拍板资金池"))
+                           note="g2_strategy_capital.json 仍被 5+ 现役脚本读取；已按拍板重置为固定预算基数，下线需另行拍板"))
 
     # P6 资金池漂移（只读比对；基线默认内置常量，--rebaseline 覆盖文件存在时读文件）
     use_base, base_path, base_kind = (baseline, baseline_path or _norm(os.path.join(root, BASELINE_REL)), "injected") \

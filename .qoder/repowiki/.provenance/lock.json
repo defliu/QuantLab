@@ -907,9 +907,9 @@
       "size": 815
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/概述.md": {
-      "mtime": 1794733046,
-      "sha256": "17820506a0c9f380d2aaecbb5693bf967a3a5c7145f9cdb03b7eddeb188690dc",
-      "size": 9387
+      "mtime": 1794739703,
+      "sha256": "bddc07e2504ce4f8f247cea330c8c657212970235aac8fbcd1fb52b5dfd2313f",
+      "size": 14007
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/特殊配置与命令.md": {
       "mtime": 1793749896,
@@ -1193,7 +1193,7 @@
     }
   },
   "last_append": {
-    "at": "2026-11-15T16:57:26",
+    "at": "2026-11-15T18:48:23",
     "drift_forced": false,
     "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/概述.md"
   },
