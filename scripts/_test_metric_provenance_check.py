@@ -310,6 +310,136 @@ class TestProvenanceGuard(unittest.TestCase):
         rc, _ = self._run_main("--root", self.root, "--asof", "2026-11-15")
         self.assertEqual(rc, 2)
 
+    def _drift_views(self, g2=93501.0, v13=82903.97):
+        _write(os.path.join(self.root, "g2.json"), json.dumps({"capital": g2}))
+        _write(os.path.join(self.root, "v13.json"), json.dumps({"capital": v13}))
+        return [
+            dict(key="g2_book", name="G2 账本", rel="g2.json", ext="root",
+                 tier=mpc.UNVERIFIED, json_key="capital", note="冻结值"),
+            dict(key="v13_book", name="V1.3 账本", rel="v13.json", ext="root",
+                 tier=mpc.UNVERIFIED, json_key="capital", note="每日合法滚动"),
+        ]
+
+    # ---------- P6 资金池漂移 ----------
+    def test_drift_no_change_is_clean(self):
+        """成功分支：两个资金池都与基线一致 → 无 DRIFT。"""
+        views = self._drift_views()
+        reg, _ = _fresh_registry(self.root)
+        with mock.patch.object(mpc, "CAPITAL_VIEWS", views):
+            res = mpc.scan(self.root, self.root, self.root, self.asof,
+                           registry=reg, baseline=dict(mpc.CAPITAL_BASELINE))
+        self.assertFalse(any(a["category"] == "DRIFT" for a in res["alerts"]))
+        self.assertEqual([d["status"] for d in res["capital_drift"]], ["OK", "OK"])
+        self.assertEqual(res["baseline_kind"], "injected")
+
+    def test_drift_frozen_change_is_critical(self):
+        """G2 冻结值被改 = 未拍板改动（CRITICAL）—— 买入预算基数变了。"""
+        views = self._drift_views(g2=100000.0)
+        reg, _ = _fresh_registry(self.root)
+        with mock.patch.object(mpc, "CAPITAL_VIEWS", views):
+            res = mpc.scan(self.root, self.root, self.root, self.asof,
+                           registry=reg, baseline=dict(mpc.CAPITAL_BASELINE))
+        dr = [a for a in res["alerts"] if a["category"] == "DRIFT"]
+        self.assertEqual(len(dr), 1)
+        self.assertEqual(dr[0]["severity"], "CRITICAL")
+        self.assertIn("93501", dr[0]["detail"])
+        self.assertIn("100000", dr[0]["detail"])
+        self.assertIn("+6499.00", dr[0]["detail"])
+
+    def test_drift_rolling_change_is_warn(self):
+        """V1.3 每日 reconcile 合法滚动 = WARN（仍报告，须与当日 reconcile 核对）。"""
+        views = self._drift_views(v13=82000.0)
+        reg, _ = _fresh_registry(self.root)
+        with mock.patch.object(mpc, "CAPITAL_VIEWS", views):
+            res = mpc.scan(self.root, self.root, self.root, self.asof,
+                           registry=reg, baseline=dict(mpc.CAPITAL_BASELINE))
+        dr = [a for a in res["alerts"] if a["category"] == "DRIFT"]
+        self.assertEqual(len(dr), 1)
+        self.assertEqual(dr[0]["severity"], "WARN")
+        self.assertIn("-903.97", dr[0]["detail"])
+
+    def test_drift_both_change_two_alerts(self):
+        views = self._drift_views(g2=100000.0, v13=82000.0)
+        reg, _ = _fresh_registry(self.root)
+        with mock.patch.object(mpc, "CAPITAL_VIEWS", views):
+            res = mpc.scan(self.root, self.root, self.root, self.asof,
+                           registry=reg, baseline=dict(mpc.CAPITAL_BASELINE))
+        dr = [a for a in res["alerts"] if a["category"] == "DRIFT"]
+        self.assertEqual(len(dr), 2)
+        self.assertEqual(sorted(a["severity"] for a in dr), ["CRITICAL", "WARN"])
+
+    def test_drift_unavailable_does_not_double_alert(self):
+        """文件缺失由 P1 MISSING 负责，P6 不重复告警。"""
+        reg, _ = _fresh_registry(self.root)
+        with mock.patch.object(mpc, "CAPITAL_VIEWS", []):
+            res = mpc.scan(self.root, self.root, self.root, self.asof,
+                           registry=reg, baseline=dict(mpc.CAPITAL_BASELINE))
+        self.assertFalse(any(a["category"] == "DRIFT" for a in res["alerts"]))
+        self.assertTrue(all(d["status"] in ("NOT_REGISTERED", "UNAVAILABLE")
+                            for d in res["capital_drift"]))
+
+    def test_baseline_file_override(self):
+        """覆盖文件存在时优先读它，来源标 file。"""
+        bpath = os.path.join(self.root, "baseline.json")
+        _write(bpath, json.dumps({"g2_book": {"value": 99000.0, "kind": "frozen", "note": "拍板后新基线"}}))
+        base, path, kind = mpc.load_baseline(self.root, bpath)
+        self.assertEqual(kind, "file")
+        self.assertEqual(base["g2_book"]["value"], 99000.0)
+        self.assertEqual(path, os.path.normpath(bpath))
+
+    def test_default_scan_writes_no_baseline_file(self):
+        """默认扫描绝不写基线文件（零副作用硬规则）。"""
+        expected = os.path.join(self.root, mpc.BASELINE_REL)
+        reg, views = _fresh_registry(self.root)
+        with self._patch_globals(reg, views):
+            self._run_main("--root", self.root, "--astock", self.root,
+                           "--pool", self.root, "--asof", ASOF)
+        self.assertFalse(os.path.exists(expected))
+
+    def test_rebaseline_writes_only_when_explicit(self):
+        """--rebaseline 才写新基线；写完后漂移归零。"""
+        views = self._drift_views(g2=100000.0, v13=82000.0)
+        reg, _ = _fresh_registry(self.root)
+        bpath = os.path.join(self.root, "baseline.json")
+        _write(bpath, json.dumps({
+            "g2_book": {"value": 93501.0, "kind": "frozen", "note": "旧"},
+            "v13_book": {"value": 82903.97, "kind": "rolling", "note": "旧"}}))
+        with mock.patch.object(mpc, "CAPITAL_VIEWS", views), \
+             mock.patch.object(mpc, "REGISTRY", reg):
+            rc, out = self._run_main("--root", self.root, "--astock", self.root,
+                                     "--pool", self.root, "--asof", ASOF,
+                                     "--baseline", bpath, "--rebaseline")
+        self.assertEqual(rc, 0, "重新登记后应无 DRIFT")
+        self.assertIn("[REBASELINE]", out)
+        with open(bpath, encoding="utf-8") as fh:
+            new = json.loads(fh.read())
+        self.assertEqual(new["g2_book"]["value"], 100000.0)
+        self.assertEqual(new["v13_book"]["value"], 82000.0)
+        self.assertIn("P0 拍板后重新登记", new["g2_book"]["note"])
+
+    def test_rebaseline_refuses_when_value_unreadable(self):
+        """当前值读不到时拒绝写基线（fail-loud，不写坏基线）。"""
+        reg, _ = _fresh_registry(self.root)
+        bpath = os.path.join(self.root, "baseline2.json")
+        _write(bpath, json.dumps({"g2_book": {"value": 93501.0, "kind": "frozen"}}))
+        with mock.patch.object(mpc, "CAPITAL_VIEWS", []), \
+             mock.patch.object(mpc, "REGISTRY", reg):
+            rc, _out = self._run_main("--root", self.root, "--astock", self.root,
+                                      "--pool", self.root, "--asof", ASOF,
+                                      "--baseline", bpath, "--rebaseline")
+        self.assertEqual(rc, 2)
+        with open(bpath, encoding="utf-8") as fh:
+            self.assertEqual(json.loads(fh.read())["g2_book"]["value"], 93501.0)
+
+    def test_drift_zero_side_effects(self):
+        views = self._drift_views(g2=100000.0)
+        reg, _ = _fresh_registry(self.root)
+        before = _snapshot(self.root)
+        with mock.patch.object(mpc, "CAPITAL_VIEWS", views):
+            mpc.scan(self.root, self.root, self.root, self.asof,
+                     registry=reg, baseline=dict(mpc.CAPITAL_BASELINE))
+        self.assertEqual(before, _snapshot(self.root))
+
     # ---------- 路径归一 / 只读约束 ----------
     def test_norm_strips_trailing_sep(self):
         self.assertEqual(mpc._norm(self.root + "\\"),

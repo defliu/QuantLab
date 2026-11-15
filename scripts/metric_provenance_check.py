@@ -22,14 +22,23 @@
   P1 文件缺失 / 不可读           -> MISSING / UNREADABLE（CRITICAL）
   P2 时点滞后超过阈值             -> STALE（WARN）
   P3 已登记口径债仍在             -> DEBT（WARN，按类别枚举，不写死归因）
-  P4 同一指标多值对照             -> INFO（资金四个合法值，全部标 UNVERIFIED）
+  P4 同一指标多值对照             -> INFO（资金四个合法值，各自标 tier）
   P5 旧形态残留（*.mark / 旧桥）  -> INFO（需拍板才能下线，不告警）
+  P6 资金池漂移                   -> DRIFT（WARN）：与 2026-11-15 登记基线比对，
+     G2 93501 冻结值 / V13 82903.97；任一变化即告警（含 reconcile 合法滚动），
+     因为 capital 是买入预算的直接输入（rebalance_g2.py:687 target_value =
+     capital * deploy_pct / TOP_N），「悄悄变了」必须可发现。
+
+基线：内置常量 CAPITAL_BASELINE（随本脚本提交）；--rebaseline 才写覆盖文件
+（默认 data/schedules/metric_provenance_baseline.json，gitignored）。
+默认扫描绝不写任何文件。
 
 用法：
   python scripts/metric_provenance_check.py
   python scripts/metric_provenance_check.py --json
   python scripts/metric_provenance_check.py --out docs/reports/xxx.md
   python scripts/metric_provenance_check.py --root <dir> --astock <dir> --pool <dir> --asof 20261113
+  python scripts/metric_provenance_check.py --rebaseline   # P0 拍板修好后重新登记基线
 
 退出码：0=无告警（全 VERIFIED/新鲜/无债）；1=发现告警（FAIL-LOUD，仅报告）；
         2=脚本自身无法完成（--root 不存在等）。
@@ -95,8 +104,9 @@ REGISTRY = [
          tier=VERIFIED, max_age=4, source="账本口径（非账户权益），FIFO 成本源",
          refresh="g2_config.py / hub 回写", debt=""),
     dict(key="capital_v13", name="V1.3 策略资金", rel="data/strategy_capital.json", ext="p16",
-         tier=UNVERIFIED, max_age=4, source="账本口径，非账户权益",
-         refresh="本次核查未定位到明确写入函数", debt="写入链未定位（只有 qmt_config.py 路径定义与测试引用）"),
+         tier=UNVERIFIED, max_age=4, source="账本口径，非账户权益；realized 可复算，float_pnl 在 xtquant 死通道下被吞成 0",
+         refresh="quant_daily_update(工作日16:30) → run_scheduled.ps1 -Mode daily → reconcile_trades.py → strategy_capital.py",
+         debt="浮动盈亏降级：calc_position_float() 连不上 QMT 时 except 按 0 计，capital 不含浮动；需 FAIL-LOUD 标注而非静默吞掉"),
     dict(key="capital_g2", name="G2 策略资金", rel="g2_bridge/g2_strategy_capital.json", ext="pool",
          tier=UNVERIFIED, max_age=4, source="账本口径，非账户权益",
          refresh="g2_config.save_g2_capital()", debt="已诊断未拍板：reconcile_g2_20261113.json 明写「本次不滚动，真修复（按账户权益滚动）需单独拍板」"),
@@ -125,12 +135,27 @@ CAPITAL_VIEWS = [
     dict(key="allocation", name="分配表额度", rel="config/capital_allocation.yaml", ext="root",
          tier=VERIFIED, note="额度（不是盈亏）；由 check_capital_allocation.py 单独校验，本脚本不解析 yaml"),
     dict(key="v13_book", name="V1.3 账本", rel="data/strategy_capital.json", ext="p16",
-         tier=UNVERIFIED, json_key="capital", note="账本口径，写入链未定位；不进决策"),
+         tier=UNVERIFIED, json_key="capital", note="账本口径；写入链已定位（quant_daily_update→strategy_capital.py），但 float_pnl 降级为 0；不进决策"),
     dict(key="g2_book", name="G2 账本(冻结)", rel="g2_bridge/g2_strategy_capital.json", ext="pool",
          tier=UNVERIFIED, json_key="capital", note="已诊断未拍板（reconcile 不滚动）；不进决策"),
     dict(key="p23_paper", name="P23 纸面 G2", rel="results/paper_metrics.json", ext="p23",
          tier=UNVERIFIED, json_key="g2.end_asset", note="纸面链，27 交易日；不进决策"),
 ]
+
+# P6 资金池漂移基线（2026-11-15 16:00 只读实测登记，T-20261115-001）。
+# 目的不是「判断涨跌」，而是让「有人/某条链悄悄改了买入预算基数」这件事可发现：
+#   rebalance_g2.py:687 target_value = capital * deploy_pct / TOP_N —— capital 直接进预算。
+# 两个值的语义不同，告警文案必须区分：
+#   g2_book  = 冻结值（11-13 reconcile 明写本次不滚动）→ 任何变化都是「未拍板改动」
+#   v13_book = 每交易日由 quant_daily_update(16:30) 合法滚动 → 变化是预期的，
+#              但同样报告（含 reconcile 滚动），因为要能回答「今天变了没有/变成多少」。
+CAPITAL_BASELINE = {
+    "g2_book": dict(value=93501.0, registered_at="2026-10-30 15:47:36",
+                    kind="frozen", note="冻结值；变化＝未拍板改动，需人工确认"),
+    "v13_book": dict(value=82903.97, registered_at="2026-11-13 19:49:17",
+                     kind="rolling", note="每交易日 16:30 由 reconcile+strategy_capital.py 合法滚动；变化须与当日 reconcile_<date>.md 核对"),
+}
+BASELINE_REL = os.path.join("data", "schedules", "metric_provenance_baseline.json")
 
 DATE_IN_NAME = re.compile(r"(20\d{6})")
 TIME_KEYS = ("updated_at", "generated_at", "promoted_at", "date", "stamp")
@@ -209,8 +234,72 @@ def _read_view(path, json_key):
         return None
 
 
-def scan(root, astock, pool, asof, registry=None):
-    """只读扫描，返回结构化结果。registry 可由测试注入（成功分支覆盖）。"""
+def load_baseline(root, baseline_path=None):
+    """P6 基线：默认内置常量；若覆盖文件存在则读它（--rebaseline 的产物）。只读。"""
+    path = _norm(baseline_path) if baseline_path else _norm(os.path.join(root, BASELINE_REL))
+    if os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict) and d:
+                return d, path, "file"
+        except Exception:
+            pass
+    return dict(CAPITAL_BASELINE), path, "builtin"
+
+
+def check_drift(views, baseline, baseline_source):
+    """P6 资金池漂移：只读比对，返回 (记录, 告警)。
+
+    只对「已登记且有数值」的 view 比对；未登记/不可读不在这里重复告警
+    （MISSING/UNREADABLE 由 P1 负责），避免双计。
+    frozen 类型变化 = CRITICAL（预算基数被未拍板改动）；rolling 类型 = WARN（合法滚动也报告）。
+    """
+    by_key = {v["key"]: v for v in views}
+    records, alerts = [], []
+    for key in sorted(baseline):
+        b = baseline[key]
+        if not isinstance(b, dict):
+            continue
+        v = by_key.get(key)
+        cur = v.get("value") if v else None
+        rec = dict(key=key, baseline=b.get("value"), current=cur,
+                   kind=b.get("kind", "unknown"), note=b.get("note", ""),
+                   baseline_source=baseline_source, status="OK")
+        if v is None:
+            rec["status"] = "NOT_REGISTERED"
+        elif cur is None:
+            rec["status"] = "UNAVAILABLE"
+        else:
+            try:
+                delta = round(float(cur) - float(b["value"]), 2)
+            except (TypeError, ValueError, KeyError):
+                rec["status"] = "UNCOMPARABLE"
+            else:
+                rec["delta"] = delta
+                if abs(delta) > 1e-6:
+                    rec["status"] = "DRIFT"
+                    sev = "CRITICAL" if b.get("kind") == "frozen" else "WARN"
+                    alerts.append(dict(
+                        key="drift:" + key, category="DRIFT", severity=sev,
+                        detail="%s 资金池 %s → %s（Δ%+.2f）｜类型=%s｜%s" %
+                               (key, b.get("value"), cur, delta, b.get("kind", "unknown"),
+                                b.get("note", ""))))
+        records.append(rec)
+    return records, alerts
+
+
+def write_baseline(path, baseline):
+    """--rebaseline 显式调用：把当前登记值写成新基线。默认扫描绝不调用。"""
+    parent = os.path.dirname(path)
+    if parent and not os.path.isdir(parent):
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(baseline, f, ensure_ascii=False, indent=2)
+
+
+def scan(root, astock, pool, asof, registry=None, baseline=None, baseline_path=None):
+    """只读扫描，返回结构化结果。registry/baseline 可由测试注入（成功分支覆盖）。"""
     reg = REGISTRY if registry is None else registry
     items, alerts = [], []
     for e in reg:
@@ -270,10 +359,17 @@ def scan(root, astock, pool, asof, registry=None):
     deprecated.append(dict(key="old_bridge", name="旧桥目录", count=1 if os.path.isdir(old_bridge) else 0,
                            note="g2_strategy_capital.json 仍被 5+ 现役脚本读取；下线需先拍板资金池"))
 
+    # P6 资金池漂移（只读比对；基线默认内置常量，--rebaseline 覆盖文件存在时读文件）
+    use_base, base_path, base_kind = (baseline, baseline_path or _norm(os.path.join(root, BASELINE_REL)), "injected") \
+        if baseline is not None else load_baseline(root, baseline_path)
+    drift, drift_alerts = check_drift(views, use_base, base_path)
+    alerts.extend(drift_alerts)
+
     return dict(root=_norm(root), asof=asof.isoformat(), time_basis="自然日（非交易日）",
                 tiers={t: sum(1 for i in items if i["tier"] == t)
                        for t in (VERIFIED, DERIVED, STALE, UNVERIFIED, DEPRECATED)},
                 items=items, alerts=alerts, capital_views=views, deprecated=deprecated,
+                capital_drift=drift, baseline_source=base_path, baseline_kind=base_kind,
                 clean=len(alerts) == 0)
 
 
@@ -318,6 +414,21 @@ def render(res):
         out.append("- %s [%s]: `%s` ｜ %s ｜ %s" %
                    (v["name"], v["tier"], val, v["path"], v["note"]))
     out.append("")
+    out.append("## 资金池漂移（P6；基线 %s，来源 %s）" %
+               (res.get("baseline_kind", "builtin"), res.get("baseline_source", "-")))
+    out.append("")
+    out.append("| 账本 | 类型 | 基线值 | 当前值 | Δ | 状态 | 说明 |")
+    out.append("|---|---|---|---|---|---|---|")
+    for d in res.get("capital_drift", []):
+        out.append("| %s | %s | %s | %s | %s | %s | %s |" %
+                   (d["key"], d["kind"], d["baseline"],
+                    "-" if d["current"] is None else d["current"],
+                    "-" if d.get("delta") is None else "%+.2f" % d["delta"],
+                    d["status"], d["note"].replace("|", "/")))
+    out.append("")
+    out.append("> capital 是买入预算直接输入（`rebalance_g2.py:687`），变化必须可发现；")
+    out.append("> `frozen` 变化＝未拍板改动（CRITICAL），`rolling` 合法滚动也报告（WARN，须与当日 reconcile 核对）。")
+    out.append("")
     out.append("## 旧形态残留（INFO，下线需拍板）")
     out.append("")
     for d in res["deprecated"]:
@@ -335,6 +446,9 @@ def main(argv=None):
     ap.add_argument("--asof", default=None, help="基准日 YYYYMMDD，默认本地今天")
     ap.add_argument("--json", action="store_true", dest="as_json")
     ap.add_argument("--out", default=None, help="显式指定才落报告（默认不写）")
+    ap.add_argument("--baseline", default=None, help="基线覆盖文件路径（默认 data/schedules/metric_provenance_baseline.json）")
+    ap.add_argument("--rebaseline", action="store_true",
+                    help="【显式】P0 拍板修好后，把当前资金池值重新登记为基线（写覆盖文件）")
     a = ap.parse_args(argv)
     root, astock, pool = _norm(a.root), _norm(a.astock), _norm(a.pool)
     if not os.path.isdir(root):
@@ -346,8 +460,38 @@ def main(argv=None):
     except ValueError:
         print("[ERROR] --asof 必须是 YYYYMMDD", file=sys.stderr)
         return 2
+    base_path = _norm(a.baseline) if a.baseline else _norm(os.path.join(root, BASELINE_REL))
+    explicit_base = None
+    if a.rebaseline:
+        # 显式动作：把「当前登记值」写成新基线。只在 --rebaseline 时写，默认扫描零写入。
+        cur, cur_path, _ = load_baseline(root, base_path)
+        new_base = {}
+        for key, b in cur.items():
+            if not isinstance(b, dict):
+                continue
+            view = next((v for v in CAPITAL_VIEWS if v["key"] == key), None)
+            val = _read_view(resolve(view["rel"], view.get("ext", "root"), root, astock, pool),
+                             view.get("json_key")) if view else None
+            if val is None:
+                print("[ERROR] --rebaseline 失败：%s 当前值不可读，拒绝写基线" % key, file=sys.stderr)
+                return 2
+            nb = dict(b)
+            nb["value"] = val
+            nb["registered_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            nb["note"] = "P0 拍板后重新登记（%s）" % nb["registered_at"]
+            new_base[key] = nb
+        try:
+            write_baseline(cur_path, new_base)
+        except OSError as exc:
+            print("[ERROR] 基线写入失败: %s" % exc, file=sys.stderr)
+            return 2
+        print("[REBASELINE] 已写入新基线: %s" % cur_path)
+        explicit_base = new_base
     try:
-        res = scan(root, astock, pool, asof)
+        # 未显式传基线时让 scan 自己 load_baseline（才能正确标注 builtin/file 来源）
+        res = scan(root, astock, pool, asof,
+                   baseline=explicit_base,
+                   baseline_path=(base_path if explicit_base is not None else a.baseline))
     except Exception as exc:
         print("[ERROR] 扫描失败: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         return 2
