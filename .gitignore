@@ -109,6 +109,8 @@ check_*.py
 !scripts/check_v13_health.py
 # 例外：P16 长期巡检/核对脚本（2026-10-30 补，随 hub 链路一起长期运行）
 !projects/Project_16_LightGBM股票大师/check_running_tag.py
+# 例外：G2 预算基数四处一致性守卫（T-20261115-002，长期只读校验，非一次性探针；2026-11-15 补）
+!scripts/check_capital_base_consistency.py
 # _qk_* 夸克一次性探针（含本地凭据，不入库）；P3 已移入 scripts/oneoff/（2026-11-13 T-20261112-004）
 scripts/oneoff/_qk_*.py
 scripts/oneoff/_qk_*.js
