@@ -24,6 +24,22 @@ sys.path.append(C.XTPACK)
 
 CAP_FILE = os.path.join(os.path.dirname(C.SIGNAL_FILE), "strategy_capital.json")
 
+# ---- 浮盈数据可用性标记（2026-11-15 立，T-20261115-004 P1，诚哥拍板「预算口径选 A：V1.3 资金池维持现状」）----
+# 背景：xtquant 外部通道在 QMT 2.1.33 已死，calc_position_float() 连不上时静默按 0 计，
+#   导致 capital = 初始 + 已实现 + 0，**不含浮动盈亏**，但账本文件里没有任何标记，
+#   报表读者会误以为它是完整权益。此前 reconcile_20261113.md 亦写「QMT 连接失败，未实测」。
+# 整改（只加标记、不改数值）：FLOAT_PNL_STATUS 由 calc_position_float() 各分支设置，
+#   main() 写入 strategy_capital.json 的 float_pnl_status / float_pnl_reason 两个新字段，
+#   并在不可用时 FAIL-LOUD 打印。capital 公式与 float_pnl 数值**完全不变**（选 A 维持现状）。
+# 下游兼容：push_strategy_metrics_card.py 读 float_pnl/capital/realized，nightly_check.py 读
+#   account_id，新增字段不影响；push 卡另有「沙箱实时浮动优先」口径，仍以 derived 字段标注。
+FLOAT_PNL_STATUS = {"available": False, "reason": "not_checked"}
+
+
+def _set_float_status(available, reason):
+    global FLOAT_PNL_STATUS
+    FLOAT_PNL_STATUS = {"available": bool(available), "reason": str(reason)}
+
 
 def _buy_fee(amt, code):
     """买入手续费：佣金(最低5元) + 沪市过户费。"""
@@ -153,18 +169,22 @@ def calc_position_float():
     # 策略持仓 = 成交记录 FIFO 净持仓>0 的代码（账户历史持仓不计入）
     fifo = _fifo_positions_from_log()
     if not fifo:
+        # 无持仓时浮盈为 0 是**真实值**，不是降级；但为避免与「连不上按 0 计」混淆，仍显式标注。
+        _set_float_status(True, "无策略持仓，浮盈为 0（正常，非降级）")
         return 0.0
     try:
         from xtquant import xttrader, xttype
         trader = xttrader.XtQuantTrader(C.USERDATA, int(time.time()))
         trader.start()
         if trader.connect() != 0:
+            _set_float_status(False, "xtquant connect != 0（QMT 外部通道不可读，2.1.33 已死）")
             return 0.0
         account = xttype.StockAccount(C.ACCOUNT_ID)
         trader.subscribe(account)
         positions = _query_positions_with_retry(trader, account)
         if not positions:
             print("    !! 多次查询持仓仍为空，浮盈按 0 计（非交易时段常见）")
+            _set_float_status(False, "多次查询持仓仍为空（非交易时段 / 通道不可读）")
             trader.stop()
             return 0.0
         # 取现价兜底（market_value 可能缺失）
@@ -177,8 +197,9 @@ def calc_position_float():
                 time.sleep(1)
                 ticks = xtdata.get_full_tick(codes)
                 prices = {c: float(t.get("lastPrice", 0) or 0) for c, t in ticks.items()}
-        except Exception:
-            pass
+        except Exception as e:
+            # 取现价兜底失败：market_value 仍可用于估值，不算完全降级，但必须可见（FAIL-LOUD）。
+            print(f"    !! 实时行情取价失败，浮盈改用 market_value 兜底: {e!r}")
         for p in positions:
             code = getattr(p, "stock_code", "")
             if code not in fifo:
@@ -197,8 +218,10 @@ def calc_position_float():
             elif prices.get(code, 0) > 0:
                 float_pnl += (prices[code] - cost) * vol
         trader.stop()
+        _set_float_status(True, "QMT 持仓与估值可用，浮盈为真实值")
     except Exception as e:
         print(f"    !! 查询持仓浮盈异常: {e!r}（按 0 计）")
+        _set_float_status(False, "查询持仓浮盈异常: %r（按 0 计，capital 不含浮盈）" % e)
     return float_pnl
 
 
@@ -208,11 +231,17 @@ def main():
     capital = C.START_CAPITAL + realized + float_pnl
     print(f"策略资金池 = 初始 {C.START_CAPITAL:,.0f} + 已实现盈亏 {realized:,.0f} + 策略持仓浮盈 {float_pnl:,.0f}")
     print(f"             = {capital:,.0f} 元（下次买入 --total 用此值，仓位上限 {capital * (1 - C.RESERVE_CASH_PCT):,.0f}）")
+    if not FLOAT_PNL_STATUS["available"]:
+        # FAIL-LOUD（T-20261115-004 P1）：不改数值，只让「capital 不含浮动盈亏」这件事可见。
+        print("[FAIL-LOUD][float_pnl] 浮盈数据不可用 → capital 仅含 初始+已实现，不含浮动盈亏；"
+              "原因: %s" % FLOAT_PNL_STATUS["reason"])
     out = {
         "account_id": C.ACCOUNT_ID,
         "start": C.START_CAPITAL,
         "realized": round(realized, 2),
         "float_pnl": round(float_pnl, 2),
+        "float_pnl_status": FLOAT_PNL_STATUS["available"],
+        "float_pnl_reason": FLOAT_PNL_STATUS["reason"],
         "capital": round(capital, 2),
         "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }

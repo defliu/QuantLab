@@ -5,6 +5,8 @@
 # 任何策略新增 / 调整本金，改这里 + 跑：
 #   python scripts/check_capital_allocation.py
 # 校验器会同时核对每个策略独立 config 里的 capital_base 是否与此表一致。
+# 池副本 D:/QMT_POOL/config/capital_allocation.yaml 是校验器实际读取件，
+# 必须与本仓库权威副本保持一致（2026-11-15 两副本已整份同步，注释/note 漂移已消除）。
 # ============================================================
 
 account:
@@ -44,6 +46,13 @@ strategies:
     max_hold: 5
     account_id: "67014907"
     note: "融合版(v3_enh+G2 rank融合w=0.5)换仓top5等权、红线60、live_trail/N10；**2026-10-22 拍板由大QMT 70180771 迁至 miniQMT 67014907 并改为 xtquant 直连下单**；资金池独立 D:/QMT_POOL/p16_ensemble_bridge/ens_strategy_capital.json(67014907戳)，成交账本 ens_trade_log.csv，待补价队列 ens_pending_fills.jsonl，remark=p16_ens_new/p16_ens_risk；与 G2 桥完全隔离、股票重叠自动规避，绝不纳管/卖出他人持仓（2026-09-10 拍板上线）；max_hold 2→5（2026-10-08 拍板，N10 配置对齐）"
+
+  - key: p16_v13
+    name: "P16 V1.3 多因子小盘Alpha(miniQMT 67014907)"
+    capital_base: 100000
+    max_hold: 5
+    account_id: "67014907"
+    note: "2026-11-15 补登记（T-20261115-004 P2）：诚哥拍板「V1.3 预算口径选 A，资金池维持现状」。起点 10 万为 qmt_config.START_CAPITAL；实际资金池是**每日滚动权益**（初始+已实现+浮盈，见 data/strategy_capital.json），由 quant_daily_update(16:30)→run_scheduled.ps1→reconcile_trades.py→strategy_capital.py 写入，直接作为 rebalance_daily.py 的买入预算基数（target_value=capital×deploy/eff_top）。与 G2 桥同号但账本独立、绝不纳管/卖出他人持仓；无独立 yaml config（起点常量在 qmt_config.py），故本表不设 config_file。历史原因：早期 miniQMT 交易方式不同，可用资金一直延续下来；现在交易工作流已统一，本条只做口径登记，不改任何数值与下单逻辑。"
 
   - key: g2_exec_sandbox
     name: "G2执行壳灰度(70180771 沙箱)"

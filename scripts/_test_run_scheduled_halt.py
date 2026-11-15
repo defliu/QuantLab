@@ -67,13 +67,22 @@ def _snapshot():
 
 class TestRunScheduledHaltSwitch(unittest.TestCase):
     def setUp(self):
-        # 每个测试都确保开关不存在（防止污染真实生产环境）
+        # 保存生产开关的原有状态，再清掉以保证测试隔离。
+        # 2026-11-15 修：旧实现无条件 os.remove(OFF)，会吞掉外部（agent 编辑活跃脚本前
+        # 按 AGENTS §9 落下）的停机开关 —— 全量回归跑一次就把生产护栏删了。
+        self._orig_off = None
         if os.path.exists(OFF):
+            with open(OFF, "rb") as fh:
+                self._orig_off = fh.read()
             os.remove(OFF)
 
     def tearDown(self):
+        # 恢复原有状态，绝不无条件删除（外部落下的开关必须原样保留）
         if os.path.exists(OFF):
             os.remove(OFF)
+        if self._orig_off is not None:
+            with open(OFF, "wb") as fh:
+                fh.write(self._orig_off)
 
     # ---------- BOM / 静态 ----------
     def test_bom_exactly_one(self):
@@ -99,8 +108,29 @@ class TestRunScheduledHaltSwitch(unittest.TestCase):
                         src.index("Get-GoodPy"))
 
     def test_off_switch_absent_by_default(self):
+        if self._orig_off is not None:
+            self.skipTest("外部已落停机开关（AGENTS §9 编辑期），默认态断言不适用；由 restore 用例保证不吞")
         self.assertFalse(os.path.exists(OFF),
                          "护栏只加能力不激活；开关存在会跳过周一 16:30 正常生产")
+
+    def test_external_switch_is_restored(self):
+        """回归（2026-11-15）：外部预置的停机开关，跑完整套测试后必须原样存在。
+        防止再次出现「全量回归把生产护栏删掉」的事故。"""
+        sentinel = b"EXTERNAL-HALT-DO-NOT-REMOVE\n"
+        with open(OFF, "wb") as fh:
+            fh.write(sentinel)
+        try:
+            case = TestRunScheduledHaltSwitch("test_switch_present_daily_skips_whole_round")
+            result = unittest.TestResult()
+            case.run(result)
+            self.assertTrue(result.wasSuccessful(),
+                            "子用例失败: %s" % (result.errors + result.failures))
+            self.assertTrue(os.path.exists(OFF), "外部开关被测试吞掉了")
+            with open(OFF, "rb") as fh:
+                self.assertEqual(fh.read(), sentinel, "外部开关内容被改写")
+        finally:
+            if os.path.exists(OFF):
+                os.remove(OFF)
 
     # ---------- 分支：开关存在 ----------
     def test_switch_present_daily_skips_whole_round(self):
