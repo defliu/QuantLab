@@ -907,9 +907,9 @@
       "size": 815
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/概述.md": {
-      "mtime": 1794561591,
-      "sha256": "c68a23e6a58c5d885c3e32a0016f52a06ee971b052fc4b47dbac52cb5fb728ac",
-      "size": 2857
+      "mtime": 1794730875,
+      "sha256": "73f23642817fa12ca07d7e046be25682420d1b12ee804e51f14721221c691e72",
+      "size": 5908
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/特殊配置与命令.md": {
       "mtime": 1793749896,
@@ -1193,9 +1193,9 @@
     }
   },
   "last_append": {
-    "at": "2026-11-14T23:16:49",
+    "at": "2026-11-15T16:21:15",
     "drift_forced": false,
-    "file": "zh/content/风控与资金管理/风控体系与资金分配.md"
+    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/概述.md"
   },
   "root": "repowiki",
   "schema": 1,
