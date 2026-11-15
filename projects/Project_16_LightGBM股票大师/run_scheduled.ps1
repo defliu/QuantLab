@@ -21,6 +21,18 @@ param(
     [switch]$AutoSell
 )
 $ErrorActionPreference = "Continue"
+# ---- 停机开关护栏（AGENTS §9「编辑被计划任务调用的脚本前先落开关」；T-20261115-002 补，为第二批权益账本滚动铺路）----
+# 用法：编辑 daily 链路（strategy_capital.py / reconcile_trades.py 等）前，创建空文件
+#   D:\QuantLab\projects\Project_16_LightGBM股票大师\data\schedules\run_scheduled_daily_off
+# 改完 → 跑回归 → 删开关 → 看下一槽日志。开关存在时本轮整轮跳过，exit 0 不算失败。
+# ⚠️ 2026-11-15 立护栏时【未创建该 off 文件】：周一 11-16 16:30 quant_daily_update
+#    是正常生产任务（盘后增量+面板刷新+次日候选），绝不能因护栏而跳过。
+#    只加「能力」不「激活」；真正改第二批代码时才落开关。
+$offSwitch = Join-Path (Join-Path (Join-Path $PSScriptRoot "data") "schedules") "run_scheduled_daily_off"
+if ($Mode -eq 'daily' -and (Test-Path $offSwitch)) {
+    Write-Host "[STOP] daily 停机开关存在（$offSwitch）——本轮整轮跳过（AGENTS §9）"
+    exit 0
+}
 # Python 子进程 stdout 统一 UTF-8，防 GBK 控制台对 ✅ 等字符 UnicodeEncodeError（2026-08-28 daily 链路 3 处崩溃根因）
 $env:PYTHONIOENCODING = "utf-8"
 # 配套：PowerShell 侧解码也必须 UTF-8，否则 Run-Py 用管道把 Python 的 UTF-8 输出交给 Log 时
