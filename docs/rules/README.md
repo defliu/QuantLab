@@ -1,4 +1,4 @@
-# 规则文档索引（2026-11-13）
+# 规则文档索引（2026-11-17）
 
 `AGENTS.md` 是当前权威硬规则；本目录保存长事故、证据、历史正文和引用口径。代码与本文件组冲突时，以代码和仓库根 `AGENTS.md` 为准。
 
@@ -7,5 +7,6 @@
 - [QMT与实盘红线.md](QMT与实盘红线.md)：QMT 客户端分工、部署 / 登录 / 运行态判定、信号通道、文件 IO 沙箱、实盘下单、资金分配、风控与调度事故证据。
 - [数据因子回测与测试.md](数据因子回测与测试.md)：数据源、PIT、因子、回测验证、测试硬规则、QMT 产物检查与历史事故。
 - [文档引用口径.md](文档引用口径.md)：长文档拆分后的行号漂移、章节锚点 / 任务 ID 定位、封存 repowiki 卡与生成产物注释的处理规则。
+- [QD端自动任务配置指南.md](QD端自动任务配置指南.md)：面向其他 Agent 的可复用配置指南；Qoder Desktop Automations 与 QD CLI headless + Windows schtasks 两条主线的字段、prompt 模板、验收清单、故障坑与安全红线。
 
 工作区卫生、月度巡检、根目录白名单与 P16 运行态 ignore 的当前规则仍以 `AGENTS.md`、`.gitignore` 和 `scripts/workspace_hygiene_check.py` 为准。

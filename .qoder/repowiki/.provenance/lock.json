@@ -1102,9 +1102,9 @@
       "size": 8020
     },
     "zh/content/知识库导航.md": {
-      "mtime": 1794561590,
-      "sha256": "d3a7f2be3f4f9fad377d7858dbe5e9b89e9f7cd5f89de139ccdc6a015eb8a693",
-      "size": 10918
+      "mtime": 1794883341,
+      "sha256": "a6e213b92d392eb1d521cb7d8f0dada26d32c5e7819f1a3c1d5f214fe1ddd642",
+      "size": 12426
     },
     "zh/content/策略系统/主要策略详解.md": {
       "mtime": 1794561591,
@@ -1193,9 +1193,9 @@
     }
   },
   "last_append": {
-    "at": "2026-11-15T21:53:07",
+    "at": "2026-11-17T10:42:21",
     "drift_forced": false,
-    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/概述.md"
+    "file": "zh/content/知识库导航.md"
   },
   "root": "repowiki",
   "schema": 1,
