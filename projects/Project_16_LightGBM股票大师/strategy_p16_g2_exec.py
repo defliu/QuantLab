@@ -20,6 +20,9 @@ r"""STRATEGY_P16_G2_EXEC —— 外部模型信号的 QMT 内执行壳（2026-10
   7. 任何异常只打印，不抛出——绝不能把异常冒到 QMT 引擎里去；
   8. 止损腿（2026-11-04，T-20261103-002）：只评估信封下发的 stop_watch（外部按各自账本
      算好的成本/持有天数），盘中触线 -7% 卖出；同账号多策略，壳内**零归属推断**。
+  9. 止盈/追盈腿（2026-11-17，T-20261103-002 遗留缺口）：复用同一份 stop_watch 的 cost，
+     盘中 +15% 固定止盈、峰值≥成本×(1+8%) 后回撤 8% 追盈；与止损腿同批评估，先止损后止盈。
+     追盈峰值只在进程内维护（重启从当日高点重锚，固定止盈不受影响）。
 
 部署：`python build_p16_g2_exec.py` → `build/strategy_p16_g2_exec.py`（GBK）→
 `qmt_autodeploy.py --product ... --model STRATEGY_P16_G2_EXEC --qmt-dir D:\QMT交易端模拟`。
@@ -54,6 +57,17 @@ PRICE_TOLERANCE = 1.02           # 买腿总额允许上浮 2%（价格漂移）
 # 归属/成本/天数**全部由外部算好**随信封下发（外部各臂账本 → 计划 stop_watch → hub 透传），
 # 本壳只做「取行情 → 比线 → 卖」，绝不扫账户全量持仓（那是别人的票）。
 STOP_LOSS_PCT = 0.07          # 与 P16 系回测/桥同口径（AGENTS：P16 例外 -7%，严于全局 8%）
+
+# ---- 止盈/追盈腿（2026-11-17：补 T-20261103-002 只补止损、止盈仍悬空的缺口）----
+# 口径出处（逐行照抄，不改阈值）：strategy_p16_v13_risk_src.py:1030-1041 与
+# build/strategy_p16_g2_selfcontained.py:3172-3183 ——
+#   固定止盈 +15%；追盈回撤 8%；激活阈值 8%（T-20260907-002：峰值≥成本×1.08 才追踪，
+#   线=max(成本, 峰值×0.92)，防「追盈=追跌」）。
+# 与止损腿共用信封 stop_watch（code/vol/cost/buy_date/armed），壳内零归属推断。
+TAKE_PROFIT_PCT = 0.15
+TRAILING_PCT = 0.08
+TRAIL_ACTIVATE_PCT = 0.08
+TP_MAX_RETRY = 2              # 止盈/追盈腿当日重报上限（不含首次），与 STOP_MAX_RETRY 同口径
 
 # passorder 常量（与 G2 自包含版一致：prType=5 最新价，第8参 remark，第9参 2，第11参 C）
 OP_BUY = 23
@@ -98,6 +112,12 @@ _g = {
     "stop_sold_day": "",  # stop_sold 所属交易日（跨日清零，客户端连跑多日不清进程）
     "stop_retry": {},     # code -> 当日止损重报次数（ORDER-LOST 后重新触发，上限 STOP_MAX_RETRY）
     "last_stop_info": "", # 上次止损评估备注（变化才打日志）
+    "tp_sold": set(),     # 当日已触发止盈/追盈的 code（ret==0 才记，失败下轮重试）
+    "tp_sold_day": "",    # tp_sold 所属交易日（跨日清零，与 stop_sold_day 同口径）
+    "tp_retry": {},       # code -> 当日止盈重报次数（ORDER-LOST 后重新触发，上限 TP_MAX_RETRY）
+    "tp_peak": {},        # code -> 进程内峰值（追盈用，只升不降；重启从当日高点重锚）
+    "tp_peak_meta": {},   # code -> buy_date（换仓重建/重新买入时峰值归零，防隔代峰值误触发）
+    "last_tp_info": "",   # 上次止盈评估备注（变化才打日志）
     "unattr_seen": set(),   # sid 未就位期间已留痕待归属的成交 key（sid 就位即清空，重回重扫）
     "pending_reports": [],  # /report 失败的成交重试队列（handlebar 每轮先重试；hub 去重键防双写）
     "order_watch": [],      # 委托回执复核队列（下单即登记，覆盖柜台 120 秒超时窗）
@@ -276,7 +296,7 @@ def _verify_order_visible(C, leg, timeout=12):
 def _watch_register(leg, kind="PLAN"):
     """下单成功后登记到回执复核队列（按 uid 去重）。
 
-    kind: PLAN=换仓腿 / STOP=止损腿。仅记录，不阻塞 handlebar。
+    kind: PLAN=换仓腿 / STOP=止损腿 / TP=止盈追盈腿。仅记录，不阻塞 handlebar。
     """
     uid = leg.get("uid") or ""
     if not uid:
@@ -340,6 +360,32 @@ def _rearm_stop(C, w):
          % (code, w.get("uid"), "True" if w.get("seen") else "False", cnt, STOP_MAX_RETRY))
 
 
+def _rearm_tp(C, w):
+    """止盈/追盈腿回执丢失后的处置（与 _rearm_stop 同构、独立计数）。
+
+    防重复卖出三道闸同止损：账户无持仓不重报 / 持仓查询异常保守不重报 /
+    当日重报超 TP_MAX_RETRY 保留 tp_sold 并留痕交人工。
+    """
+    code = w.get("code")
+    vol = _position_vol(C, code)
+    if vol == 0:
+        _log("TP-REARM-SKIP %s 账户已无持仓（视为已成交/已处置）uid=%s" % (code, w.get("uid")))
+        return
+    if vol < 0:
+        _log("TP-REARM-SKIP %s 持仓查询异常，保守不重报 uid=%s" % (code, w.get("uid")))
+        return
+    cnt = int((_g.get("tp_retry") or {}).get(code, 0)) + 1
+    _g.setdefault("tp_retry", {})[code] = cnt
+    if cnt > TP_MAX_RETRY:
+        _g.setdefault("tp_sold", set()).add(code)
+        _log("TP-GIVEUP %s uid=%s 当日重报 %d 次仍未成交（%d@%.2f），保留 tp_sold 防刷单，需人工核对"
+             % (code, w.get("uid"), TP_MAX_RETRY, int(w.get("vol") or 0), float(w.get("price") or 0)))
+        return
+    _g.setdefault("tp_sold", set()).discard(code)
+    _log("TP-REARM %s uid=%s 止盈单未成交（seen=%s），当日第 %d/%d 次重新触发（下 tick 重报，uid 换后缀）"
+         % (code, w.get("uid"), "True" if w.get("seen") else "False", cnt, TP_MAX_RETRY))
+
+
 def _check_order_watch(C):
     """委托回执复核（2026-11-06 立，柜台 200003 超时事故）。
 
@@ -401,6 +447,8 @@ def _check_order_watch(C):
                         "True" if w.get("seen") else "False"))
                 if w.get("kind") == "STOP" and str(w.get("action") or "").upper() == "SELL":
                     _rearm_stop(C, w)
+                elif w.get("kind") == "TP" and str(w.get("action") or "").upper() == "SELL":
+                    _rearm_tp(C, w)
                 continue    # 出队，不再重复报
         keep.append(w)
     _g["order_watch"] = keep
@@ -897,6 +945,176 @@ def _check_stop(C, env, today, hhmm, positions, orders, sid):
 
 
 # ============================================================
+# 止盈/追盈腿（2026-11-17，补 T-20261103-002 遗留：只补了止损、止盈仍悬空）
+# ============================================================
+def tp_plan(watch, ticks, positions, sold_codes, sid, tp_pct=None,
+            trail_pct=None, activate_pct=None, peaks=None, peak_meta=None):
+    """把信封 stop_watch + 最新 tick 转成止盈/追盈卖腿（纯函数，离线可测）。
+
+    watch:       信封里的 stop_watch 列表（code/vol/cost/buy_date/held_days/armed）
+    ticks:       {code: {"lastPrice": float, "high": float}}
+    positions:   {code: {"vol","can_use","cost"}}（账户持仓，可卖夹取）
+    sold_codes:  当日已触发过止盈/追盈的 code 集合
+    peaks:       {code: 峰值}（**原地更新**，跨 tick 保留；只升不降）
+    peak_meta:   {code: buy_date}（buy_date 变化 = 换仓重建/重新买入 => 峰值归零）
+    返回 (legs, notes)：legs 为空时 notes 是留痕原因（不静默）。
+
+    口径（照抄桥 _check_risk_signals:1030-1041，阈值不改）：
+      · armed=False / cost<=0 / 可卖<=0 => 不评估（与止损腿同款 T+1 卫生）；
+      · lastPrice >= cost×(1+TAKE_PROFIT_PCT)                       => SELL_TAKE_PROFIT；
+      · 峰值 >= cost×(1+TRAIL_ACTIVATE_PCT) 且
+        lastPrice <= max(cost, 峰值×(1-TRAILING_PCT))               => SELL_TRAILING。
+    止损优先于止盈：调用方先跑止损腿，本函数对同 tick 已止损的 code 不再出腿
+    （两条线互斥，此处作为防御性去重）。
+    """
+    pct = TAKE_PROFIT_PCT if tp_pct is None else tp_pct
+    trail = TRAILING_PCT if trail_pct is None else trail_pct
+    act = TRAIL_ACTIVATE_PCT if activate_pct is None else activate_pct
+    pk = peaks if peaks is not None else {}
+    meta = peak_meta if peak_meta is not None else {}
+    legs = []
+    notes = []
+    sold = sold_codes or set()
+    for w in watch or []:
+        code = str(w.get("code") or "")
+        try:
+            vol = int(w.get("vol") or 0)
+            cost = float(w.get("cost") or 0.0)
+        except Exception:
+            continue
+        if not code or vol <= 0 or cost <= 0:
+            continue
+        if not w.get("armed"):
+            continue
+        if code in sold:
+            continue
+        tick = (ticks or {}).get(code) or {}
+        try:
+            last = float(tick.get("lastPrice") or 0)
+        except Exception:
+            last = 0.0
+        try:
+            high = float(tick.get("high") or 0)
+        except Exception:
+            high = 0.0
+        if last <= 0:
+            continue
+        # 换仓重建/重新买入 => 峰值归零（防用上一次持仓的隔代高点触发追盈）
+        bd = str(w.get("buy_date") or "")
+        if meta.get(code) != bd:
+            meta[code] = bd
+            pk[code] = 0.0
+        peak = max(float(pk.get(code) or 0.0), high, last)
+        pk[code] = peak
+        can = int(((positions or {}).get(code) or {}).get("can_use") or 0)
+        if can <= 0:
+            notes.append("SKIP %s 可卖0(T+1锁定或不在账户)，止盈不触发" % code)
+            continue
+        tp_line = cost * (1.0 + pct)
+        action = ""
+        reason = ""
+        if last >= tp_line:
+            action = "SELL_TAKE_PROFIT"
+            reason = "TP 现价%.3f>=线%.3f(成本%.3f,+%d%%)" % (
+                last, tp_line, cost, int(pct * 100))
+        elif peak >= cost * (1.0 + act):
+            # 激活阈值 + 保本底线（T-20260907-002）：线=max(成本, 峰值×(1-回撤))
+            trail_line = max(cost, peak * (1.0 - trail))
+            if last <= trail_line:
+                action = "SELL_TRAILING"
+                reason = "TRAIL 现价%.3f<=线%.3f(峰值%.3f回撤%d%%,成本%.3f)" % (
+                    last, trail_line, peak, int(trail * 100), cost)
+        if not action:
+            continue
+        sell_vol = min(vol, can)
+        sell_vol = (sell_vol // 100) * 100
+        if sell_vol <= 0:
+            notes.append("SKIP %s 止盈触发但整百夹取后为0(计划%d/可卖%d)" % (code, vol, can))
+            continue
+        legs.append({
+            "action": "SELL", "code": code, "vol": sell_vol, "price": last,
+            # uid = <8位token>TP，恰 10 字符：含完整 token 供 /report 归属；
+            # 与换仓腿 "<token>-N"、止损腿 "<token>ST"、重报 "<token>S2" 互不匹配。
+            "remark": "TP-%s" % _short_token(sid),
+            "uid": "%sTP" % _short_token(sid),
+            "reason": reason,
+            "_tag": action,
+        })
+        notes.append("HIT %s %s %d@%.3f" % (action, code, sell_vol, last))
+    return legs, notes
+
+
+def _check_tp(C, env, today, hhmm, positions, orders, sid):
+    """止盈/追盈腿主循环：盘中全时段监控，触线卖出（与止损腿同批、紧随其后）。
+
+    跨重启去重：当日委托 remark 已含 "<token>T" 的 code 视为已触发（覆盖 TP 与 T2/T3）；
+    进程内另有 tp_sold 集合双保险。峰值 tp_peak 只在进程内维护——壳重启后从当日高点
+    重锚，固定 +15% 止盈不受影响，追盈阈值可能偏保守（宁可不卖，不拿幻影高点卖）。
+    返回本轮实际下出的止盈腿数（调用方据此刷新持仓快照）。
+    """
+    n_placed = 0
+    if not in_session(hhmm):
+        return 0
+    watch = env.get("stop_watch") or []
+    if not watch:
+        return 0
+    if _g.get("tp_sold_day") != today:
+        _g["tp_sold_day"] = today
+        _g["tp_sold"] = set()
+        _g["tp_retry"] = {}
+    _tok = _short_token(sid)
+    for o in orders or []:
+        try:
+            _oc = _obj_code(o)
+            if _oc and (_tok + "T") in _obj_remark(o):
+                _g["tp_sold"].add(_oc)
+        except Exception:
+            continue
+    ticks = {}
+    try:
+        ticks = C.get_full_tick([str(w.get("code") or "") for w in watch
+                                 if w.get("code")])
+    except Exception as e:
+        _log("TP tick 取行情失败 %r（本轮不评估）" % (e,))
+        return 0
+    sold = set(_g.get("tp_sold") or set()) | set(_g.get("stop_sold") or set())
+    legs, notes = tp_plan(watch, ticks, positions, sold, sid,
+                          peaks=_g.setdefault("tp_peak", {}),
+                          peak_meta=_g.setdefault("tp_peak_meta", {}))
+    if notes:
+        _info = "; ".join(notes)
+        if _info != _g.get("last_tp_info"):
+            _g["last_tp_info"] = _info
+            _log("TP %s" % _info)
+    for leg in legs:
+        _tag = leg.pop("_tag", "SELL_TAKE_PROFIT")
+        _n = int((_g.get("tp_retry") or {}).get(leg["code"], 0))
+        if _n > 0:
+            # 重报必须换 uid，否则 qmt_order 侧按 userOrderId 去重会当成同一笔
+            leg["uid"] = _tok + ("T%d" % min(9, _n + 1))
+            leg["remark"] = "TP-%s-R%d" % (_tok, _n)
+        line = "%s %s %d@%.3f uid=%s reason=%s" % (
+            leg["action"], leg["code"], leg["vol"], leg["price"],
+            leg["uid"], leg["reason"])
+        if DRY_RUN:
+            _log("DRY " + line)
+            _g["tp_sold"].add(leg["code"])      # dry 也记，防每 5s 重复刷屏
+            n_placed += 1
+            continue
+        ret, px, prtype = _place(C, leg)
+        _g["legs_side"][leg["code"]] = "SELL"
+        _log("TP-ORDER[%s] ret=%s prtype=%s px=%.2f pxsrc=%s %s" % (
+            _tag, ret, prtype, px, _g.get("last_px_src") or "?", line))
+        n_placed += 1
+        if ret == 0:
+            _g["tp_sold"].add(leg["code"])      # 成功才记，失败下轮重试（桥口径）
+            _watch_register(leg, "TP")
+        else:
+            _log("TP-RETRY-NEXT-TICK %s ret=%s（未记 tp_sold）" % (leg["code"], ret))
+    return n_placed
+
+
+# ============================================================
 # 下单
 # ============================================================
 # ★ 2026-11-12（T-20261112-002 诚哥「先修让价基准」）：限价基准从「计划价」改为
@@ -1108,6 +1326,17 @@ def handlebar(C):
         except Exception as e:
             _log("STOP-EXC %s: %s" % (type(e).__name__, e))
         if _n_stop:
+            positions = _extract_positions(_tdd(C, "position"))
+
+        # ---- 止盈/追盈腿（2026-11-17）：同批全时段，紧随止损之后 ----
+        # 位置理由同止损腿：必须在 plan_legs 的非窗口/空订单早退**之前**；
+        # 同 tick 已有卖出的票，换仓腿必须拿刷新后的持仓快照（can_use 已减）。
+        _n_tp = 0
+        try:
+            _n_tp = _check_tp(C, env, today, hhmm, positions, _orders, sid)
+        except Exception as e:
+            _log("TP-EXC %s: %s" % (type(e).__name__, e))
+        if _n_tp:
             positions = _extract_positions(_tdd(C, "position"))
 
         legs, info = plan_legs(env, today, hhmm, positions, applied, DRY_RUN)

@@ -814,6 +814,248 @@ finally:
     mod._g.clear()
     mod._g.update(_g18_snap)
 
+# ============================================================
+# T19 止盈/追盈腿（2026-11-17 立）：补 T-20261103-002「只补了止损」的缺口
+# 口径 = 桥 _check_risk_signals（+15% / 回撤 8% / 激活 8%，阈值不改）；
+# uid=<token>TP（10 字符），与 "<token>-N" / "<token>ST" / "<token>S<n>" 互不误伤。
+# ============================================================
+
+check("T19 止盈阈值与桥同口径（15%/8%/8%）",
+      (mod.TAKE_PROFIT_PCT, mod.TRAILING_PCT, mod.TRAIL_ACTIVATE_PCT) == (0.15, 0.08, 0.08))
+
+# --- 19a 固定止盈触线 ---
+legs, notes = mod.tp_plan(WATCH, {"600000.SH": {"lastPrice": 11.60, "high": 11.70}},
+                          POSD2, set(), SID2, peaks={}, peak_meta={})
+check("T19a +15% 触线出 1 条 SELL", len(legs) == 1 and legs[0]["action"] == "SELL")
+check("T19a 数量 = min(信封,可卖) 整百", bool(legs) and legs[0]["vol"] == 300)
+check("T19a uid = <token>TP 恰 10 字符",
+      bool(legs) and legs[0]["uid"] == TOK2 + "TP" and len(legs[0]["uid"]) == 10)
+check("T19a remark = TP-<token> 且不含完整 sid",
+      bool(legs) and legs[0]["remark"] == "TP-" + TOK2 and SID2 not in legs[0]["remark"])
+check("T19a reason 含 +15%", bool(legs) and "+15%" in legs[0]["reason"])
+check("T19a notes 带 HIT 留痕",
+      any(n.startswith("HIT SELL_TAKE_PROFIT 600000.SH") for n in notes), str(notes))
+
+# --- 19b 未触线不动 ---
+legs, _ = mod.tp_plan(WATCH, {"600000.SH": {"lastPrice": 11.40, "high": 11.45}},
+                      POSD2, set(), SID2, peaks={}, peak_meta={})
+check("T19b 未触线不出腿", legs == [])
+
+# --- 19c day-1（armed=False）不触发 ---
+legs, _ = mod.tp_plan([WATCH[1]], {"000001.SZ": {"lastPrice": 99.0}},
+                      {"000001.SZ": {"vol": 200, "can_use": 200}}, set(), SID2)
+check("T19c armed=False 不触发", legs == [])
+
+# --- 19d T+1 可卖 0 → 跳过留痕 ---
+legs, notes = mod.tp_plan(WATCH, {"600000.SH": {"lastPrice": 11.60, "high": 11.7}},
+                          {"600000.SH": {"vol": 300, "can_use": 0}}, set(), SID2)
+check("T19d 可卖0 跳过留痕", legs == [] and any("可卖0" in n for n in notes))
+
+# --- 19e 当日已止盈不重复 ---
+legs, _ = mod.tp_plan(WATCH, {"600000.SH": {"lastPrice": 11.60, "high": 11.7}},
+                      POSD2, {"600000.SH"}, SID2)
+check("T19e 已止盈 code 不重复触发", legs == [])
+
+# --- 19f 整百夹取为 0 → 留痕跳过 ---
+legs, notes = mod.tp_plan(
+    [{"code": "600000.SH", "vol": 300, "cost": 10.0, "armed": True}],
+    {"600000.SH": {"lastPrice": 11.60, "high": 11.7}},
+    {"600000.SH": {"vol": 300, "can_use": 50}}, set(), SID2)
+check("T19f 夹取为0 留痕跳过", legs == [] and any("整百" in n for n in notes))
+
+# --- 19g 追盈触发（峰值≥成本×1.08 后回撤 8%）---
+pk = {"600000.SH": 12.0}
+legs, notes = mod.tp_plan(WATCH, {"600000.SH": {"lastPrice": 11.00, "high": 11.00}},
+                          POSD2, set(), SID2, peaks=pk, peak_meta={"600000.SH": "20261028"})
+check("T19g 回撤 8% 出追盈腿",
+      len(legs) == 1 and "TRAIL" in legs[0]["reason"], str(legs))
+check("T19g 追盈线 = max(成本,峰值×0.92)=11.04 且未走固定止盈",
+      "11.04" in legs[0]["reason"], legs[0]["reason"] if legs else "")
+check("T19g 峰值保留不降", pk["600000.SH"] == 12.0, str(pk))
+
+# --- 19h 未达激活阈值（成本×1.08）不追盈 ---
+legs, _ = mod.tp_plan(WATCH, {"600000.SH": {"lastPrice": 10.00, "high": 10.00}},
+                      POSD2, set(), SID2, peaks={"600000.SH": 10.5},
+                      peak_meta={"600000.SH": "20261028"})
+check("T19h 峰值未达激活阈值不出腿（防追盈=追跌）", legs == [])
+
+# --- 19i 峰值为 tick high 与 last 的最大值且只升不降 ---
+pk = {"600000.SH": 12.0}
+mod.tp_plan(WATCH, {"600000.SH": {"lastPrice": 11.10, "high": 11.20}},
+            POSD2, set(), SID2, peaks=pk, peak_meta={"600000.SH": "20261028"})
+check("T19i 峰值不被较低 tick 覆盖", pk["600000.SH"] == 12.0, str(pk))
+
+# --- 19j buy_date 变化 = 换仓重建 => 峰值归零（防隔代高点误触发）---
+pk = {"600000.SH": 15.0}
+meta = {"600000.SH": "20261001"}
+legs, _ = mod.tp_plan(WATCH, {"600000.SH": {"lastPrice": 10.10, "high": 10.20}},
+                      POSD2, set(), SID2, peaks=pk, peak_meta=meta)
+check("T19j 换仓重建后峰值归零重锚",
+      pk["600000.SH"] == 10.20 and meta["600000.SH"] == "20261028", str((pk, meta)))
+check("T19j 隔代高点不得触发追盈", legs == [])
+
+# --- 19k 脏条目不抛异常 ---
+try:
+    legs, _ = mod.tp_plan([{"code": "X", "vol": "abc"}, {"code": "", "vol": 100, "cost": 1}],
+                          {}, {}, set(), SID2)
+    ok = legs == []
+except Exception:
+    ok = False
+check("T19k 脏条目不抛异常", ok)
+
+# --- 19l 去重语义：止盈 uid 绝不能拦换仓腿，也不能被当成止损 ---
+check("T19l already_applied(<token>-, [止盈uid]) 为 False",
+      not mod.already_applied(TOK2 + "-", [TOK2 + "TP"]))
+check("T19l already_applied(<token>-, [<token>-1]) 仍为 True",
+      mod.already_applied(TOK2 + "-", [TOK2 + "-1"]))
+
+# --- 19m~r _check_tp 主循环（桩 C + spy _place，强制 live 分支）---
+TICKS_TP = {"600000.SH": {"lastPrice": 11.60, "high": 11.70}}
+
+
+def _env_tp(**kw):
+    e = env()
+    e["stop_watch"] = WATCH
+    e.update(kw)
+    return e
+
+
+def _reset_tp():
+    mod._g["tp_sold"] = set()
+    mod._g["tp_sold_day"] = ""
+    mod._g["tp_retry"] = {}
+    mod._g["tp_peak"] = {}
+    mod._g["tp_peak_meta"] = {}
+    mod._g["last_tp_info"] = ""
+    mod._g["stop_sold"] = set()
+
+
+_reset_tp()
+check("T19m 非时段止盈不跑",
+      mod._check_tp(_TickC(TICKS_TP), _env_tp(), TODAY, 1201, POSD2, [], SID2) == 0)
+check("T19m stop_watch 空不跑",
+      mod._check_tp(_TickC(TICKS_TP), _env_tp(stop_watch=[]), TODAY, 1000,
+                    POSD2, [], SID2) == 0)
+
+_reset_tp()
+place_calls[:] = []
+_log_tp_o = mod._log
+_log_tp = []
+mod._log = lambda m: _log_tp.append(str(m))
+mod._place = _place_ok
+try:
+    n = mod._check_tp(_TickC(TICKS_TP), _env_tp(), TODAY, 1000, POSD2, [], SID2)
+finally:
+    mod._log = _log_tp_o
+check("T19n live 下单 1 腿", n == 1 and len(place_calls) == 1, str(place_calls))
+check("T19n 成功记 tp_sold", "600000.SH" in mod._g["tp_sold"])
+check("T19n TP-ORDER 留痕", any("TP-ORDER" in x for x in _log_tp), str(_log_tp))
+
+_reset_tp()
+place_calls[:] = []
+_log_tp = []
+mod._log = lambda m: _log_tp.append(str(m))
+mod._place = lambda C, leg: (-1, 0.0, 11)
+try:
+    n = mod._check_tp(_TickC(TICKS_TP), _env_tp(), TODAY, 1000, POSD2, [], SID2)
+finally:
+    mod._log = _log_tp_o
+check("T19o ret!=0 不记 tp_sold（下轮重试）",
+      n == 1 and "600000.SH" not in mod._g["tp_sold"])
+check("T19o TP-RETRY 留痕", any("TP-RETRY" in x for x in _log_tp), str(_log_tp))
+
+_reset_tp()
+place_calls[:] = []
+mod._place = _place_ok
+n = mod._check_tp(_TickC(TICKS_TP), _env_tp(), TODAY, 1000, POSD2,
+                  [_Ord("600000.SH", TOK2 + "TP")], SID2)
+check("T19p 跨重启止盈去重（当日委托含 <token>T）", n == 0 and place_calls == [])
+
+_reset_tp()
+place_calls[:] = []
+mod._g["tp_sold_day"] = "20261028"
+n = mod._check_tp(_TickC(TICKS_TP), _env_tp(), TODAY, 1000, POSD2, [], SID2)
+check("T19q 跨日清零后可再触发", n == 1 and len(place_calls) == 1)
+
+_reset_tp()
+try:
+    r = mod._check_tp(_TickC(TICKS_TP, boom=True), _env_tp(), TODAY, 1000, POSD2, [], SID2)
+    ok = (r == 0)
+except Exception:
+    ok = False
+check("T19r tick 异常不冒泡返回 0", ok)
+
+# --- 19s/t handlebar 全流程：0 腿信封 + 止盈触发 / 止损优先 ---
+_SID19 = "g2-20261104-a1b2c3d4"
+_ENV19 = {
+    "schema": "p16.signal.v1",
+    "signal_id": _SID19,
+    "trade_date": "20261104",
+    "account_id": "67014907",
+    "orders": [],
+    "stop_watch": [
+        {"code": "600000.SH", "vol": 300, "cost": 10.0, "buy_date": "20261028",
+         "held_days": 5, "armed": True},
+    ],
+}
+_g19_snap = _copy18.deepcopy(mod._g)
+_fetch19o = mod.fetch
+_log19o = mod._log
+_place19o = mod._place
+_rep19o = mod._report_fills
+_dry19o = mod.DRY_RUN
+_log19 = []
+_place19 = []
+mod.fetch = lambda url, timeout: (_ENV19, None)
+mod._log = lambda m: _log19.append(str(m))
+mod._report_fills = lambda fills: None
+mod._place = lambda C, leg: (_place19.append(dict(leg)), (0, leg["price"], 11))[1]
+mod.DRY_RUN = False
+try:
+    mod._g["last_sid"] = None
+    mod._g["fills_seen"] = set()
+    mod._g["unattr_seen"] = set()
+    mod._g["pending_reports"] = []
+    mod._g["placed_sids"] = set()
+    mod._g["tp_sold"] = set()
+    mod._g["tp_sold_day"] = ""
+    mod._g["tp_retry"] = {}
+    mod._g["tp_peak"] = {}
+    mod._g["tp_peak_meta"] = {}
+    mod._g["stop_sold"] = set()
+    mod._g["stop_sold_day"] = ""
+    mod._g["last_poll"] = 0
+    mod.handlebar(_HBC(ticks={"600000.SH": {"lastPrice": 11.60, "high": 11.70}},
+                       positions=[_Pos("600000", "SH", 300, 300, 10.0)]))
+    check("T19s 0 腿信封下止盈照常触发",
+          len(_place19) == 1 and _place19[0]["action"] == "SELL"
+          and _place19[0]["uid"] == "a1b2c3d4TP", str(_place19))
+    check("T19s 不混入换仓腿", len(_place19) == 1)
+    check("T19s 止盈记 tp_sold", "600000.SH" in mod._g["tp_sold"])
+    check("T19s 0 腿也落 last_sid", mod._g.get("last_sid") == _SID19)
+    check("T19s TP-ORDER 留痕", any("TP-ORDER" in x for x in _log19), str(_log19))
+
+    # 同 tick 止损优先：价格 9.00 同时低于止损线，止盈线不成立 —— 只应出 ST 腿
+    _place19[:] = []
+    _log19[:] = []
+    mod._g["stop_sold"] = set()
+    mod._g["tp_sold"] = set()
+    mod._g["last_poll"] = 0
+    mod.handlebar(_HBC(ticks={"600000.SH": {"lastPrice": 9.00, "high": 9.10}},
+                       positions=[_Pos("600000", "SH", 300, 300, 10.0)]))
+    check("T19t 同 tick 只出止损腿",
+          len(_place19) == 1 and _place19[0]["uid"] == "a1b2c3d4ST", str(_place19))
+    check("T19t 止盈线不成立时不出 TP 腿",
+          not any(str(x.get("uid", "")).endswith("TP") for x in _place19), str(_place19))
+finally:
+    mod.fetch = _fetch19o
+    mod._log = _log19o
+    mod._place = _place19o
+    mod._report_fills = _rep19o
+    mod.DRY_RUN = _dry19o
+    mod._g.clear()
+    mod._g.update(_g19_snap)
+
 print("")
 if fails:
     print("FAILED %d: %s" % (len(fails), " | ".join(fails)))
