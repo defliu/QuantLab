@@ -134,6 +134,7 @@ def main():
     ap.add_argument("--start", default=None, help="起始日 YYYYmmdd（默认=本地最新日+1）")
     ap.add_argument("--end", default=None, help="结束日 YYYYmmdd（默认今天）")
     a = ap.parse_args()
+    log("启动 argv=%s" % (sys.argv[1:],))
 
     # 停机开关（编辑/排障期间用，AGENTS 硬规则；2026-11-12 P0 补）
     off = os.path.join(SWITCH_DIR, "refresh_daily_tushare_off")
@@ -158,6 +159,7 @@ def main():
         return 0
 
     frames = []
+    got_days = []
     for d in days:
         try:
             df = _fetch_day(pro, d)
@@ -168,6 +170,7 @@ def main():
             log("SKIP %s：Tushare 无数据" % d)
             continue
         frames.append(df)
+        got_days.append(d)
         log("OK %s rows=%d" % (d, len(df)))
         time.sleep(0.35)
     if not frames:
@@ -200,8 +203,12 @@ def main():
     import pyarrow.parquet as _pq
     _t = _pq.read_table(tmp, columns=["trade_date"])
     mx = pd.to_datetime(_t.column("trade_date").to_pandas()).max()
-    if mx < pd.Timestamp(days[-1]) and days[-1] <= time.strftime("%Y%m%d"):
-        log("校验失败：写后最大日期 %s < 期望 %s" % (mx.date(), days[-1]))
+    # 2026-11-19 T-20261119-001：校验锚从 days[-1] 改为「本次实际取到数据的最新交易日」。
+    # 旧逻辑在 01:00 跑时 days 恒含今天（尚未收盘/无数据、被 SKIP），days[-1] 永远大于实取日期，
+    # 校验必然失败 → 整批数据被丢弃 → 主库一旦滞后一天，01:00 的自动补数永远修不好
+    # （11-19 检修 A1「修复-重补主库」FAIL 的根因：11-18 数据取到了，却因期望 11-19 被删）。
+    if pd.isna(mx) or mx < pd.Timestamp(max(got_days)):
+        log("校验失败：写后最大日期 %s < 本次实取最新交易日 %s" % (mx, max(got_days)))
         os.remove(tmp)
         return 2
     os.replace(tmp, TARGET)
@@ -212,4 +219,23 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # 2026-11-19 T-20261119-001：未捕获异常必须留证。
+    # 11-18 17:40 的定时任务 3 秒退出 exit 1，因任务动作未配 stdout 重定向，traceback 彻底丢失，
+    # 只能靠「3 秒 vs 平时 59 秒」反推是 Python 异常。这里把 traceback 落到固定文件，
+    # 不依赖计划任务的启动方式（python.exe 直调 / cmd / pwsh 均可）。
+    try:
+        _rc = main()
+    except BaseException:
+        import traceback
+        _tb = traceback.format_exc()
+        _log_path = r"D:\QuantLab\logs\refresh_daily_tushare.err.log"
+        try:
+            os.makedirs(os.path.dirname(_log_path), exist_ok=True)
+            with open(_log_path, "a", encoding="utf-8") as _f:
+                _f.write("\n[%s] ==== CRASH argv=%s ====\n%s\n" % (
+                    time.strftime("%Y-%m-%d %H:%M:%S"), sys.argv[1:], _tb))
+        except Exception:
+            pass
+        print(_tb)
+        _rc = 1
+    sys.exit(_rc)

@@ -15,6 +15,14 @@ $proj = "D:\QuantLab\projects\Project_16_LightGBM股票大师"
 $log = Join-Path $proj "data\schedules\nightly_check_task.log"
 New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
 
+# 停机开关（AGENTS 硬规则：改被计划任务调用的脚本前先落开关；2026-11-19 补）
+# 存在即整轮跳过，exit 0；改脚本/排障期间落这个文件，改完删掉再看下一槽日志。
+$stopSwitch = Join-Path $proj "data\schedules\nightly_check_off"
+if (Test-Path $stopSwitch) {
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] !! 停机开关存在（$stopSwitch），本轮跳过" -Encoding UTF8
+    exit 0
+}
+
 # Python 探测（与 run_scheduled.ps1 Get-GoodPy 同口径：需带 numpy/lightgbm）
 # T-20261012-001：候选顺序修正，与 run_scheduled.ps1 同批修复。原候选只有
 # `Get-Command python`（本机=WindowsApps 商店 stub，exit 9009）与 $FALLBACK_PY
@@ -44,4 +52,15 @@ Add-Content -Path $log -Value "[$ts] ==== 夜间检修开始（fix 开启）====
 & $py -u (Join-Path $proj "scripts\nightly_check.py") --fix *>> $log
 $rc = $LASTEXITCODE
 Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] nightly_check exit=$rc（非 0 = 有 FAIL 项）" -Encoding UTF8
+
+# 2026-11-19：TRAE 面板退役后 01:00 晨报/飞书推送断链（data/real/盘前就绪晨报_*.md 停在 10-28），
+# 迁到脚本层：读本轮检修报告 → 写晨报 md → 推一张飞书卡。推送失败不改变检修任务退出码。
+$reportScript = Join-Path $proj "scripts\nightly_report.py"
+if (Test-Path $reportScript) {
+    & $py -u $reportScript *>> $log
+    $rcReport = $LASTEXITCODE
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] nightly_report exit=$rcReport（0=已推/已跳过，非 0 见日志）" -Encoding UTF8
+} else {
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] !! nightly_report.py 缺失，本轮跳过晨报推送" -Encoding UTF8
+}
 exit $rc

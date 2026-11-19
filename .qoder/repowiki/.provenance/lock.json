@@ -1087,9 +1087,9 @@
       "size": 6245
     },
     "zh/content/数据源与基础设施/数据源优先级与降级链.md": {
-      "mtime": 1790016110,
-      "sha256": "068105ec8dab88f80d21126a9e5156fdc44e329e35657df1dfa662cf25eef80e",
-      "size": 12505
+      "mtime": 1795056985,
+      "sha256": "1fb901de247fc9e1fa4fe65ac445d67400a55139737e5ba757613367fd1dd0d4",
+      "size": 13762
     },
     "zh/content/最佳实践与案例/踩坑案例集.md": {
       "mtime": 1793636195,
@@ -1112,9 +1112,9 @@
       "size": 33202
     },
     "zh/content/部署与运维/环境搭建与部署配置.md": {
-      "mtime": 1794561591,
-      "sha256": "dd9805cc072b20d23b3d040091b744daa5127dee319e22d7a44521a7ccc34545",
-      "size": 83794
+      "mtime": 1795056985,
+      "sha256": "4c3428fc93453d75aa3ce09023bab9340beca3295e045ed0da28cb784fc9d311",
+      "size": 85499
     },
     "zh/content/项目概述/系统架构设计/因子框架设计/FactorBase基类体系.md": {
       "mtime": 1787907362,
@@ -1193,9 +1193,9 @@
     }
   },
   "last_append": {
-    "at": "2026-11-17T10:42:21",
+    "at": "2026-11-19T10:56:25",
     "drift_forced": false,
-    "file": "zh/content/知识库导航.md"
+    "file": "zh/content/数据源与基础设施/数据源优先级与降级链.md"
   },
   "root": "repowiki",
   "schema": 1,
