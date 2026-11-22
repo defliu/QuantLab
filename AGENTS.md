@@ -51,6 +51,11 @@
 
 ## 5. QMT 红线 / 下单方式
 
+- **★★★ 交易数据永久保存（最高红线，任何人不得触碰，2026-11-22 诚哥立）**：交易数据是策略证据链与对账的真相源，**只增不删、只追加不改写**。
+  - **范围（含但不限于）**：V13 账本 `projects/Project_16_LightGBM股票大师/data/qmt_trade_log.csv`；G2 账本 `D:/QMT_POOL/g2_bridge/g2_trade_log.csv`；G2 成交明细 `D:/QMT_POOL/g2_bridge/state/fills_*.json`；沙箱自闭环账本 `D:/QMT_POOL/g2_sbx_selfcontained/`；计划与执行归档 `data/rebalance_v13/`、`data/rebalance_g2/`（含 `sbx/`）；`data/real/` 下的成交 / 持仓 / 对账 / 前向产物（`paper_forward_*.csv`、`positions_qmt_*.json`、`reconcile_*`、`sold_forward_*` 等）；资金账本 `data/strategy_capital.json`、`D:/QMT_POOL/g2_bridge/g2_strategy_capital.json`；客户端 `userdata/log/` 下的委托回报与成交日志（`XtClient_<date>.log`、`XtClient_FormulaOutput_<date>.log`）；夜间闭环报告 `results/qmt_nightly/`。
+  - **禁止**：删除、truncate、覆盖重写、用新文件替换旧文件、`git rm --cached` 取消跟踪、加入 `.gitignore` 排除、批量清理或归档出库、任何以腾空间为由的迁移删除。清理类任务（`workspace_hygiene_check.py`、备份轮转、E 盘/网盘清理等）必须先在代码里显式排除上述路径并加回归。
+  - **允许**：只读访问、追加写、复制备份。确需迁移只准「复制 → 校验（行数 + sha256）→ 原件保留在原路径」，禁止先移后删；迁移后旧路径必须仍可读。
+  - **事故处置**：误删 / 覆盖 / 损坏按 P0 处理——立即停手并上报诚哥，从备份恢复后核对行数与 sha256；恢复核对通过前不得继续任何写账本动作，也不得让定时链继续跑批。
 - 两台模拟客户端简称固定：**主号** `67014907` / `D:\国金QMT交易端模拟` / 跑 P16 V1.3 与 G2，优先优雅重启、动前备份；**沙箱** `70180771` / `D:\QMT交易端模拟` / 纯验证目标，可任意重启 / 升级 / 重置。**主号 / 沙箱都是模拟盘**；**交易版** `D:\国金证券QMT交易端` 是真钱账户。
 - **交易版绝对禁止触碰**：不启动、不重启、不杀进程、不写 / 不覆盖其目录下任何文件、不读其配置与凭据、不纳入任何扫描或部署脚本。记法：交易版才是真钱账户，一根手指都别碰。任何 `--qmt-dir`、任何按 `ExecutablePath` 过滤进程的脚本都必须显式排除该路径。
 - 凭据在 Windows 凭据管理器（主号 `QMT_PROD_67014907`、沙箱 `QMT_TEST_70180771`），禁止写入仓库 / 文档 / 日志。
