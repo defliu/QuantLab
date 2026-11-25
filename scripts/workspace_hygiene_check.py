@@ -12,6 +12,7 @@
      （P3 已把零引用探针归档 oneoff/，这里监控是否又堆回来；有引用的保留原位属正常）。
   H3 P16 根 _tmp_* 临时探针：超过阈值即回潮（P4 已清，保留有引用的 _tmp_g2check.py）。
   H4 备份磁盘占用：全仓 *.bak_* 文件总字节（P0 磁盘事故的根因监控）。
+     ★ 只统计**红线外**备份（面板 / 派生数据）；红线内交易数据备份单列为 H4b 信息项，永不清理。
   H5 scripts/oneoff/ 归档规模：信息项（归档区增长，不告警）。
 
 用法：
@@ -57,15 +58,95 @@ ROOT_PY_WHITELIST = {
 # 硬阈值
 TH_ROOT_STRAY = 0        # H1：根散落 > 0 即告警
 TH_P16_TMP = 5           # H3：P16 根 _tmp_* > 5 即告警
-# H4：*.bak_* 总量 > 10 GiB 即告警。
+# H4：*.bak_* 总量 > 10 GiB 即告警（**仅红线外**；红线内交易数据备份不计入，见 is_redline）。
 # 阈值依据：P0 轮转（refresh_panel_enh.BAK_KEEP=3）后，面板备份稳态 ≈ 5.4 GiB
 #   = 3 个纯时间戳 enh 备份（~780MB×3）+ 4 个命名锚点（vintage0822 / v2·v3·merged 的 20261031，
 #     轮转有意保留作回滚里程碑）。这是「设计内稳态」，不该告警。
 #   P0 事故形态是 38 个 bak 堆 16.6 GB（轮转缺失）→ 10 GiB 阈值卡在稳态与事故之间，只抓真回潮。
+# 2026-11-25 实测：红线外 70 个 / 5.38 GiB；红线内 34 个 / 0.31 MiB（全部为账本与计划快照）。
 TH_BAK_BYTES = 10 * 1024 ** 3
 
 PROBE_PREFIXES = ("_probe_", "_audit_", "_diag_")
 SKIP_DIRS = {"__pycache__", ".venv", "venv", "node_modules", ".git"}
+
+# ★ AGENTS.md §5 最高红线「交易数据永久保存」（2026-11-22 立）：
+#   红线路径下的 *.bak_* 是交易数据的**历史快照**（账本备份、计划被覆盖前的留档），
+#   属证据链的一部分，**不得计入任何「可清理量」**，也不得出现在告警口径里。
+#   2026-11-25 补：此前 H4 全仓通配把 34 个交易数据备份（0.31 MiB）与面板行情备份混在一起，
+#   推送文案还写「备份超阈值按 P0 轮转/清理」，与红线直接冲突。
+#   现在 H4 只统计**红线外**的备份（面板 / 派生数据，可轮转）；红线内单列成信息项。
+REDLINE_DIRS = tuple(
+    os.path.join(P16_REL, p).replace("/", os.sep).lower()
+    for p in ("data/rebalance_v13", "data/rebalance_g2", "data/real", "results/qmt_nightly")
+)
+REDLINE_FILES = tuple(
+    os.path.join(P16_REL, p).replace("/", os.sep).lower()
+    for p in ("data/qmt_trade_log.csv", "data/strategy_capital.json")
+)
+
+
+def is_redline(rel_path):
+    """相对仓库根的路径是否落在交易数据红线内（大小写不敏感）。
+
+    目录按「目录+分隔符」前缀比对，避免 `data/rebalance_g2` 误吞 `data/rebalance_g2_ens`；
+    文件按「全名」或「全名.」前缀比对，覆盖 `qmt_trade_log.csv.bak_*` 这类备份命名。
+    """
+    r = os.path.normpath(rel_path).replace("/", os.sep).lower()
+    for d in REDLINE_DIRS:
+        if r == d or r.startswith(d + os.sep):
+            return True
+    for f in REDLINE_FILES:
+        if r == f or r.startswith(f + "."):
+            return True
+    return False
+
+
+def _scan_baks(root):
+    """一次遍历，把 *.bak_* 拆成「可清理桶」与「红线桶」。
+
+    返回 (clean, red)：各为 (total_bytes, count, biggest[:10])。
+    biggest 元素是 (size, relpath)，按 size 降序。
+    """
+    clean_total = clean_count = 0
+    red_total = red_count = 0
+    clean_top = []
+    red_top = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for fn in filenames:
+            if ".bak_" not in fn:
+                continue
+            fp = os.path.join(dirpath, fn)
+            try:
+                sz = os.path.getsize(fp)
+            except OSError:
+                continue
+            rel = os.path.relpath(fp, root)
+            if is_redline(rel):
+                red_total += sz
+                red_count += 1
+                red_top.append((sz, rel))
+            else:
+                clean_total += sz
+                clean_count += 1
+                clean_top.append((sz, rel))
+    clean_top.sort(reverse=True)
+    red_top.sort(reverse=True)
+    return (clean_total, clean_count, clean_top[:10]), (red_total, red_count, red_top[:10])
+
+
+def h4_bak_bytes(root):
+    """H4：**红线外** *.bak_* 文件总字节 + 计数（跳过 SKIP_DIRS）。
+
+    红线内（交易数据）备份不计入本口径，见 h4_redline_bak()。
+    """
+    total, count, biggest = _scan_baks(root)[0]
+    return total, count, biggest
+
+
+def h4_redline_bak(root):
+    """红线内交易数据备份（信息项，永不清理）：返回 (总字节, 计数, top10)。"""
+    return _scan_baks(root)[1]
 
 
 def _root_files(root):
@@ -115,27 +196,6 @@ def h3_p16_tmp(root):
     return out
 
 
-def h4_bak_bytes(root):
-    """H4：全仓 *.bak_* 文件总字节 + 计数（跳过 SKIP_DIRS）。"""
-    total = 0
-    count = 0
-    biggest = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-        for fn in filenames:
-            if ".bak_" in fn:
-                fp = os.path.join(dirpath, fn)
-                try:
-                    sz = os.path.getsize(fp)
-                except OSError:
-                    continue
-                total += sz
-                count += 1
-                biggest.append((sz, os.path.relpath(fp, root)))
-    biggest.sort(reverse=True)
-    return total, count, biggest[:10]
-
-
 def h5_oneoff_count(root):
     """H5：scripts/oneoff/ 归档文件数（信息项）。"""
     odir = os.path.join(root, "scripts", "oneoff")
@@ -150,6 +210,7 @@ def collect(root):
     probes = h2_scripts_probes(root)
     tmp = h3_p16_tmp(root)
     bak_bytes, bak_count, bak_top = h4_bak_bytes(root)
+    red_bytes, red_count, red_top = h4_redline_bak(root)
     oneoff = h5_oneoff_count(root)
     alerts = []
     if len(stray) > TH_ROOT_STRAY:
@@ -157,7 +218,8 @@ def collect(root):
     if len(tmp) > TH_P16_TMP:
         alerts.append("H3 P16 根 _tmp_* 探针 %d 个（> %d）" % (len(tmp), TH_P16_TMP))
     if bak_bytes > TH_BAK_BYTES:
-        alerts.append("H4 *.bak_* 备份总量 %.2f GiB（> %.0f GiB）" % (bak_bytes / 1024 ** 3, TH_BAK_BYTES / 1024 ** 3))
+        alerts.append("H4 *.bak_* 备份总量 %.2f GiB（> %.0f GiB）"
+                      % (bak_bytes / 1024 ** 3, TH_BAK_BYTES / 1024 ** 3))
     return {
         "root": root,
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -167,6 +229,9 @@ def collect(root):
         "h4_bak_bytes": bak_bytes,
         "h4_bak_count": bak_count,
         "h4_bak_top": bak_top,
+        "h4_redline_bak_bytes": red_bytes,
+        "h4_redline_bak_count": red_count,
+        "h4_redline_bak_top": red_top,
         "h5_oneoff_count": oneoff,
         "alerts": alerts,
         "clean": not alerts,
@@ -199,10 +264,16 @@ def render_report(d):
     for n in d["h3_p16_tmp"]:
         L.append("  - `%s`" % n)
     L.append("")
-    L.append("## H4 *.bak_* 备份磁盘占用（阈值 > %.0f GiB）" % (TH_BAK_BYTES / 1024 ** 3))
+    L.append("## H4 *.bak_* 备份磁盘占用（阈值 > %.0f GiB，**仅红线外**）" % (TH_BAK_BYTES / 1024 ** 3))
     L.append("- 总量：%.2f GiB（%d 个文件）" % (d["h4_bak_bytes"] / 1024 ** 3, d["h4_bak_count"]))
     for sz, rel in d["h4_bak_top"]:
         L.append("  - %.1f MiB  `%s`" % (sz / 1024 ** 2, rel))
+    L.append("")
+    L.append("## H4b 红线内交易数据备份（信息项，**永久保存，禁止清理**）")
+    L.append("- 总量：%.2f MiB（%d 个文件）；依据 `AGENTS.md` §5 最高红线" % (
+        d["h4_redline_bak_bytes"] / 1024 ** 2, d["h4_redline_bak_count"]))
+    for sz, rel in d["h4_redline_bak_top"]:
+        L.append("  - %.1f KiB  `%s`" % (sz / 1024, rel))
     L.append("")
     L.append("## H5 scripts/oneoff/ 归档规模（信息项）")
     L.append("- 文件数：%d" % d["h5_oneoff_count"])
@@ -216,7 +287,12 @@ def push_alert(d, push_script):
     for a in d["alerts"]:
         body_lines.append("- " + a)
     body_lines += ["", "详见报告。处理口径：新报告进 docs/reports/，新探针进 scripts/oneoff/，"
-                       "备份超阈值按 P0 轮转/清理（删除前需拍板）。"]
+                       "备份超阈值只轮转**红线外**（面板 / 派生数据）备份，删除前需拍板。",
+                   "",
+                   "★ 红线提示：`data/rebalance_v13`、`data/rebalance_g2`、`data/real`、"
+                   "`results/qmt_nightly`、`qmt_trade_log.csv`、`strategy_capital.json` 下的"
+                   "任何文件（含 .bak_*）属「交易数据永久保存」最高红线，**禁止删除 / 覆盖 / 清理**，"
+                   "本次统计已将其排除在可清理量之外。"]
     body = "\n".join(body_lines)
     tmp = os.path.join(os.environ.get("TEMP", "."), "hygiene_alert_body.txt")
     try:

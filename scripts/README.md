@@ -139,15 +139,21 @@ P3 经全仓引用索引（4095 个追踪文本文件扫描）+ 计划任务核�
 | H1 | 仓库根散落的 `.md`/`.py`（不在白名单） | `TH_ROOT_STRAY=0` | 根白名单见脚本 `ROOT_MD_WHITELIST`/`ROOT_PY_WHITELIST`；新报告应进 `docs/reports/`，新脚本进对应目录 |
 | H2 | `scripts/` 根 `_probe_*`/`_audit_*`/`_diag_*` | 仅信息项 | 有引用探针按第八节保留原位，不报警；新探针进 `oneoff/` |
 | H3 | P16 根 `_tmp_*` 临时脚本 | `TH_P16_TMP=5` | 超 5 个提醒清理（零引用者删，有引用者留） |
-| H4 | 全仓 `*.bak_*` 备份总字节 | `TH_BAK_BYTES=10 GiB` | 稳态≈5.4 GiB（3 个 enh 轮转备份 + 4 个命名锚点），P0 事故=16.6 GB；10 GiB 卡在两者之间 |
+| H4 | 全仓 `*.bak_*` 备份总字节（**仅红线外**） | `TH_BAK_BYTES=10 GiB` | 稳态≈5.4 GiB（3 个 enh 轮转备份 + 4 个命名锚点），P0 事故=16.6 GB；10 GiB 卡在两者之间。**红线内交易数据备份不计入**（2026-11-25 起） |
+| H4b | 红线内交易数据备份（信息项） | 永不清理 | `data/rebalance_v13` / `data/rebalance_g2` / `data/real` / `results/qmt_nightly` / `qmt_trade_log.csv*` / `strategy_capital.json*`；依据 `AGENTS.md` §5 最高红线 |
 | H5 | `scripts/oneoff/` 归档探针数 | 仅信息项 | 增长趋势参考，不报警 |
+
+> **★ 红线约束（AGENTS.md §5，2026-11-22 立）**：交易数据永久保存。H4 只对**红线外**备份告警；
+> 红线内 `.bak_*` 单列 H4b 且永不进「可清理量」。改本脚本前必读 `is_redline()` 与 `_scan_baks()`，
+> 任何新增清理 / 轮转 / 归档逻辑都必须先排除红线路径并补回归（`_test_workspace_hygiene.py::t_h4_redline`）。
+> 2026-11-25 实测：红线外 70 个 / 5.38 GiB，红线内 34 个 / 0.31 MiB。
 
 - **任务**：`Quant_Workspace_Hygiene_Monthly`（每 4 周周六 09:00，S4U+Highest，周末零交易并发）。
   注册/撤销：`register_workspace_hygiene_task.ps1`（ASCII-only，`-Unregister` 撤销，`-WeeksInterval`/`-DayOfWeek`/`-At` 可调）。
   ⚠️ 本机 `New-ScheduledTaskTrigger` **无 `-Monthly` 参数**，CIM `MSFT_TaskMonthlyTrigger` 的 `MonthOfYear` 转换脆弱，故用 `-Weekly -WeeksInterval 4` 近似月度。
 - **退出码**：0=干净；1=有告警（H1>0 / H3>5 / H4>10 GiB 任一）。`--push` 仅在非干净时推卡。
 - **手动跑**：`python scripts/workspace_hygiene_check.py --out data/cache/hygiene_now.md`（不加 `--push` 即只扫不推）。
-- **回归**：`_test_workspace_hygiene.py`（42 项，含只读性 before/after 快照比对、推送桩不推真卡、真实退出码）。
+- **回归**：`_test_workspace_hygiene.py`（67 项，含只读性 before/after 快照比对、推送桩不推真卡、真实退出码、红线排除矩阵）。
 - **未落地（待拍板）**：根白名单写进 `.gitignore`（属「git 追踪策略」变更，计划标注需诚哥确认）；当前白名单只在扫描器内生效，不阻止 git 追踪新散落文件。
 
 ## 移动规则（防复发）

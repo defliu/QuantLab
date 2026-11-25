@@ -220,6 +220,98 @@ def t_push_stub():
         shutil.rmtree(root, ignore_errors=True)
 
 
+def t_h4_redline():
+    print("H4 红线内交易数据备份排除（AGENTS.md §5）")
+    root = _mkroot()
+    try:
+        p16 = os.path.join(root, H.P16_REL)
+        # 红线外：面板备份（应计入 H4 可清理量）
+        _write(os.path.join(p16, "data", "feature_panel_v3.parquet.bak_20261101"), "P" * 3000)
+        # 红线内：账本备份 / 计划备份 / 前向产物备份 / 夜间报告（应全部排除）
+        _write(os.path.join(p16, "data", "qmt_trade_log.csv.bak_hub_20261125"), "L" * 100)
+        _write(os.path.join(p16, "data", "rebalance_v13", "rebalance_v13_20261030.plan.json.bak_overwritten"), "J" * 100)
+        _write(os.path.join(p16, "data", "rebalance_g2", "sbx", "rebalance_g2_20261125.json.bak_x"), "S" * 100)
+        _write(os.path.join(p16, "data", "real", "paper_forward_live.csv.bak_caliber"), "F" * 100)
+        _write(os.path.join(p16, "results", "qmt_nightly", "latest.json.bak_20261101"), "N" * 100)
+        _write(os.path.join(p16, "data", "strategy_capital.json.bak_pre_stamp"), "C" * 100)
+
+        clean_bytes, clean_count, _ = H.h4_bak_bytes(root)
+        red_bytes, red_count, _ = H.h4_redline_bak(root)
+        ck("红线外面板备份计入 H4", clean_bytes == 3000 and clean_count == 1)
+        ck("红线内 6 个备份全部排除", red_count == 6 and red_bytes == 600)
+        ck("H4 与红线桶互不重叠", clean_bytes + red_bytes == 3600)
+
+        # 告警只由红线外驱动：把阈值压到红线内总量以下，红线内仍不告警
+        old = H.TH_BAK_BYTES
+        H.TH_BAK_BYTES = 2000
+        try:
+            d = H.collect(root)
+            ck("红线外 3000B > 阈值 2000B → 告警", any(a.startswith("H4 ") for a in d["alerts"]))
+            ck("告警文案不提红线内", "红线" not in "".join(a for a in d["alerts"] if a.startswith("H4 ")))
+            ck("collect 暴露 h4_redline_bak_bytes", d["h4_redline_bak_bytes"] == 600)
+        finally:
+            H.TH_BAK_BYTES = old
+
+        # 只剩红线内备份时，H4 应为 0 且不告警（红线内永不进可清理口径）
+        os.remove(os.path.join(p16, "data", "feature_panel_v3.parquet.bak_20261101"))
+        ck("仅剩红线内备份 → H4 为 0", H.h4_bak_bytes(root)[:2] == (0, 0))
+        ck("仅剩红线内备份 → 不告警", not any(a.startswith("H4 ") for a in H.collect(root)["alerts"]))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def t_redline_matcher():
+    print("is_redline 路径匹配边界")
+    R = lambda p: H.is_redline(os.path.join(H.P16_REL, p.replace("/", os.sep)))
+    ck("rebalance_v13 计划备份 → 红线内", R("data/rebalance_v13/rebalance_v13_20261030.plan.json.bak_x"))
+    ck("rebalance_g2/sbx → 红线内", R("data/rebalance_g2/sbx/rebalance_g2_20261125.json"))
+    ck("rebalance_g2_ens 不被 rebalance_g2 误吞", R("data/rebalance_g2_ens/g2_ens_hold_dates.json.bak_x") is False)
+    ck("data/real 前向产物 → 红线内", R("data/real/paper_forward_live.csv"))
+    ck("results/qmt_nightly → 红线内", R("results/qmt_nightly/latest.json"))
+    ck("qmt_trade_log.csv 本体 → 红线内", R("data/qmt_trade_log.csv"))
+    ck("qmt_trade_log.csv.bak_* → 红线内", R("data/qmt_trade_log.csv.bak_hub_20261125"))
+    ck("qmt_trade_log.csvX 不误判", R("data/qmt_trade_log.csvX") is False)
+    ck("strategy_capital.json → 红线内", R("data/strategy_capital.json"))
+    ck("面板 parquet → 红线外", R("data/feature_panel_v3.parquet.bak_x") is False)
+    ck("大小写不敏感", H.is_redline(os.path.join(H.P16_REL, "DATA", "REAL", "x.csv")))
+
+
+def t_render_redline():
+    print("报告含 H4b 红线段落")
+    root = _mkroot()
+    try:
+        _write(os.path.join(root, H.P16_REL, "data", "qmt_trade_log.csv.bak_x"), "L" * 100)
+        txt = "\n".join(H.render_report(H.collect(root)))
+        ck("报告含 H4b 段落", "H4b 红线内交易数据备份" in txt)
+        ck("H4b 标注禁止清理", "禁止清理" in txt)
+        ck("H4 标题标注仅红线外", "仅红线外" in txt)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def t_push_redline_text():
+    print("push 文案含红线提示")
+    root = _mkroot()
+    try:
+        stub = os.path.join(root, "stub_push.py")
+        marker = os.path.join(root, "pushed.txt")
+        _write(stub,
+               "import sys\n"
+               "bf=sys.argv[sys.argv.index('--body-file')+1]\n"
+               "open(r'%s','w',encoding='utf-8').write(open(bf,encoding='utf-8').read())\n"
+               "sys.exit(0)\n" % marker)
+        d = H.collect(root)
+        d["alerts"] = ["H4 测试"]
+        d["clean"] = False
+        H.push_alert(d, stub)
+        body = open(marker, encoding="utf-8").read()
+        ck("文案只说轮转红线外备份", "只轮转**红线外**" in body)
+        ck("文案禁止删除红线数据", "禁止删除 / 覆盖 / 清理" in body)
+        ck("文案不再说「按 P0 轮转/清理」", "按 P0 轮转/清理" not in body)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def t_readonly():
     print("只读零副作用")
     root = _mkroot()
@@ -245,7 +337,9 @@ def t_readonly():
 
 
 def main():
-    for t in (t_h1, t_h2, t_h3, t_h4, t_collect_clean, t_render, t_main_exit, t_push_stub, t_readonly):
+    for t in (t_h1, t_h2, t_h3, t_h4, t_h4_redline, t_redline_matcher,
+              t_render_redline, t_push_redline_text,
+              t_collect_clean, t_render, t_main_exit, t_push_stub, t_readonly):
         t()
     print("=" * 60)
     print("PASS=%d FAIL=%d" % (PASS, FAIL))

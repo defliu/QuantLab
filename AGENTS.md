@@ -34,7 +34,7 @@
 - 最终提交只 stage 本批次自己的文件；其他会话的 P16 / P23 / P22 runtime churn 不得 stage 或回滚。
 - `.gitignore` 根目录 `/*.md` 与 `/*.py` 白名单只拦未来未跟踪散落；现存 8 个根 `.md` 与 6 个根 `.py` 用 `!` 例外放行。规则不影响已跟踪文件；禁止 `git rm --cached` 批量去追踪证据链。
 - 根目录新报告进 `docs/reports/`，一次性探针进 `scripts/oneoff/`，规则长文进 `docs/rules/`，看板历史进 `docs/board/`。`!docs/reports/` 必须保留，否则既有 `reports/` 通配会误伤。
-- 防复发扫描器 `scripts/workspace_hygiene_check.py` 是标准库只读脚本，退出码 0 clean / 1 alert；`--push` 必须显式传才推飞书，`--json` 是布尔 flag。月度任务 `Quant_Workspace_Hygiene_Monthly`（每 4 周周六 09:00，S4U + Highest，pythonw + `run_hidden.py` 零窗口）已实跑 rc=0；阈值 `TH_ROOT_STRAY=0` / `TH_P16_TMP=5` / `TH_BAK_BYTES=10GiB`。
+- 防复发扫描器 `scripts/workspace_hygiene_check.py` 是标准库只读脚本，退出码 0 clean / 1 alert；`--push` 必须显式传才推飞书，`--json` 是布尔 flag。月度任务 `Quant_Workspace_Hygiene_Monthly`（每 4 周周六 09:00，S4U + Highest，pythonw + `run_hidden.py` 零窗口）已实跑 rc=0；阈值 `TH_ROOT_STRAY=0` / `TH_P16_TMP=5` / `TH_BAK_BYTES=10GiB`。**H4 只统计红线外备份**（`is_redline()` 排除 §5 交易数据路径，红线内单列 H4b 永不清理，2026-11-25 加）；`qmt_nightly_deploy.ps1` 的 60 天报告清理腿已按 §5 拆除，`results/qmt_nightly/` 永不删除。
 - P16 `data/` 运行态 ignore 只允许精确拦未来未跟踪 churn；不忽略整目录，不 broad wildcard，不 untrack 已跟踪证据，不 stage / rollback 其他会话文件。
 
 ## 4. 数据、因子、回测与验证

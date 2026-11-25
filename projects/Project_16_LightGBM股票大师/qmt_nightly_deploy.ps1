@@ -28,17 +28,13 @@ $ts = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
 $mode = if ($Rehearsal) { "演练：不重启" } else { "构建+部署+重启" }
 Add-Content -Path $log -Value "[$ts] ==== QMT 夜间闭环（$mode）开始 ====" -Encoding UTF8
 
-# ---- 报告留存清理：只留最近 60 天（md/json 同名，逐对删）----
-# 放在登录前置闸**之前**：清理与部署无关，券商登录长时间不恢复时每轮都 WAIT 退出，
-# 若放在闸后就再也不会执行，过期报告会一直堆下去。
-if (Test-Path $reportDir) {
-    $cut = (Get-Date).AddDays(-60)
-    Get-ChildItem -Path $reportDir -Filter "*.md" -File | Where-Object { $_.LastWriteTime -lt $cut } | ForEach-Object {
-        $base = $_.FullName.Substring(0, $_.FullName.Length - 3)
-        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath ($base + ".json") -Force -ErrorAction SilentlyContinue
-    }
-}
+# ---- 报告留存：**永不删除**（2026-11-25 按 AGENTS.md §5 最高红线拆除 60 天清理腿）----
+# 红线原文：「交易数据永久保存……只增不删」，`results/qmt_nightly/` 在范围内明确列名。
+# 原实现（2026-10-28 起）每晚在这里删 60 天前的 md/json 同名对，与新红线直接冲突；
+# 红线 2026-11-22 立，实测本目录 131 个文件合计仅 0.2 MiB（均 1.7 KiB/个），
+# 即便按每日 3~4 份增长，十年也不过十几 MiB —— 从来没有磁盘压力，清理腿纯属多余。
+# ★ 任何人不得在此重新加删除 / 截断 / 覆盖 / 归档出库逻辑；确需腾空间请先读 AGENTS.md §5。
+#   报告目录的只读访问与追加写不受限。
 
 # ---- 登录前置闸（2026-10-29 立，T-20261029-002）----
 # 客户端没登录券商账号时 handlebar 永不触发 ⇒ 本轮部署必然回读不到 BUILD_TAG，
