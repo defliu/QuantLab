@@ -129,11 +129,14 @@ def _valid_files():
     }
 
 
-def _run_isolated(argv, files, calendar, today, clock=None, send_ok=True):
+def _run_isolated(argv, files, calendar, today, clock=None, send_ok=True, empty_markers=(),
+                  unscanned_markers=()):
     """在临时 REAL/SCHED/CAL 下调用 main()。
 
     返回 (rc, stdout, pushed_cards, sched_files)。sched_files 是退出前抓取的
     SCHED 目录快照（临时目录随后删除），用于断言「正文已落盘」。
+    empty_markers: 空仓留痕日期列表（YYYYMMDD），落在隔离的 EMPTY_DIR 下（scanned=true）。
+    unscanned_markers: 同上，但 scanned=false（表示该臂当天根本没扫）。
     """
     root = tempfile.mkdtemp(prefix="p16fwd_")
     real = os.path.join(root, "real")
@@ -149,12 +152,26 @@ def _run_isolated(argv, files, calendar, today, clock=None, send_ok=True):
     pushed = []
     sched_files = {}
     saved_real, saved_sched, saved_cal = R.REAL, R.SCHED, R.CAL
+    saved_empty = getattr(R, "EMPTY_DIR", None)
     saved_today, saved_time = R._today, R.time
     saved_send, saved_argv = R.QC.send_lark_card, list(sys.argv)
     saved_src_tag = os.environ.get("LARK_SRC_TAG")  # main() 会 setdefault，退出时还原
     buf = io.StringIO()
     try:
         R.REAL, R.SCHED, R.CAL = real, sched, cal
+        # 2026-11-25：空仓留痕目录也必须隔离。否则 empty_marker_date() 会读到**真实生产**
+        # data/selections/g2/ 下的 _g2_empty_*.json，一旦生产有空仓留痕，这些用例的
+        # 「候选过期」告警措辞就会随生产状态漂移（测试污染）。
+        if saved_empty is not None:
+            empty = os.path.join(root, "empty")
+            os.makedirs(empty)
+            for d in empty_markers:
+                _write(os.path.join(empty, "_g2_empty_%s.json" % d),
+                       '{"date": "%s", "reason": "redline", "scanned": true}\n' % d)
+            for d in unscanned_markers:
+                _write(os.path.join(empty, "_g2_empty_%s.json" % d),
+                       '{"date": "%s", "reason": "main_arm_skipped_ensemble", "scanned": false}\n' % d)
+            R.EMPTY_DIR = empty
         R._today = lambda: today
         if clock is not None:
             R.time = clock
@@ -166,6 +183,8 @@ def _run_isolated(argv, files, calendar, today, clock=None, send_ok=True):
         # 先还原全局，再做快照/清理：快照要读目录，若目录不可读（被外部清理等），
         # 还原绝不能因此被跳过，否则桩会泄漏到后续用例。
         R.REAL, R.SCHED, R.CAL = saved_real, saved_sched, saved_cal
+        if saved_empty is not None:
+            R.EMPTY_DIR = saved_empty
         R._today, R.time = saved_today, saved_time
         R.QC.send_lark_card = saved_send
         sys.argv = saved_argv
@@ -363,6 +382,47 @@ def main():
     ok("rc2.cand_lag_pushed", len(pushed) == 1, "pushed=%d" % len(pushed))
     ok("rc2.cand_lag_hint", "纸面前向候选停在 2026-10-23" in body)
     ok("rc2.cand_lag_sessions", "滞后 1 个交易日" in body)
+
+    # ⑤b2 候选落后 + 上一交易日有空仓留痕 ⇒ 措辞改为「G2 空仓至 …（非生成链断更）」
+    # 2026-11-25 立：G2 连续空仓（红线全池不通过）不落候选 CSV，下游必须能区分
+    # 「扫过了没票」与「根本没扫」，否则每天误报断更。
+    files = _valid_files()
+    files["paper_forward_live.csv"] = "date,source\n2026-10-23,forward\n"
+    rc, out, pushed, _ = _run_isolated(
+        ["--date", FIX_COMPACT], files,
+        [FIX_PREV, FIX_DATE, "2026-11-02"], datetime.date(2026, 10, 30),
+        empty_markers=["20261029"])
+    body = _card_body(pushed)
+    ok("rc2.empty_marker_rc", rc == 2, "rc=%s" % rc)
+    ok("rc2.empty_marker_hint", "G2 空仓至 2026-10-29" in body, body[-300:])
+    ok("rc2.empty_marker_not_break", "非生成链断更" in body)
+    ok("rc2.empty_marker_no_stale_warn", "纸面前向候选停在" not in body)
+    # 设计内滞后仍须如实报出，不能被「合法空仓」抹掉
+    ok("rc2.empty_marker_keeps_lag", "滞后 1 个交易日" in body)
+
+    # ⑤b3 留痕早于应到交易日 ⇒ 不能消歧，保持原断更告警
+    files = _valid_files()
+    files["paper_forward_live.csv"] = "date,source\n2026-10-23,forward\n"
+    rc, out, pushed, _ = _run_isolated(
+        ["--date", FIX_COMPACT], files,
+        [FIX_PREV, FIX_DATE, "2026-11-02"], datetime.date(2026, 10, 30),
+        empty_markers=["20261022"])
+    body = _card_body(pushed)
+    ok("rc2.empty_old_rc", rc == 2, "rc=%s" % rc)
+    ok("rc2.empty_old_keeps_stale_warn", "纸面前向候选停在 2026-10-23" in body, body[-300:])
+    ok("rc2.empty_old_no_empty_claim", "G2 空仓至" not in body)
+
+    # ⑤b4 scanned=false 的留痕（当天根本没扫）⇒ 不能当成合法空仓，保持断更告警
+    files = _valid_files()
+    files["paper_forward_live.csv"] = "date,source\n2026-10-23,forward\n"
+    rc, out, pushed, _ = _run_isolated(
+        ["--date", FIX_COMPACT], files,
+        [FIX_PREV, FIX_DATE, "2026-11-02"], datetime.date(2026, 10, 30),
+        unscanned_markers=["20261029"])
+    body = _card_body(pushed)
+    ok("rc2.empty_skip_rc", rc == 2, "rc=%s" % rc)
+    ok("rc2.empty_skip_no_claim", "G2 空仓至" not in body, body[-300:])
+    ok("rc2.empty_skip_keeps_stale_warn", "纸面前向候选停在 2026-10-23" in body, body[-300:])
 
     # ⑤c 出场报告整份缺失（无任何历史可回退，impl:477）→ rc=2 且仍推卡
     files = _valid_files()

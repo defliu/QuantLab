@@ -200,6 +200,10 @@ try {
             } elseif ($LASTEXITCODE -eq 3) {
                 # T-20261018-003：超宽限期仍样本不足（前向纸面管道断更）不再伪装成 OK，显式告警
                 Log "!! [G4观察期] ALERT 观察期已超宽限期但到期样本仍不足（前向纸面管道疑似断更）—— 核查 data/real/g2_pipeline_daily.log 的 paper_forward --backfill 段"
+            } elseif ($LASTEXITCODE -eq 4) {
+                # 2026-11-25：次级源口径不可比（带 -7% 止损的实盘均值 vs 无止损基线）→ 禁止自动回退，
+                # 也**不可**照「建议人工回退」的提示直接 --apply；须人工核对两套口径后再决定。
+                Log "!! [G4观察期] 口径不可比：主源样本不足，次级源(live_trail_ret 带止损)劣于无止损基线 —— 需人工复核，切勿直接 --apply"
             } elseif ($LASTEXITCODE -eq 0) {
                 Log "[G4观察期] exit=0（情形见上方输出与 VERDICT 标记：no_trial / in_window / pass / auto_rollback）"
             } else {

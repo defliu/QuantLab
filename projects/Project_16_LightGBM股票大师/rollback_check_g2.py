@@ -49,6 +49,15 @@ GRACE_DAYS = 10           # 观察期结束后额外宽限交易日数，超期�
 EXIT_ALARM = 3            # 超出宽限期仍样本不足（供调度感知）
 
 
+def _today():
+    """今天（date）。抽成模块级函数供测试注入固定日期。"""
+    import datetime as _dt
+    return _dt.date.today()
+
+
+TODAY_FN = _today
+
+
 def load_streak():
     try:
         with open(STREAK_FILE, encoding="utf-8") as f:
@@ -74,17 +83,57 @@ def update_streak(promoted_at, deep_worse):
     return st["streak"]
 
 
+def _calendar():
+    """权威交易日历（data/ashare_trade_dates.txt，refresh_panel_v3 每日重建）。
+
+    抽成模块级函数是为了测试可注入；生产路径恒用 is_trade_day.load_calendar()，
+    它自带陈旧检测（末日距今 >7 自然日自动用主库+增量重建）与缺失自建。
+    """
+    import is_trade_day as ITD
+    return ITD.load_calendar()
+
+
 def trading_days_since(day_str):
-    """以 paper_forward_live 中的交易日序列近似交易日历，统计 day_str 之后的交易日数。"""
+    """统计 day_str 之后、今天（含）之前的交易日数，用权威日历 + 法定节假日表。
+
+    2026-11-25 修复（自指依赖缺陷）：原实现拿 `paper_forward_live.csv` 的候选日期
+    当交易日历 —— 候选断更时计数跟着冻结。实证：G2 自 11-13 起连续空仓（空仓日不落
+    候选文件），`daily_20261113`~`daily_20261125` 十份日志的计数**全是「已过 3 交易日」**，
+    11-09 promote 的模型 10 日观察期永远走不完 → `--auto` 深度劣化自动回退永不触发，
+    G4 保护实际空转（与 2026-10-18 那次空转同型，只是根因从「ret 未回填」换成「计数不动」）。
+
+    改用与 rebalance_daily 同源的权威日历；日历未覆盖的日期由 is_trade_day 走
+    「工作日非节假日即交易日」兜底，因此日历滞后也不会再把计数冻住。
+    """
+    import datetime as _dt
     try:
-        df = pd.read_csv(LIVE_CSV)
-        dates = pd.to_datetime(df["date"]).dt.strftime("%Y-%m-%d").unique()
-        dates = sorted(dates)
-        t0 = pd.Timestamp(day_str)
-        after = [d for d in dates if pd.Timestamp(d) > t0]
-        return len(after)
+        t0 = _dt.date.fromisoformat(str(day_str)[:10])
     except Exception:
         return None
+    today = TODAY_FN()
+    if t0 >= today:
+        return 0
+    try:
+        cal = _calendar()
+    except Exception as e:
+        print("  交易日历不可用（%r），无法统计观察期交易日数" % (e,))
+        return None
+    n = 0
+    d = t0 + _dt.timedelta(days=1)
+    while d <= today:
+        try:
+            if _is_trade_day(d, cal):
+                n += 1
+        except Exception:
+            return None
+        d += _dt.timedelta(days=1)
+    return n
+
+
+def _is_trade_day(d, cal):
+    """单日是否交易日；抽成模块级函数供测试注入（生产恒用 is_trade_day 判定）。"""
+    import is_trade_day as ITD
+    return ITD.is_trade_day(d, cal)["is_trade_day"]
 
 
 def _fallback_samples(promoted_at):
@@ -209,6 +258,7 @@ def main():
 
     prev_ret = float(trial["prev_top2_ret"])
     src = "paper_forward_live.csv ret"
+    src_is_fallback = False
     print(f"观察期候选 {len(fwd)} 笔，前向 ret 均值 = {float(fwd.mean()) if len(fwd) else 'N/A'}（源: {src}）")
 
     # T-20261018-003：主源样本不足时改用次级源（出场验证台账），防单管道断更使 G4 空转
@@ -217,6 +267,7 @@ def main():
         if alt:
             fwd = pd.Series(alt, dtype="float64")
             src = why
+            src_is_fallback = True
             print(f">> 主源样本不足（<{MIN_SAMPLES} 笔），改用次级源: {src}，n={len(fwd)}")
         else:
             print(f">> 次级源不可用: {why}")
@@ -235,6 +286,27 @@ def main():
         return 0
 
     worse = fwd_mean < prev_ret
+    # ---- 口径不等价护栏（2026-11-25）----
+    # 次级源 live_trail_ret 是「-7% 止损 + 8% 追盈」实盘口径，而基线 prev_top2_ret 来自
+    # train_g2._top2_sim 的**无止损** open10_ret 模拟。拿带止损的均值去比无止损基线，
+    # 系统性偏低（实测 11-10~11-12 五笔全被 -7% 止损打出，均值 -9.69% vs 基线 +1.83%），
+    # 若允许它驱动 --auto，会连续 3 日判「深度劣化」并自动回退 live 模型 —— 修 bug 反而
+    # 造成一次口径错误的换模型。故次级源只出「建议人工复核」，绝不自动回退、不累计 streak。
+    if src_is_fallback:
+        deep_worse = False
+        verdict = "口径不可比，需人工复核" if worse else "通过观察期（次级源）"
+        print(">> 判定: 前向 %+.4f %s 基线 %+.4f -> %s（源: %s）" % (
+            fwd_mean, "< 劣于" if worse else ">= 不劣于", prev_ret, verdict, src))
+        print(">> [口径护栏] 次级源带 -7% 止损、基线无止损，口径不等价 → 禁止自动回退、不累计深度劣化 streak")
+        if worse:
+            print("VERDICT=fallback_worse_review")
+            # 2026-11-25：用独立退出码 4，避免被调度器按「建议人工回退(--apply)」误读。
+            # 口径不可比时 --apply 会做一次错误的换模型（带止损的实盘均值去比无止损基线），
+            # 必须由人看过两套口径后决定，不能照调度日志的提示直接执行。
+            return 4
+        print("VERDICT=fallback_pass")
+        return 0
+
     deep_worse = worse and (prev_ret - fwd_mean) > AUTO_THRESHOLD
     verdict = "建议回退" if worse else "通过观察期"
     print(">> 判定: 前向 %+.4f %s 基线 %+.4f -> %s%s（源: %s）" % (

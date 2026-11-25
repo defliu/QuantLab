@@ -132,6 +132,74 @@ try:
     picks, note, meta = RB.load_g2_selection(hist, 10)
     check("F9 历史重放跳过新鲜度闸", len(picks) == 1 and meta.get("candidate_loader") == "exact")
 
+    # --- F11 集成：候选落后 + 有当日空仓留痕 ⇒ 合法空仓，与「断更」区分开（2026-11-25 立）---
+    # 背景：G2 自 11-13 起连续空仓（红线全池不通过），空仓日不落候选 CSV，下游只看 CSV
+    # 就会把「扫过了没票」误报成「生成链断更」。空仓留痕 _g2_empty_<date>.json 用于消歧。
+    os.remove(os.path.join(sel_dir, YDAY + "_g2_top10.csv"))
+    RB._latest_data_date = lambda: TODAY
+    with io.open(os.path.join(sel_dir, YDAY + "_g2_top10.csv"), "w", encoding="utf-8") as f:
+        f.write("ts_code,total_new\n601127.SH,88.5\n")
+    with io.open(os.path.join(sel_dir, "_g2_empty_" + TODAY + ".json"), "w", encoding="utf-8") as f:
+        f.write('{"date": "%s", "reason": "redline"}\n' % TODAY)
+    picks, note, meta = RB.load_g2_selection(TODAY, 10)
+    check("F11a 有当日空仓留痕 ⇒ 仍拒（绝不用过期候选）", picks == [] and meta.get("candidate_loader") == "stale")
+    check("F11b 拒因标明「合法空仓，非断更」", "合法空仓" in note and "断更" in note)
+    check("F11c 拒因不再说「候选生成未跟上」", "未跟上" not in note)
+
+    # --- F12 留痕早于基准日 ⇒ 不能消歧，保持原「宁缺毋滥」措辞 ---
+    os.remove(os.path.join(sel_dir, "_g2_empty_" + TODAY + ".json"))
+    with io.open(os.path.join(sel_dir, "_g2_empty_20261020.json"), "w", encoding="utf-8") as f:
+        f.write('{"date": "20261020"}\n')
+    picks, note, meta = RB.load_g2_selection(TODAY, 10)
+    check("F12a 过期留痕不消歧 ⇒ 仍拒", picks == [] and meta.get("candidate_loader") == "stale")
+    check("F12b 措辞回到「未跟上」", "未跟上" in note and "合法空仓" not in note)
+
+    # --- F13 _empty_marker_date 取最新一份（YYYYMMDD，非法名忽略）---
+    with io.open(os.path.join(sel_dir, "_g2_empty_20261124.json"), "w", encoding="utf-8") as f:
+        f.write("{}\n")
+    with io.open(os.path.join(sel_dir, "_g2_empty_notadate.json"), "w", encoding="utf-8") as f:
+        f.write("{}\n")
+    with io.open(os.path.join(sel_dir, "_g2_empty_2026111.json"), "w", encoding="utf-8") as f:
+        f.write("{}\n")
+    check("F13 _empty_marker_date 取最大合法日期（%s）" % RB._empty_marker_date(),
+          RB._empty_marker_date() == "20261124")
+    for fn in os.listdir(sel_dir):
+        if fn.startswith("_g2_empty_"):
+            os.remove(os.path.join(sel_dir, fn))
+    check("F13b 无留痕时返回 None", RB._empty_marker_date() is None)
+
+    # --- F14 跨臂隔离：G2 目录的留痕不得豁免 ENS 候选（rebalance_ens 复用同闸）---
+    ens_dir = os.path.join(tmp, "sel_ens")
+    os.makedirs(ens_dir)
+    _orig_ens = getattr(G, "ENS_SELECT_DIR", None)
+    with io.open(os.path.join(sel_dir, "_g2_empty_" + TODAY + ".json"), "w", encoding="utf-8") as f:
+        f.write("{}\n")
+    with io.open(os.path.join(ens_dir, YDAY + "_g2_top10.csv"), "w", encoding="utf-8") as f:
+        f.write("ts_code,total_new\n601127.SH,88.5\n")
+    RB._latest_data_date = lambda: TODAY
+    ok_ens, why_ens = RB._candidate_fresh(os.path.join(ens_dir, YDAY + "_g2_top10.csv"), TODAY)
+    check("F14a ENS 候选不因 G2 留痕被豁免 (%s)" % why_ens, ok_ens is False and "合法空仓" not in why_ens)
+    ok_g2, why_g2 = RB._candidate_fresh(os.path.join(sel_dir, YDAY + "_g2_top10.csv"), TODAY)
+    check("F14b 同留痕对 G2 臂生效 (%s)" % why_g2, ok_g2 is False and "合法空仓" in why_g2)
+    check("F14c _empty_marker_date 支持指定目录",
+          RB._empty_marker_date(sel_dir) == TODAY and RB._empty_marker_date(ens_dir) is None)
+    if _orig_ens is not None:
+        G.ENS_SELECT_DIR = _orig_ens
+    os.remove(os.path.join(sel_dir, "_g2_empty_" + TODAY + ".json"))
+    os.remove(os.path.join(sel_dir, YDAY + "_g2_top10.csv"))
+
+    # --- F15 scanned=false 的留痕不豁免（「根本没扫」≠「扫了没票」）---
+    with io.open(os.path.join(sel_dir, "_g2_empty_" + TODAY + ".json"), "w", encoding="utf-8") as f:
+        f.write('{"date": "%s", "scanned": false, "reason": "main_arm_skipped_ensemble"}\n' % TODAY)
+    ok_skip, why_skip = RB._candidate_fresh(os.path.join(sel_dir, YDAY + "_g2_top10.csv"), TODAY)
+    check("F15a scanned=false 不豁免（%s）" % why_skip, ok_skip is False and "合法空仓" not in why_skip)
+    check("F15b _empty_marker_date 忽略 scanned=false", RB._empty_marker_date(sel_dir) is None)
+    # 同日有 scanned=true 的留痕则仍应生效（取「确实扫过」的最新一份）
+    with io.open(os.path.join(sel_dir, "_g2_empty_" + TODAY + ".json"), "w", encoding="utf-8") as f:
+        f.write('{"date": "%s", "scanned": true}\n' % TODAY)
+    check("F15c scanned=true 恢复豁免", RB._empty_marker_date(sel_dir) == TODAY)
+    os.remove(os.path.join(sel_dir, "_g2_empty_" + TODAY + ".json"))
+
     # --- F10 旧相等闸已拆除：_latest_avail_candidate 只取最新、不再持有 == 判定 ---
     src = io.open(os.path.join(HERE, "rebalance_g2.py"), encoding="utf-8").read()
     check("F10 rebalance_g2 拆除 d != latest_incr 相等闸",

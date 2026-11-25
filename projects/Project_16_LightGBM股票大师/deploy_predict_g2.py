@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 import numpy as np
 import pandas as pd
@@ -92,6 +93,73 @@ def _append_live_dedup(rows):
     tmp = LIVE_LOG + ".tmp"
     df.to_csv(tmp, index=False, encoding="utf-8-sig")
     os.replace(tmp, LIVE_LOG)
+
+
+def _pool_stats(day, args):
+    """空仓日留痕用的池统计（只读，纯诊断，不参与任何交易判定）。"""
+    try:
+        return {"snapshot_rows": int(len(day)),
+                "pool": int(args.pool), "top": int(args.top),
+                "threshold": float(args.threshold)}
+    except Exception:
+        return {}
+
+
+def _mark_ens_unscanned(target, args, why):
+    """G2 主臂空仓早退时，如实留「ENS 臂今天根本没扫」的痕（2026-11-25）。
+
+    主臂三个空仓分支都在 `if args.ensemble`（L~501）之前 return，所以 G2 空仓日
+    ENS 臂压根不跑 → `data/selections/g2_ens/` 的候选同样停在旧日期，
+    `rebalance_ens` 经同一个 `_candidate_fresh` 也会误报「生成链断更」。
+    这里落 `scanned=false` 的留痕，让下游能区分「扫了没票」与「根本没扫」；
+    **不改变控制流**（ENS 仍然不跑，只是把事实写下来）。
+    """
+    if not (getattr(args, "ensemble", False) and getattr(args, "ens_live", False)):
+        return
+    _write_empty_marker(target, args, "main_arm_skipped_ensemble:%s" % why, {},
+                        select_dir=ENS_SELECT, arm="G2_ENS", scanned=False)
+
+
+def _write_empty_marker(target, args, reason, stats=None, select_dir=None, arm="G2",
+                        scanned=None):
+    """空仓日落状态文件，让下游能区分「扫过了没票」与「根本没扫」（2026-11-25）。
+
+    背景：G2 自 2026-11-13 起连续空仓（红线 60 在 prob Top10 内全池不通过），空仓日
+    不落候选 CSV。下游 `rebalance_g2._candidate_fresh` / `p16_paper_forward_report`
+    只看候选 CSV，就会把「扫过了没票」误报成「生成链断更」——2026-11-13~11-25 连续
+    8 个交易日每天误报一次（见 data/schedules 日报与 17:05 飞书卡）。
+
+    本文件是**只读诊断留痕**，不是候选：文件名 `_g2_empty_<date>.json` 不带
+    `_g2_top10.csv` 后缀，`_latest_avail_candidate` / `check_scorecard_health` /
+    `rebalance_g2` 的候选加载都按 `_g2_top<N>.csv` 后缀匹配，绝不会读到它。
+    绝不改变任何买卖判定。写失败只告警不抛出（不能因诊断留痕让选股主流程挂掉）。
+
+    select_dir 默认 G2 选股目录；ENS 臂须传 ENS_SELECT，否则留痕会串到 G2 臂上。
+    """
+    try:
+        out_dir = select_dir or SELECT
+        os.makedirs(out_dir, exist_ok=True)
+        date_str = target.strftime("%Y%m%d")
+        payload = {
+            "_说明": "%s 空仓日留痕（2026-11-25 立）：本文件证明当日扫描已完成但无候选，非生成链断更。"
+                     "不是候选文件，任何选股/换仓逻辑都不应读取它。" % arm,
+            "date": date_str,
+            "data_date": str(target.date()),
+            "arm": arm,
+            "reason": reason,
+            "scanned": (reason != "main_arm_skipped_ensemble") if scanned is None else bool(scanned),
+            "model": os.path.basename(G2_MODEL),
+            "written_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "stats": stats or {},
+        }
+        p = os.path.join(out_dir, "_g2_empty_%s.json" % date_str)
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, p)
+        print("    [%s] 空仓留痕: %s（reason=%s）" % (arm, p, reason))
+    except Exception as e:
+        print("    !! [空仓留痕] 写入失败（不影响选股主流程）: %r" % (e,))
 
 
 def _fill_f3_events(df, verbose=False):
@@ -327,10 +395,13 @@ def main():
     # -16.3% → -30.8%，6 阈值档全负 → 判定必须改部署端（方案1，约3行）。
     # 空仓日不落候选 CSV：rebalance_g2.load_g2_selection 缺文件时宁缺毋滥 → 池空
     # 不买入、到期卖出照常执行，与引擎「无候选不买入」一致。
+    # 但「没票」必须与「没扫」可区分 —— 见下方 _write_empty_marker。
     pre = pre.nlargest(10, "prob").copy()
     pre = pre[pre["total_new"] >= args.threshold].copy()
     if len(pre) == 0:
         print(f"    !! 概率Top10(池{args.pool}→10)内无股票通过红线 {args.threshold} → 空仓（不落候选，rebalance 自然无买入）")
+        _write_empty_marker(target, args, "redline", _pool_stats(day, args))
+        _mark_ens_unscanned(target, args, "redline")
         return
     # ---- ST 风险警示剔除（T-20261012-001，诚哥拍板 2026-10-12）：候选生成端根治 ----
     # 背景：特征快照（g2_latest_features.parquet）无 is_st 列，候选链看不到 ST 状态，
@@ -344,6 +415,8 @@ def main():
             print("    !! [ST剔除] 候选剔除 %d 只: %s" % (len(_st_hit), ",".join(_st_hit)))
         if len(pre) == 0:
             print("    !! ST 剔除后无候选 → 空仓（不落候选，宁缺毋滥）")
+            _write_empty_marker(target, args, "st_filter", _pool_stats(day, args))
+            _mark_ens_unscanned(target, args, "st_filter")
             return
     # ---- 位置过滤（G2-V1.0，2026-09-08）----
     # 【重要修正 2026-09-08】G2 模型(g2_strong_real)口径回测验证：full 过滤有害
@@ -359,6 +432,8 @@ def main():
             print(f"    !! 位置过滤({_g2_mode})剔除 {len(_reasons)} 只: {_reasons}")
         if len(pre) == 0:
             print(f"    !! 红线+位置过滤后无候选 → 空仓（宁缺毋滥）")
+            _write_empty_marker(target, args, "position_filter", _pool_stats(day, args))
+            _mark_ens_unscanned(target, args, "position_filter")
             return
     picks = pre.nlargest(args.top, "total_new")
     cols = ["ts_code", "prob", "total_new", "SC_F1", "SC_F2", "SC_F3", "SC_F4", "SC_F5", "SC_F6"]
@@ -475,6 +550,8 @@ def main():
             # 空池先判：空表 nunique=0 会误触发下方 FAIL-LOUD（假阳性中止主臂落盘）
             if len(en_pool) == 0:
                 print(f"    [ENS] 融合预筛后空池（概率/红线前）→ 空仓")
+                _write_empty_marker(target, args, "ens_prepool", _pool_stats(day, args),
+                                    select_dir=ENS_SELECT, arm="G2_ENS")
             else:
                 # ---- FAIL-LOUD 自检（T-20260919-002 防线D）：融合臂评分卡坍缩立即中止 ----
                 if _f5_data_dead(en_pool) or en_pool["SC_F2"].nunique() <= 1 or en_pool["main_net"].notna().sum() == 0:
@@ -489,6 +566,8 @@ def main():
                         print("    !! [ENS][ST剔除] 候选剔除 %d 只: %s" % (len(_st_hit_e), ",".join(_st_hit_e)))
                 if len(en_pool) == 0:
                     print(f"    [ENS] 融合无候选通过红线 {args.threshold:.0f}/ST剔除后为空 → 空仓")
+                    _write_empty_marker(target, args, "ens_redline", _pool_stats(day, args),
+                                        select_dir=ENS_SELECT, arm="G2_ENS")
                 else:
                     en_picks = en_pool.nlargest(args.top, "ens")
                     en_rows = [{"date": target.date(), "code": s["ts_code"], "rank": rk,

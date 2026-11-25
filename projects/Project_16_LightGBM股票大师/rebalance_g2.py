@@ -285,6 +285,44 @@ def _latest_data_date():
     return max(ds) if ds else None
 
 
+def _empty_marker_date(sel_dir=None):
+    """最近一份**确实扫描过**的空仓留痕的数据日（YYYYMMDD）；无则 None（2026-11-25 立）。
+
+    空仓日 deploy_predict_g2 落 `<选股目录>/_g2_empty_<date>.json`（非候选文件）。
+    本函数只读它，用于把「合法空仓」与「生成链断更」区分开：前者不该触发
+    「候选不新鲜」中止告警，后者才是真的故障。
+
+    只认 `scanned` 不为 False 的留痕：`scanned=false` 表示该臂当天**根本没扫**
+    （如 G2 主臂空仓早退、ENS 臂未运行），那是真断更，绝不能豁免。
+
+    sel_dir 默认 G2 选股目录；**调用方应传候选文件所在目录**——rebalance_ens 复用
+    本闸，若硬读 G2 目录，G2 的空仓留痕会错误豁免 ENS 臂的过期候选（跨臂串扰）。
+    """
+    sel = sel_dir or G.G2_SELECT_DIR
+    if not os.path.isdir(sel):
+        return None
+    ds = []
+    for fn in os.listdir(sel):
+        if fn.startswith("_g2_empty_") and fn.endswith(".json"):
+            d = fn[len("_g2_empty_"):-len(".json")]
+            if d.isdigit() and len(d) == 8 and _marker_scanned(os.path.join(sel, fn)):
+                ds.append(d)
+    return max(ds) if ds else None
+
+
+def _marker_scanned(path):
+    """留痕是否代表「扫过了没票」（True）还是「根本没扫」（False）。
+
+    缺字段/读不了时按 True 处理：留痕本身的存在就是 2026-11-25 之后的产物，
+    旧文件不存在此问题；保守放行可避免因格式差异把合法空仓重新报成断更。
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("scanned", True) is not False
+    except Exception:
+        return True
+
+
 def _candidate_fresh(csv_path, date):
     """候选新鲜度闸（2026-11-03 P0-2 修复）→ (ok, reason)。
 
@@ -307,6 +345,16 @@ def _candidate_fresh(csv_path, date):
     b = os.path.basename(csv_path)
     d = b[:8] if b[:8].isdigit() else ""
     if not d or d < base:
+        # 2026-11-25：候选「落后」有两种成因，必须分开报 ——
+        #   ① 生成链断更（真故障，保持原「宁缺毋滥中止」语义）；
+        #   ② 生成链正常跑过、只是当天红线全池不通过 → 合法空仓（deploy_predict_g2 落
+        #      _g2_empty_<date>.json 留痕）。②若仍报「候选不新鲜…候选生成未跟上？」，
+        #      会把「没票」误报成「没扫」，2026-11-13~11-25 连续 8 日即此误读。
+        _em = _empty_marker_date(os.path.dirname(os.path.abspath(csv_path)))
+        if _em and _em >= base:
+            return False, ("候选数据日 %s 落后于数据基准日 %s，但已有 %s 的空仓留痕"
+                           "（生成链正常跑过、当日红线全池不通过 → 合法空仓，非断更）"
+                           % (d or "?", base, _em))
         return False, ("候选数据日 %s 落后于数据基准日 %s（max(主库,增量库)，候选生成未跟上？），"
                        "宁缺毋滥中止，绝不用过期候选" % (d or "?", base))
     try:

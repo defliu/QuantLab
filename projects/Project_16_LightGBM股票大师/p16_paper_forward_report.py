@@ -46,6 +46,7 @@ if HERE not in sys.path:
 REAL = os.path.join(HERE, "data", "real")
 SCHED = os.path.join(HERE, "data", "schedules")
 CAL = os.path.join(HERE, "data", "ashare_trade_dates.txt")
+EMPTY_DIR = os.path.join(HERE, "data", "selections", "g2")   # 空仓留痕 _g2_empty_<date>.json
 
 import qmt_card as QC  # noqa: E402
 
@@ -242,6 +243,38 @@ def count_sessions(after, upto):
     if not after or not upto:
         return 0
     return len([d for d in _trade_dates() if after < d <= upto])
+
+
+def empty_marker_date():
+    """最近一份**确实扫描过**的 G2 空仓留痕的数据日（YYYY-MM-DD）；无则空串（2026-11-25 立）。
+
+    空仓日 deploy_predict_g2 落 `<PROJ>/data/selections/g2/_g2_empty_<YYYYMMDD>.json`。
+    本模块的 REAL 指向 data/real，故按 HERE 推 selections/g2，保证测试改 REAL 时仍可注入
+    （测试可改 EMPTY_DIR）。
+
+    只认 `scanned` 不为 False 的留痕：`scanned=false` 表示当天**根本没扫**，属真断更。
+    """
+    if not os.path.isdir(EMPTY_DIR):
+        return ""
+    ds = []
+    for fn in os.listdir(EMPTY_DIR):
+        if fn.startswith("_g2_empty_") and fn.endswith(".json"):
+            d = fn[len("_g2_empty_"):-len(".json")]
+            if re.match(r"^\d{8}$", d) and _marker_scanned(os.path.join(EMPTY_DIR, fn)):
+                ds.append(d)
+    if not ds:
+        return ""
+    d = max(ds)
+    return "%s-%s-%s" % (d[:4], d[4:6], d[6:8])
+
+
+def _marker_scanned(path):
+    """留痕是否代表「扫过了没票」（True）还是「根本没扫」（False）。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("scanned", True) is not False
+    except Exception:
+        return True
 
 
 def csv_max_date(path, col="date"):
@@ -464,12 +497,23 @@ def main():
         missing.append("forward_stats 字段解析失败（格式可能已变）")
 
     # 候选断更检测：统计只反映 CSV 里的存量，候选停更时必须显式说清楚
+    # 2026-11-25：空仓日不落候选 CSV 是设计行为（deploy_predict_g2 直接 return），
+    # 因此「CSV 最大日期落后」本身不构成断更证据。必须再看空仓留痕：
+    # 有留痕且覆盖到基准日 → 合法空仓（不报滞后）；无留痕 → 才是真的生成链断更。
     fs["cand_last"] = csv_max_date(os.path.join(REAL, "paper_forward_live.csv"))
     expected = prev_trade_date(date_str) or date_str
+    empty_last = empty_marker_date()
     lag = count_sessions(fs["cand_last"], expected)
     if lag > 0:
-        warnings.append("纸面前向候选停在 %s，应到 %s（上一交易日），滞后 %d 个交易日"
-                        % (fs["cand_last"], expected, lag))
+        if empty_last and empty_last >= expected:
+            # 合法空仓：候选没更新是因为当日红线全池不通过，不是没扫
+            fs["empty_last"] = empty_last
+            warnings.append(
+                "G2 空仓至 %s（红线全池不通过，非生成链断更）；候选文件停在 %s，滞后 %d 个交易日属设计内"
+                % (empty_last, fs["cand_last"], lag))
+        else:
+            warnings.append("纸面前向候选停在 %s，应到 %s（上一交易日），滞后 %d 个交易日"
+                            % (fs["cand_last"], expected, lag))
 
     ex_path, ex_date, ex_fb = _pick(REAL, "paper_forward_exit_", date_str)
     ex = parse_exit(_read(ex_path)) if ex_path else None
