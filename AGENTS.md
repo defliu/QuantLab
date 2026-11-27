@@ -44,8 +44,8 @@
 - 离线包升级制度见 `docs/rules/数据因子回测与测试.md`：主行情有全量新版才直接原子替换，其他表按主键合并，写前备份；parquet 丢列后必须 `replace_schema_metadata(None)` 清 pandas 元数据。
 - 新因子必须继承 `FactorBase` 并实现 `compute()`；预处理顺序 winsorize(1%,99%) → z-score → 方向控制；权重 / 参数修改先确认 SPEC、研究文档或用户明确要求。
 - 回测关注年化、夏普、最大回撤、换手率、IC / ICIR；look-ahead 是第一杀手（复权、静态宇宙、盘中取当日 close 都击中过）。新策略上线前通过 B 模块全部测试 + D 模块至少 D-1 / D-2 / D-6。
-- 研究环境 Python 3.11；QMT 生产保持 Python 3.6.8 兼容。优先运行改动相关 pytest；本地 miniQMT 验证走 `broker/local_context.py`，不能本地验证的真实下单 / 涨跌停 / 持仓管理再上模拟端。
-- QMT 产物构建后验证：文件存在、GBK 编码、首行 `# coding=gbk`、Python 3.6 语法、无 MOCK 残留、无长小数输出；MOCK 只测信号逻辑，测不到集成层 bug。大量 / 跨文件修复后必须跑测试并如实汇报失败。
+- 研究环境 Python 3.11；QMT 策略宿主自 2026-11-03 起已是 **Python 3.12.10**（2026-11-28 实证：两台客户端 `python\__pycache__\_PyContextInfo.cpython-312.pyc` 的 mtime 分别是 2026-11-03 13:24 / 2026-11-21 15:46，均新于同目录 `cpython-36` 副本），产物按 3.12 编写。优先运行改动相关 pytest；本地 miniQMT 验证走 `broker/local_context.py`，不能本地验证的真实下单 / 涨跌停 / 持仓管理再上模拟端。
+- QMT 产物构建后验证：文件存在、GBK 编码、首行 `# coding=gbk`、Python 3.12 语法、无 MOCK 残留、无长小数输出；MOCK 只测信号逻辑，测不到集成层 bug。大量 / 跨文件修复后必须跑测试并如实汇报失败。
 - 调 `main()` 的测试必须把全部模块级路径常量一起指到临时目录，不能只 patch 根常量；跑完用生产目录前后快照复核零副作用。外部服务用桩模块注入。
 - 「成功分支从未执行过」必须在交付前用分支矩阵测试跑一遍；任一替换匹配不到就 AssertionError；告警正文不得写死单一归因。
 
@@ -60,8 +60,8 @@
 - **交易版绝对禁止触碰**：不启动、不重启、不杀进程、不写 / 不覆盖其目录下任何文件、不读其配置与凭据、不纳入任何扫描或部署脚本。记法：交易版才是真钱账户，一根手指都别碰。任何 `--qmt-dir`、任何按 `ExecutablePath` 过滤进程的脚本都必须显式排除该路径。
 - 凭据在 Windows 凭据管理器（主号 `QMT_PROD_67014907`、沙箱 `QMT_TEST_70180771`），禁止写入仓库 / 文档 / 日志。
 - 所有 QMT 运行产物必须 GBK 编码、无 BOM、首行 `# coding=gbk`；每个产物硬编码 `BUILD_TAG=YYYYmmdd-HHMMSS`，`init(C)` 与日志输出该标记；改源文件后重新构建，不手工长期维护产物重复逻辑。
-- QMT 运行环境按 Python 3.6.8 兼容。禁止在产物或会合并进产物的代码中使用 `dict[str, ...]`、`list[str]`、`str | None`、`:=`、`match/case`、f-string 等 Python 3.6 不支持语法。
-- `passorder()` 是全局函数，不是 `C.passorder()`。账号 ID 必须硬编码；`67014907` 承载 P16 V1.3 / P10 V2，`70180771` 未开通 miniQMT，禁止用外部 xtquant 连它。持票账本必须内嵌 `account_id`，缺失或 mismatch 时自动备份旧档并空仓起步。`circ_mv` 单位万元，30 亿 = 300000；QMT 3.6 无 pyarrow，不能读 parquet；生产版不得混入 mock / 测试代码。
+- QMT 运行环境为 **Python 3.12.10**（2026-11-28 实证校正，旧的 3.6.8 禁令作废）。f-string、`:=`、`match/case`、`dict[str, ...]`、`str | None` 在 3.12 下均可使用，**不再禁止**。真实风险已从语法层转到内置包层：策略宿主 `bin.x64/python312/Lib/site-packages` 自带 **pandas 3.0.2 / numpy 2.4.4 / pyarrow 23.0.1**，而旧的 `bin.x64/Lib/site-packages` 仍是 py3.6 老包（pandas 0.22 / numpy 1.19，ABI 全 cp36、3.12 无法加载）。产物里凡 `import pandas` / `import numpy` 的写法，必须先确认落在哪一套包上，pandas 3 与 numpy 2 的破坏性改动（`inplace`、`DataFrame.append`、`np.float_` 等）按新版本实测为准。**⚠️ 规则已改、校验器未改（2026-11-28）**：`validate_build.py:31`、`projects/Project_ATR_lowvol/validate_build.py:31`、`projects/Project_20_全天候底仓/build.py:34,55` 仍用 `ast.parse(..., feature_version=(3, 6))` 硬拦 3.6 以上语法——在这些闸口改成 `(3, 12)` 之前，走构建链的产物**实际仍受 3.6 语法约束**（f-string 会被构建期 AssertionError 打回）。
+- `passorder()` 是全局函数，不是 `C.passorder()`。账号 ID 必须硬编码；`67014907` 承载 P16 V1.3 / P10 V2，`70180771` 未开通 miniQMT，禁止用外部 xtquant 连它。持票账本必须内嵌 `account_id`，缺失或 mismatch 时自动备份旧档并空仓起步。`circ_mv` 单位万元，30 亿 = 300000；QMT 3.12 宿主自带 `pyarrow 23.0.1`（`bin.x64/python312/Lib/site-packages`），「3.6 无 pyarrow 只能用 CSV」的旧结论作废，但策略进程内 `import pyarrow` 尚未实测，首次改用 parquet 前先跑探针；生产版不得混入 mock / 测试代码。
 - QMT 实盘下单一律复用 `broker/qmt_order.py` 防坑版，禁止裸调 `passorder`；委托后必须短轮询反查 order_id，方向用 `m_strOptName`，remark 只作候选优先级不硬过滤。买入 pending 超时必须 300 秒、最多撤单重挂 3 次，不能 30 秒即放弃。卖出风控评估前同步账户全量持仓纳管。
 - 策略时间必须用 QMT 行情时间 `C.get_current_time()`，不能读 `datetime.now()`；`C.get_current_time()` 返回 `time.struct_time`。真实下单前必须校验 A 股连续竞价时段 09:30–11:30 / 13:00–14:57，收盘后一律拒绝下单；收盘后「已成」状态不可信。收盘后 handlebar 不再触发，>15:00 的收盘任务永不执行。
 - 「账号不可读」不等于「空仓」：xtquant 外部通道 `subscribe()` 非 0 或 `query_stock_asset() is None` 一律 raise 拒绝下单。未登录故障期间外部腿 `[ABORT]` 是 fail-safe，不重试、不换通道。
