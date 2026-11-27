@@ -129,6 +129,7 @@ _g_passive = False         # IO 预检失败后转被动（T-20261015-004，防�
 _g_whitelist = set()       # 自闭环白名单（G2_CODES 归一化，init 填充；空=被动）
 _g_peak_snap = {}          # L3 追盈峰值快照（PEAK_SNAPSHOT 归一化）
 _g_last_heart_ts = 0.0      # print 心跳节流（60秒，tick 级 handlebar 全量打印会刷爆日志）
+_g_report_pending = []      # 成交回报队列（POST hub /report/g2sbx，失败下轮重试）
 
 # deal 明细接口三态可用性 + 当日滑点/跳空告警计数（2026-10-02 第3项）
 _g_deal_ok = None          # None=尚未探测 / True=可用 / False=永久不可用
@@ -145,11 +146,11 @@ _g_slippage_alert_count = 0
 # ============================================================
 # 信号时点（HH:MM，对齐原 09:50 G2 换仓任务）与执行窗口
 # ★ 2026-10-22 拍板 F：信号改为**外部 Python 算完整评分卡 F1~F6**，本内置策略只保留风控段。
-#   SIGNAL_ENABLED=False → handlebar 的信号闸门整段跳过（见 handlebar 0) 段），
-#   内置侧仅做 tick 级 STOP/TP/TRAIL + pending 状态机，不选股不下新单。
-#   原因：《QMT内置Python外部读写权限调整说明》2026-10-23 全量启用限制后，
 #   内置侧拿不到 F2/F5/F6（需外部网络），内产信号只能退化为 prob 单维 → 口径降级。
-SIGNAL_ENABLED = False
+# ★ 2026-11-25 用户拍板「直接」：恢复执行。SIGNAL_ENABLED=True，口径为 prob-only（prob>=0.60），
+#   接受相对外部评分卡的口径降级；空账本冷启动不再转被动（见 _rebuild_state），
+#   成交经 SIGNAL_REPORT_URL 回报 hub，由 hub 回补沙箱建仓日账本（跨客户端重启持久化）。
+SIGNAL_ENABLED = True
 SIGNAL_HM = "09:50"
 SIGNAL_DEADLINE_HM = "09:58"      # 过点未跑则当日放弃（防盘中重复触发）
 # 简化红线（拍板：内移版只带 prob + 简化红线；F2/F5/F6 沙箱内不可得）
@@ -169,6 +170,12 @@ SIGNAL_TRADE_HOURS = 5             # 换仓交易日历按 5 小时/日折算（
 SIGNAL_MIN_BARS = 250              # dist_250_low 需 250 根
 SIGNAL_BATCH = 200                 # get_market_data_ex 分批（对齐 ATR 实现）
 SIGNAL_HS300_SYMS = ("000300.SH", "399300.SZ")   # 沪深300（QMT 内部行情，交替兜底）
+# 成交回报（2026-11-25 拍板「直接」）：QMT 内置侧 open() 全封，跨客户端重启后账本只能靠外部持久化。
+# 回报 hub /report/g2sbx → hub 原子追加沙箱账本 + 回补建仓日（--sbx-hold-dates），
+# 构建期把 URL 写成账号专属路由；账号不符 hub 直接 403 拒收。
+SIGNAL_REPORT_URL = "http://127.0.0.1:58610/report/g2sbx"
+SIGNAL_REPORT_TIMEOUT = 3.0
+SIGNAL_REPORT_MAX_PENDING = 200
 
 # 信号版全局状态
 _g_snap = None             # 解压后的快照字典（init 构建一次）
@@ -700,6 +707,107 @@ def _acc_order_id(info, oid):
         ids.append(oid)
 
 
+def _post_fills(fills):
+    """把成交 POST 回 hub（沙箱账本唯一持久化通道）。成功返回 None，失败返回错误串。"""
+    try:
+        import json as _json
+        try:
+            from urllib.request import Request, urlopen
+        except ImportError:
+            from urllib2 import Request, urlopen
+        payload = _json.dumps({
+            "account_id": ACCOUNT_ID,
+            "signal_id": "",
+            "reason": "selfcontained",
+            "strategy": "Project_16_g2",
+            "fills": fills,
+        }).encode("utf-8")
+        req = Request(SIGNAL_REPORT_URL, data=payload,
+                      headers={"Content-Type": "application/json"})
+        resp = urlopen(req, timeout=SIGNAL_REPORT_TIMEOUT)
+        body = resp.read()
+        resp.close()
+        print("[P16G2I][REPORT] fills=%d -> %s" % (
+            len(fills), body.decode("utf-8", "replace")[:120]))
+        return None
+    except Exception as e:
+        return str(e)[:120]
+
+
+def _report_fill(rec, action, vol, price):
+    """成交回报：只报 FILLED 且价量有效的记录；失败入队下轮重试（hub 去重键防双写）。
+
+    为什么必须报：QMT 内置 open() 全封、客户端每日重启，_g_hold_dates 只有构建期快照
+    一份 —— 不回传则次日重启后信号持仓变孤儿（无持有期、无风控纳管）。
+    """
+    if not SIGNAL_ENABLED:
+        return
+    try:
+        if str(rec.get("status", "")) != "FILLED":
+            return
+        px = float(price or 0)
+        v = int(vol or 0)
+        if px <= 0 or v <= 0:
+            return
+        item = {"code": str(rec.get("code", "")), "side": str(action).upper(),
+                "vol": v, "price": px}
+        if not item["code"]:
+            return
+        err = _post_fills([item])
+        if err:
+            _g_report_pending.append(item)
+            if len(_g_report_pending) > SIGNAL_REPORT_MAX_PENDING:
+                _g_report_pending[:] = _g_report_pending[-SIGNAL_REPORT_MAX_PENDING:]
+            print("[P16G2I][REPORT-FAIL] pending=%d %s（下轮重试）" % (
+                len(_g_report_pending), err))
+    except Exception as e:
+        print("[P16G2I][REPORT-ERR] %r" % (e,))
+
+
+def _sync_ledger_report(date):
+    """把当日权威持仓账本（_g_hold_dates）整档上报 hub → hub 覆盖沙箱建仓日文件。
+
+    为什么必须整档上报：成交回报只能「补缺」，到期/止损卖出后账本条目不会被删，
+    次日构建把已卖票当 kept（持有中）→ 目标仓位少配且该票永不再买。
+    """
+    if not SIGNAL_ENABLED:
+        return
+    try:
+        import json as _json
+        try:
+            from urllib.request import Request, urlopen
+        except ImportError:
+            from urllib2 import Request, urlopen
+        payload = _json.dumps({
+            "account_id": ACCOUNT_ID,
+            "reason": "ledger_sync",
+            "strategy": "Project_16_g2",
+            "hold_dates": dict(_g_hold_dates),
+            "fills": [],
+        }).encode("utf-8")
+        req = Request(SIGNAL_REPORT_URL, data=payload,
+                      headers={"Content-Type": "application/json"})
+        resp = urlopen(req, timeout=SIGNAL_REPORT_TIMEOUT)
+        body = resp.read()
+        resp.close()
+        print("[P16G2I][LEDGER-SYNC] %s hold_dates=%d -> %s" % (
+            date, len(_g_hold_dates), body.decode("utf-8", "replace")[:120]))
+    except Exception as e:
+        print("[P16G2I][LEDGER-SYNC-FAIL] %s（次日构建将沿用旧账本，需人工核对）" % (e,))
+
+
+def _retry_reports():
+    """handlebar 每轮重试未送达的成交回报；整批重发安全（hub 按日期+code+side+vol+price 去重）。"""
+    if not SIGNAL_ENABLED or not _g_report_pending:
+        return
+    err = _post_fills(list(_g_report_pending))
+    if err:
+        print("[P16G2I][REPORT-RETRY-FAIL] pending=%d %s" % (len(_g_report_pending), err))
+        return
+    _g_report_pending[:] = []
+    print("[P16G2I][REPORT-RETRY-OK] pending 清空")
+
+
 def _write_fill(C, date, sid, info, code, action, vol, status, sysid, reason,
                 matched=None, extra=None):
     """统一写 fills 收尾记录（成交价协议 + 跳空/滑点留痕的唯一出口）。
@@ -743,6 +851,7 @@ def _write_fill(C, date, sid, info, code, action, vol, status, sysid, reason,
         date, sid, rec.get("code", code), action, vol, price, px_source, status,
         ref_price, adverse * 100, gap * 100, rec.get("retry", 0), ",".join(oids), reason))
     _add_or_update_fill(date, rec)
+    _report_fill(rec, action, vol, price)
     return rec
 
 
@@ -1802,11 +1911,36 @@ def _rebuild_state(C):
     if _ext_added:
         print("[P16G2I][INIT] 外部委托(remark=%s)反推并入白名单 %d 只: %s" % (
             EXTERNAL_REMARK_BUY, len(_ext_added), ",".join(sorted(_ext_added))))
+    # 信号内产版：本策略自己下的单也并入白名单（remark=ORDER_REMARK）。
+    # 2026-11-25 恢复信号执行后，冷启动空账本必须先靠当日委托反推，否则当日新买零风控覆盖。
+    try:
+        _own_orders = f_get(ACCOUNT_ID, "stock", "order")
+        for o in (_own_orders or []):
+            try:
+                _rk = str(getattr(o, "m_strRemark", "") or "")
+                if ORDER_REMARK not in _rk:
+                    continue
+                _oc = _to_qmt_code_any(str(getattr(o, "m_strInstrumentID", "") or ""))
+                if _oc and _oc not in _g_whitelist:
+                    _g_whitelist.add(_oc)
+                    _ext_added.append(_oc)
+            except Exception:
+                continue
+    except Exception as _e:
+        print("[P16G2I][WARN] 本策略委托白名单反推失败（可能零风控覆盖，需人工核对）: %r" % (_e,))
     if not _g_whitelist:
-        _g_passive = True
-        print("[P16G2I][WARN] G2_CODES 白名单为空且 L3 账本无持票，完全被动模式（不评估不下单）")
-        return
-    print("[P16G2I][INIT] 白名单合并 G2_CODES+L3 hold_dates = %d 只" % len(_g_whitelist))
+        if SIGNAL_ENABLED:
+            # 2026-11-25：信号版空账本冷启动 = 正常起点（首次建仓前无持票），不转被动。
+            # 风控端自有空集守卫（_check_risk_signals 无持仓直接返回），信号段可正常建仓。
+            # ★ 注意不能 return：第 3/4 步（追盈峰值恢复 + 当日 risk_sold 去重）必须照跑，
+            #   否则盘中重启会丢去重水位 → 同一票当日可能被重复卖出。
+            print("[P16G2I][INIT] 白名单为空（信号版冷启动）：风控暂空转，信号段将按计划建仓")
+        else:
+            _g_passive = True
+            print("[P16G2I][WARN] G2_CODES 白名单为空且 L3 账本无持票，完全被动模式（不评估不下单）")
+            return
+    else:
+        print("[P16G2I][INIT] 白名单合并 G2_CODES+L3 hold_dates = %d 只" % len(_g_whitelist))
     # 纳管集 = 白名单 ∩ 账户 position（白名单外绝不纳管）
     managed = 0
     for p in positions:
@@ -1953,6 +2087,14 @@ def init(C):
             "on" if SIGNAL_ENABLED else "off", "on" if _risk_eval else "off",
             _g_passive, len(_g_positions), len(_g_whitelist),
             _snap_date_str, _g_signal_capital, ACCOUNT_ID))
+        # ★ 2026-11-27 池自证：把「这份产物领的是哪个池、多少钱」打进日志，
+        #   排障不必再翻分配表猜（2026-11-26 只买 17,584 元的根因就是池被硬编码成 2 万）。
+        try:
+            _pool_str = str(CAPITAL_POOL)
+        except Exception:
+            _pool_str = "未注入"
+        print("[P16G2I][POOL] key=%s capital=%.0f snap=%.0f account=%s" % (
+            _pool_str, _g_signal_capital, float(CAPITAL_SNAP), ACCOUNT_ID))
         if not SIGNAL_ENABLED:
             print("[P16G2I][CALIBER][WARN] 内置信号未启用(SIGNAL_ENABLED=False)：本产物只做执行/风控壳，"
                   "买卖信号由外部管道产生，「全内置信号版」口径不成立（2026-10-22 拍板 F，"
@@ -2292,10 +2434,18 @@ def _plan_signal(C, date, pairs):
     if tier == 0 or deploy <= 0:
         return orders, {"tier": tier, "buys": 0, "sells": len(orders)}
     # ---- 买入候选：过简化红线 + 排除持仓/ENS ----
+    # ★ 2026-11-25：acct 里**不在 hd 账本**的持仓（历史灰度残留，如沙箱 300800.SZ 等）
+    #   绝不能当新仓再买一份 —— 它既不会被超配减仓（超配只看 kept），也不会随到期卖出，
+    #   会凭空把仓位翻倍并让资金池失真。按资金红线一律跳过。
+    _orphan_hold = set(acct.keys()) - set(hd.keys())
+    if _orphan_hold:
+        print("[P16G2I][SIG-ORPHAN] 账户有 %d 只非本策略持仓（不在 hold_dates），买入候选跳过: %s"
+              % (len(_orphan_hold), ",".join(sorted(_orphan_hold))))
     cand = [p for p in pairs
             if p[1] >= SIGNAL_REDLINE_PROB
             and p[0] not in kept and p[0] not in sold
             and p[0] not in _g_oppo_blocked
+            and p[0] not in _orphan_hold
             and p[0] in snap]
     cand = cand[:SIGNAL_SELECT_TOP]
     n_slots = SIGNAL_TOP_N - len(kept)
@@ -2410,7 +2560,7 @@ def _rebuild_signal_watermark(C, date):
 
 def _run_signal(C, date):
     """信号入口（时间闸门内调用一次/日）。失败转被动并大声打印。"""
-    global _g_signal_done, _g_signal_stage, _g_signal_seq, _g_hold_dates, _g_signal_capital
+    global _g_signal_done, _g_signal_stage, _g_signal_seq, _g_hold_dates, _g_signal_capital, _g_whitelist
     if _g_signal_done:
         return
     if _g_passive:
@@ -2441,6 +2591,10 @@ def _run_signal(C, date):
                     # 仅下单入 pending 才记账（防失败单污染已买集合/持有日）
                     _g_signal_bought.add(o["code"])
                     _g_hold_dates.setdefault(o["code"], date)
+                    # 2026-11-25：当日新买必须立即入白名单，否则风控段看不到它
+                    # （_check_risk_signals 只评估 白名单 ∩ 账户position）→ 当天零止损覆盖。
+                    _g_whitelist.add(o["code"])
+                    print("[P16G2I][SIG-WHITELIST] %s 已入风控白名单" % o["code"])
             else:
                 # 到期/ST 全额卖出清持有日；等权超配减仓为部分卖（仍持有），不清
                 if "超配减仓" not in o.get("reason", ""):
@@ -2449,6 +2603,12 @@ def _run_signal(C, date):
         _g_signal_stage = "done"
         _g_signal_done = True
         print("[P16G2I][SIG-DONE] %d 单 耗时 %.1fs" % (len(orders), time.time() - t0))
+        # 2026-11-25：信号日结束后上报**权威账本**（整档覆盖 hub 侧建仓日）。
+        # 只靠成交回报回补的话账本只增不删，到期卖出后旧票次日仍算 kept → 仓位少配。
+        try:
+            _sync_ledger_report(date)
+        except Exception:
+            print("[P16G2I][LEDGER-SYNC-ERR] %s" % traceback.format_exc())
     except Exception:
         _g_signal_done = True   # 失败也标完成（防同日反复重试放大风险）
         print("[P16G2I][SIG-ERR] 信号失败(阶段=%s)，当日信号终止（持仓风控不受影响）: %s" % (
@@ -2601,6 +2761,12 @@ def handlebar(C):
         _check_pending_orders(C, _g_today)
     except Exception:
         print("[P16G2I][HANDLEBAR-ERR-PENDING] %s" % traceback.format_exc())
+
+    # 1.5) 成交回报重试（hub 不可达时的补发，2026-11-25）
+    try:
+        _retry_reports()
+    except Exception:
+        print("[P16G2I][HANDLEBAR-ERR-REPORT] %s" % traceback.format_exc())
 
     # 2) 内置实时风控（止损/止盈/追盈，纯行情驱动）
     try:

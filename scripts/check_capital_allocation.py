@@ -6,6 +6,11 @@
 规则：
   1) sum(各策略 capital_base) <= account.total_capital   （账户总额约束）
   2) 每个策略独立 config 里的 capital_base 必须与本总表一致
+  3) 策略 key 必须唯一（生成器按 key 选池，重复 key 会造成选池歧义）
+  4) 按 account_id 分组合计（缺省归 account.id），任一账号组合计不得超 total_capital
+     —— 2026-11-27 加：同账号多池时必须能一眼看出该账号被锁了多少额度
+
+status: retired 的条目不计入合计（当前退役位用整段注释留痕，本过滤是后备口径）。
 
 运行：
   python scripts/check_capital_allocation.py
@@ -68,12 +73,21 @@ def main():
             total = None
 
     total_alloc = 0.0
+    per_acct = {}
+    seen_keys = {}
+    default_acct = str(acct_id)
     print("账户: %s" % acct_id)
     print("%-30s %12s %12s  状态" % ("策略", "锁定本金", "账户占比"))
     print("-" * 72)
     for s in strategies:
         key = s.get("key", "?")
         name = s.get("name", key)
+        if str(s.get("status", "") or "").strip().lower() == "retired":
+            print("%-30s %12s %12s  RETIRED" % (str(name)[:30], "-", "-"))
+            continue
+        if key in seen_keys:
+            errors.append("策略 key 重复: %s（生成器按 key 选池，会造成选池歧义）" % key)
+        seen_keys[key] = True
         cap = s.get("capital_base")
         if cap is None:
             errors.append("策略 %s 缺少 capital_base" % key)
@@ -84,6 +98,8 @@ def main():
             errors.append("策略 %s 的 capital_base 不是数字: %r" % (key, cap))
             continue
         total_alloc += cap
+        acct_of = str(s.get("account_id") or default_acct)
+        per_acct[acct_of] = per_acct.get(acct_of, 0.0) + cap
         pct_s = ("%.1f%%" % (cap / total * 100)) if total else "N/A"
 
         cfg_file = s.get("config_file")
@@ -105,6 +121,14 @@ def main():
 
     print("-" * 72)
     print("已分配合计: %.0f 元" % total_alloc)
+    if per_acct:
+        print("按账号分组:")
+        for k in sorted(per_acct):
+            print("  %-14s %10.0f 元" % (k, per_acct[k]))
+            if total is not None and per_acct[k] > total + 1e-6:
+                errors.append(
+                    "账号 %s 的池合计 %.0f > 账户总额 %.0f" % (k, per_acct[k], total)
+                )
     if total is not None:
         remain = total - total_alloc
         print("账户总额:   %.0f 元" % total)

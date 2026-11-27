@@ -70,7 +70,10 @@ DEFAULT_ACCOUNT = "67014907"
 KNOWN_ACCOUNTS = ("67014907", "70180771")
 # 沙箱资金池唯一事实源（AGENTS 资金分配红线）：config/capital_allocation.yaml
 ALLOCATION_YAML = r"D:\QuantLab\config\capital_allocation.yaml"
-SANDBOX_CAPITAL_KEY = "g2_exec_sandbox"
+# ★ 2026-11-27 拆掉硬编码池 key（原 SANDBOX_CAPITAL_KEY = "g2_exec_sandbox"）：
+#   池的选择权必须跟着策略走（由 --pool 决定），不能藏在生成器里。硬编码的后果是
+#   2026-11-25 全内置版恢复 SIGNAL_ENABLED=True 之后，仍按执行壳灰度位的 2 万算预算，
+#   2026-11-26 只买出 17,584 元。同账号存在多个池时必须显式 --pool，禁止猜。
 CODE_LEN = 9          # "000001.SZ" 定长
 PE_SCALE = 1000.0
 PB_SCALE = 1000.0
@@ -87,11 +90,13 @@ def _load_json(path):
         return json.load(f)
 
 
-def _sandbox_capital(account):
-    """沙箱资金池：只认 config/capital_allocation.yaml 的 g2_exec_sandbox（唯一事实源）。
+def _sandbox_capital(account, pool_key=None):
+    """沙箱资金池：只认 config/capital_allocation.yaml（唯一事实源）。
 
-    读不到 / 账号不符 / 额度非正 ⇒ **中止**，绝不回退 START_CAPITAL(10 万)——
-    那会让沙箱灰度位拿到 5 倍于分配表的额度（AGENTS 资金分配红线）。
+    2026-11-27 改造：池 key 不再硬编码，由 --pool 指定；账号下只有唯一可用池时可省略。
+    多池时必须显式指定——一池多产物会让两个策略共用同一份预算，直接导致重复下单。
+    读不到 / 账号不符 / 额度非正 / 选池歧义 ⇒ **中止**，绝不回退 START_CAPITAL(10 万)。
+    返回 (capital, pool_key)。
     """
     try:
         import yaml
@@ -107,22 +112,36 @@ def _sandbox_capital(account):
             if isinstance(v, list):
                 items = v
                 break
+    # 未写 account_id 的池归属 account.id（默认账号）
+    acct_cfg = cfg.get("account") or {}
+    default_acct = str(acct_cfg.get("id", "")) if isinstance(acct_cfg, dict) else ""
+    cands = []
     for it in items:
         if not isinstance(it, dict):
             continue
-        if str(it.get("key", "")) != SANDBOX_CAPITAL_KEY:
+        if str(it.get("status", "") or "").strip().lower() == "retired":
             continue
-        if str(it.get("account_id", "")) != account:
-            raise SystemExit("[snap] 分配表 %s 账号 %r != 请求账号 %s" % (
-                SANDBOX_CAPITAL_KEY, it.get("account_id"), account))
-        cap = float(it.get("capital_base", 0) or 0)
-        if cap <= 0:
-            raise SystemExit("[snap] 分配表 %s capital_base 非正: %r" % (
-                SANDBOX_CAPITAL_KEY, it.get("capital_base")))
-        print("[snap] 沙箱资金池取自分配表 %s = %.0f（账号 %s）" % (
-            SANDBOX_CAPITAL_KEY, cap, account))
-        return cap
-    raise SystemExit("[snap] 分配表未找到 key=%s，沙箱快照中止（不回退默认额度）" % SANDBOX_CAPITAL_KEY)
+        owner = str(it.get("account_id") or default_acct)
+        if owner != account:
+            continue
+        cands.append(it)
+    keys = [str(c.get("key", "")) for c in cands]
+    if pool_key:
+        cands = [c for c in cands if str(c.get("key", "")) == pool_key]
+        if not cands:
+            raise SystemExit("[snap] 分配表无可用 key=%s（账号 %s，候选=%s）" % (
+                pool_key, account, keys))
+    if len(cands) != 1:
+        raise SystemExit(
+            "[snap] 账号 %s 下有 %d 个可用资金池，必须 --pool 显式指定，候选=%s"
+            % (account, len(cands), keys))
+    it = cands[0]
+    key = str(it.get("key", ""))
+    cap = float(it.get("capital_base", 0) or 0)
+    if cap <= 0:
+        raise SystemExit("[snap] 分配表 %s capital_base 非正: %r" % (key, it.get("capital_base")))
+    print("[snap] 沙箱资金池取自分配表 %s = %.0f（账号 %s）" % (key, cap, account))
+    return cap, key
 
 
 def main():
@@ -132,6 +151,8 @@ def main():
     ap.add_argument("--arm", default="g2", choices=sorted(ARMS.keys()))
     ap.add_argument("--account", default=DEFAULT_ACCOUNT, choices=list(KNOWN_ACCOUNTS),
                     help="账号戳 + L3 账本归属；沙箱 70180771 与主号账本完全隔离")
+    ap.add_argument("--pool", default=None,
+                    help="沙箱资金池 key（config/capital_allocation.yaml）；同账号多池时必填")
     args = ap.parse_args()
     account = args.account
     _out_name, hold_rel, oppo_rel, capital_file = ARMS[args.arm]
@@ -253,18 +274,19 @@ def main():
         d = _load_json(opponent_file)
         oppo_holds = sorted(str(k) for k in (d.get("hold_dates", {}) or {}).keys())
     if capital_file is None:
-        # 沙箱：只认分配表，读不到即中止（见 _sandbox_capital）
-        capital = _sandbox_capital(account)
+        # 沙箱：只认分配表，读不到即中止（见 _sandbox_capital）；池 key 由 --pool 指定
+        capital, pool_used = _sandbox_capital(account, args.pool)
     else:
         capital = START_CAPITAL
+        pool_used = "main_bridge_capital_json"
         if os.path.exists(capital_file):
             d = _load_json(capital_file)
             if str(d.get("account_id", "")) == account and float(d.get("capital", 0) or 0) > 0:
                 capital = float(d["capital"])
             else:
                 print("[snap] 资金池 account_id 不匹配/空，回退 START_CAPITAL")
-    print("[snap] hold_dates=%d oppo_holds=%d capital=%.0f" % (
-        len(hold_dates), len(oppo_holds), capital))
+    print("[snap] hold_dates=%d oppo_holds=%d capital=%.0f pool=%s" % (
+        len(hold_dates), len(oppo_holds), capital, pool_used))
 
     # ---- 写出 ----
     def _lines(s, w=400):
@@ -298,6 +320,9 @@ def main():
         f.write("OPPONENT_HOLDS = (\n%s\n)\n" % "\n".join(
             '    "%s",' % c for c in oppo_holds))
         f.write("CAPITAL_SNAP = %s\n" % repr(float(capital)))
+        # ★ 2026-11-27：池 key 随快照下发，产物 init 打印它 —— 排障时一眼看出
+        #   这份产物领的是哪个池的预算，不再靠猜（禁止改成运行时再解析分配表）。
+        f.write('CAPITAL_POOL = "%s"\n' % str(pool_used).replace('"', ""))
 
     size = os.path.getsize(out_path)
     print("[snap] 写出 %s" % out_path)

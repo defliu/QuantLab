@@ -54,12 +54,23 @@ strategies:
     account_id: "67014907"
     note: "2026-11-15 补登记（T-20261115-004 P2）：诚哥拍板「V1.3 预算口径选 A，资金池维持现状」。起点 10 万为 qmt_config.START_CAPITAL；实际资金池是**每日滚动权益**（初始+已实现+浮盈，见 data/strategy_capital.json），由 quant_daily_update(16:30)→run_scheduled.ps1→reconcile_trades.py→strategy_capital.py 写入，直接作为 rebalance_daily.py 的买入预算基数（target_value=capital×deploy/eff_top）。与 G2 桥同号但账本独立、绝不纳管/卖出他人持仓；无独立 yaml config（起点常量在 qmt_config.py），故本表不设 config_file。历史原因：早期 miniQMT 交易方式不同，可用资金一直延续下来；现在交易工作流已统一，本条只做口径登记，不改任何数值与下单逻辑。"
 
-  - key: g2_exec_sandbox
-    name: "G2执行壳灰度(70180771 沙箱)"
-    capital_base: 20000
+  # - key: g2_exec_sandbox        # ★ 2026-11-27 退役（诚哥拍板）：同账号 70180771 与下方
+  #   name: "G2执行壳灰度(70180771 沙箱)"        #   p16_g2_selfcontained_sbx 互斥；链路验证职责由
+  #   capital_base: 20000         #   全内置信号版承接。原文整段注释保留供追溯（不删条目历史）。
+  #   max_hold: 3
+  #   account_id: "70180771"
+  #   note: "2026-10-29 立：外部信号→QMT内执行通道的**灰度位**。同一份执行壳产物（build/strategy_p16_g2_exec_70180771.py）跑在沙箱 70180771，信号端口 58611，资金 2 万；沙箱未开通 miniQMT，正好用它验证「内置 passorder 执行壳」这条路。★ 该池**不计入前向业绩**，只验证执行链路；同一 signal_id 在主号（g2_bridge）与沙箱各执行一次属**预期**（两账号独立账本），对账时按账号分开。"
+
+  - key: p16_g2_selfcontained_sbx
+    name: "P16 G2 全内置信号版(70180771 沙箱)"
+    capital_base: 100000
     max_hold: 3
+    deploy_pct: 0.98
     account_id: "70180771"
-    note: "2026-10-29 立：外部信号→QMT内执行通道的**灰度位**。同一份执行壳产物（build/strategy_p16_g2_exec_70180771.py）跑在沙箱 70180771，信号端口 58611，资金 2 万；沙箱未开通 miniQMT，正好用它验证「内置 passorder 执行壳」这条路。★ 该池**不计入前向业绩**，只验证执行链路；同一 signal_id 在主号（g2_bridge）与沙箱各执行一次属**预期**（两账号独立账本），对账时按账号分开。"
+    counted_in_forward: true
+    ledger: "userdata_log_only"
+    caliber: "prob-only >= 0.60（相对主号评分卡降级口径）"
+    note: "2026-11-27 立（诚哥拍板：STRATEGY_P16_G2_SELFCONTAINED 是独立跑的内置策略，与主号策略无任何关系、地位同等，只是跑在沙箱 QMT 里 ⇒ 按 10 万独立成池）。承接原 g2_exec_sandbox 的链路验证职责；与主号 g2_bridge(67014907) 是两条平行证据链，同一 signal 在两号各自独立执行属预期；计入沙箱前向业绩但**单列**，不并入主号 G2 曲线。内置 IO 被封 ⇒ 无落盘账本，真相源为客户端 userdata/log 的 [P16G2I] 行；max_hold 3 与 SIGNAL_TOP_N=3 对齐。"
   - key: all_weather
     name: "全天候底仓V1(股30/债30/货25/金15)"
     capital_base: 100000

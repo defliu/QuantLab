@@ -46,9 +46,14 @@ OUT = os.path.join(HERE, "build", "strategy_p16_g2_selfcontained.py")
 DEFAULT_ACCOUNT = "67014907"
 KNOWN_ACCOUNTS = ("67014907", "70180771")
 GEN_SNAPSHOT = os.path.join(HERE, "gen_g2_signal_snapshots.py")
+# 资金分配总表（与生成器同源）：构建期额度门禁用，见 _check_pool_capital
+ALLOCATION_YAML = r"D:\QuantLab\config\capital_allocation.yaml"
 # 沙箱桥目录标签：文件桥已废止（内置 open 一律 Foribdden FileIO），此常量只用于日志自述，
 # 但必须与主号区分——否则沙箱日志打印 bridge=D:/QMT_POOL/g2_bridge 会误导排障方向。
 SANDBOX_BRIDGE_DIR = "D:/QMT_POOL/g2_sbx_selfcontained"
+# 成交回报路由（2026-11-25）：hub 单端口 58610 按路径分策略，账号不符 403 拒收。
+MAIN_REPORT_URL = "http://127.0.0.1:58610/report/g2"
+SANDBOX_REPORT_URL = "http://127.0.0.1:58610/report/g2sbx"
 
 
 def out_path_for(account):
@@ -140,17 +145,21 @@ def _is_blob_data_line(line):
     return re.fullmatch(r"[A-Za-z0-9+/=]{8,}", inner) is not None
 
 
-def _refresh_snapshot(account):
+def _refresh_snapshot(account, pool=None):
     """构建前刷新 L3 信号快照（T-20261110-001 缺陷③：此前无任何调度调用生成器）。
 
     失败即中止构建——绝不拿陈旧快照出产物（陈旧估值特征会污染 F1/F4/F6 打分）。
     生成器自身已做账号隔离与资金池 fail-loud，这里只负责调用与退出码判定。
+    ★ 2026-11-27：--pool 必须透传，否则生成器在同账号多池时会中止（这是期望行为，
+    不允许它猜池）。
     """
     if not os.path.exists(GEN_SNAPSHOT):
         raise SystemExit("[SNAP-REJECT] 快照生成器不存在: %s" % GEN_SNAPSHOT)
-    print("[snap] 构建前刷新 L3 快照: --arm g2 --account %s" % account)
-    rc = subprocess.call([sys.executable, GEN_SNAPSHOT, "--arm", "g2", "--account", account],
-                         cwd=HERE)
+    print("[snap] 构建前刷新 L3 快照: --arm g2 --account %s --pool %s" % (account, pool or "-"))
+    cmd = [sys.executable, GEN_SNAPSHOT, "--arm", "g2", "--account", account]
+    if pool:
+        cmd += ["--pool", pool]
+    rc = subprocess.call(cmd, cwd=HERE)
     if rc != 0:
         raise SystemExit("[SNAP-REJECT] 快照刷新失败 rc=%d，中止构建（不拿陈旧快照出产物）" % rc)
 
@@ -170,6 +179,55 @@ def _check_snapshot_stamp(account, snap_path):
     d = re.search(r'^SNAPSHOT_DATE\s*=\s*"(\d{8})"', body, re.M)
     print("[snap] 账号戳核对通过 %s，快照数据日 %s" % (account, d.group(1) if d else "?"))
     return d.group(1) if d else ""
+
+
+def _check_pool_capital(account, pool, snap_path):
+    """门禁：快照 CAPITAL_SNAP 必须等于该池 capital_base，CAPITAL_POOL 必须与请求池一致。
+
+    ★ 2026-11-27：额度错配是「策略以为自己是 10 万、实际按 2 万下单」的直接成因，
+    必须在构建期拦住，不能等到事后数成交金额才发现（2026-11-26 只买 17,584 元即此坑）。
+    """
+    if not pool:
+        print("[pool][WARN] 未指定 --pool：跳过池额度门禁（主号走 capital json 口径）")
+        return ""
+    if not os.path.exists(ALLOCATION_YAML):
+        raise SystemExit("[POOL-REJECT] 资金分配表不存在: %s" % ALLOCATION_YAML)
+    try:
+        import yaml
+    except ImportError:
+        raise SystemExit("[POOL-REJECT] 缺 pyyaml，无法核对池额度")
+    with open(ALLOCATION_YAML, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    acct_cfg = cfg.get("account") or {}
+    default_acct = str(acct_cfg.get("id", "")) if isinstance(acct_cfg, dict) else ""
+    hit = None
+    for it in (cfg.get("strategies") or []):
+        if isinstance(it, dict) and str(it.get("key", "")) == pool:
+            hit = it
+            break
+    if hit is None:
+        raise SystemExit("[POOL-REJECT] 分配表无 key=%s" % pool)
+    owner = str(hit.get("account_id") or default_acct)
+    if owner != account:
+        raise SystemExit("[POOL-REJECT] 池 %s 归属账号 %s != 请求账号 %s" % (pool, owner, account))
+    want = float(hit.get("capital_base", 0) or 0)
+    if want <= 0:
+        raise SystemExit("[POOL-REJECT] 池 %s capital_base 非正: %r" % (pool, hit.get("capital_base")))
+    with open(snap_path, "r", encoding="utf-8") as f:
+        body = f.read()
+    m = re.search(r"^CAPITAL_SNAP\s*=\s*([0-9.]+)", body, re.M)
+    if not m:
+        raise SystemExit("[POOL-REJECT] 快照缺 CAPITAL_SNAP: %s" % snap_path)
+    got = float(m.group(1))
+    if abs(got - want) > 1e-6:
+        raise SystemExit("[POOL-REJECT] 快照 CAPITAL_SNAP=%.0f != 池 %s capital_base=%.0f"
+                         "（额度错配属红线，中止构建）" % (got, pool, want))
+    pm = re.search(r'^CAPITAL_POOL\s*=\s*"([^"]*)"', body, re.M)
+    got_pool = pm.group(1) if pm else ""
+    if got_pool and got_pool != pool:
+        raise SystemExit("[POOL-REJECT] 快照 CAPITAL_POOL=%s != 请求池 %s" % (got_pool, pool))
+    print("[pool] 额度门禁通过 pool=%s capital=%.0f（账号 %s）" % (pool, got, account))
+    return pool
 
 
 def _rewrite_account(src, account):
@@ -194,11 +252,22 @@ def _rewrite_account(src, account):
         src = bpat.sub('BRIDGE_DIR = "%s"' % SANDBOX_BRIDGE_DIR, src, count=1)
         if bpat.findall(src) != [SANDBOX_BRIDGE_DIR]:
             raise SystemExit("[ACCOUNT-REJECT] BRIDGE_DIR 替换后校验不通过")
-    print("[account] 产物账号 = %s（源码字面量 %s 已在构建期改写）" % (account, found[0]))
+    # 成交回报路由按账号改写（2026-11-25 自闭环信号版恢复）：hub 按路由校账号，
+    # 用错路由会被 403 拒收 → 沙箱成交静默丢失、次日账本仍空。
+    rpat = re.compile(r'^SIGNAL_REPORT_URL\s*=\s*"([^"]+)"', re.M)
+    if len(rpat.findall(src)) != 1:
+        raise SystemExit("[ACCOUNT-REJECT] 源码 SIGNAL_REPORT_URL 赋值应恰为 1 处，实测 %d 处"
+                         % len(rpat.findall(src)))
+    rurl = SANDBOX_REPORT_URL if account != DEFAULT_ACCOUNT else MAIN_REPORT_URL
+    src = rpat.sub('SIGNAL_REPORT_URL = "%s"' % rurl, src, count=1)
+    if rpat.findall(src) != [rurl]:
+        raise SystemExit("[ACCOUNT-REJECT] SIGNAL_REPORT_URL 替换后校验不通过")
+    print("[account] 产物账号 = %s（源码字面量 %s 已在构建期改写）report=%s"
+          % (account, found[0], rurl))
     return src
 
 
-def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True):
+def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True, pool=None):
     if account not in KNOWN_ACCOUNTS:
         raise SystemExit("[ACCOUNT-REJECT] 未知账号 %r，可选 %s" % (account, list(KNOWN_ACCOUNTS)))
     out = out_path_for(account)
@@ -209,10 +278,12 @@ def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True):
 
     # -1. 刷新 L3 快照 + 账号戳门禁（必须在 vendor 注入之前）
     if refresh_snapshot:
-        _refresh_snapshot(account)
+        _refresh_snapshot(account, pool)
     else:
         print("[snap][WARN] --no-refresh-snapshot：跳过刷新，使用盘上快照（仅限离线复现/回归）")
     snap_date = _check_snapshot_stamp(account, snap_path)
+    # -0.9 池额度门禁：快照金额必须等于分配表里该池的 capital_base
+    _check_pool_capital(account, pool, snap_path)
 
     with open(SRC, "r", encoding="utf-8") as f:
         src = f.read()
@@ -335,6 +406,9 @@ def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True):
         raise SystemExit("[ACCOUNT-REJECT] 产物写后复核失败：ACCOUNT_ID != %s" % account)
     if len(re.findall(r'^ACCOUNT_STAMP\s*=\s*"%s"' % account, _back, re.M)) != 1:
         raise SystemExit("[SNAP-REJECT] 产物写后复核失败：ACCOUNT_STAMP != %s" % account)
+    rurl = SANDBOX_REPORT_URL if account != DEFAULT_ACCOUNT else MAIN_REPORT_URL
+    if len(re.findall(r'^SIGNAL_REPORT_URL\s*=\s*"%s"' % re.escape(rurl), _back, re.M)) != 1:
+        raise SystemExit("[ACCOUNT-REJECT] 产物写后复核失败：SIGNAL_REPORT_URL != %s" % rurl)
     size = os.path.getsize(out)
     print("生成: %s (%d bytes) BUILD_TAG=%s account=%s snapshot=%s" % (
         out, size, tag, account, snap_date))
@@ -355,8 +429,11 @@ def main():
                     help="产物账号戳；沙箱 70180771 与主号 67014907 产物/快照完全隔离")
     ap.add_argument("--no-refresh-snapshot", action="store_true",
                     help="跳过构建前快照刷新（仅限离线复现/回归；生产夜间链不得使用）")
+    ap.add_argument("--pool", default=None,
+                    help="资金池 key（config/capital_allocation.yaml）；沙箱同账号多池时必填，"
+                         "用于快照刷新与额度门禁")
     args = ap.parse_args()
-    build(account=args.account, refresh_snapshot=not args.no_refresh_snapshot)
+    build(account=args.account, refresh_snapshot=not args.no_refresh_snapshot, pool=args.pool)
     return 0
 
 
