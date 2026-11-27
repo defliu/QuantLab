@@ -172,6 +172,9 @@ SIGNAL_HALF_DEPLOY_PCT = 0.50      # 半仓（T=1）
 #   2026-11-26，等号一旦踩到非交易日就永远不触发；用 >= 时补仓本身就是幂等的——补到等权目标后
 #   次日 diff<100 自动跳过，不会重复加仓。
 ONE_SHOT_TOPUP_DATE = "20261130"
+# 生效截止日（含）：超过此日即使常量没清也一律不补，防「忘记回滚 + 价格下跌」把一次性补仓变成
+# 长期低吸。正常路径是 11-30 成交后立刻回滚代码，这里只是第二条安全带。
+ONE_SHOT_TOPUP_DEADLINE = "20261204"
 SIGNAL_TIER_STOP_PCT = -1.5        # T=0 停买线
 SIGNAL_TIER_HALF_PCT = -1.0        # T=1 半仓线
 SIGNAL_TRADE_HOURS = 5             # 换仓交易日历按 5 小时/日折算（原 is_trade_day 由行情日历替代）
@@ -2482,7 +2485,9 @@ def _plan_signal(C, date, pairs):
     # ★ 2026-11-27 一次性补仓（诚哥拍板）：把 kept 现有持仓补到等权目标。仅 ONE_SHOT_TOPUP_DATE 当天生效。
     #   只加已有持仓、不新建仓；入 _g_hold_dates 用 setdefault 保留原到期日不变。
     #   一次性行为，不是永久策略：执行确认后置空常量并重建部署回滚（T-20261127-002）。
-    if ONE_SHOT_TOPUP_DATE and str(date) >= str(ONE_SHOT_TOPUP_DATE):
+    if (ONE_SHOT_TOPUP_DATE
+            and str(ONE_SHOT_TOPUP_DATE) <= str(date)
+            and str(date) <= str(ONE_SHOT_TOPUP_DEADLINE or "99991231")):
         topup = 0
         topup_amt = 0.0
         for code in sorted(kept):
