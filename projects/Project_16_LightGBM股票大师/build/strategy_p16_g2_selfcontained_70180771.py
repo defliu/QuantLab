@@ -22,7 +22,7 @@ from datetime import datetime
 # ============================================================
 # 常量
 # ============================================================
-BUILD_TAG = "20261127-144741"
+BUILD_TAG = "20261127-151843"
 
 BRIDGE_DIR = "D:/QMT_POOL/g2_sbx_selfcontained"
 CMD_DIR = os.path.join(BRIDGE_DIR, "cmd")
@@ -168,7 +168,7 @@ SIGNAL_HALF_DEPLOY_PCT = 0.50      # 半仓（T=1）
 #   补到等权目标（capital*deploy/TOP_N）；只加已有持仓、不新建仓、不改持有到期日（setdefault 保原值）。
 #   这不是永久策略：执行确认后必须把该常量置空（""）并重建部署回滚本段（T-20261127-002）。
 #   空串 = 关闭。日期口径 = QMT 行情日期字符串 YYYYMMDD。
-ONE_SHOT_TOPUP_DATE = "20261128"
+ONE_SHOT_TOPUP_DATE = "20261130"
 SIGNAL_TIER_STOP_PCT = -1.5        # T=0 停买线
 SIGNAL_TIER_HALF_PCT = -1.0        # T=1 半仓线
 SIGNAL_TRADE_HOURS = 5             # 换仓交易日历按 5 小时/日折算（原 is_trade_day 由行情日历替代）
