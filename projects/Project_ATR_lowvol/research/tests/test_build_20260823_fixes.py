@@ -57,12 +57,12 @@ for mark in [
     check("S10 标记[%s]" % mark[:34], mark in text)
 
 tree = ast.parse(text)
-check("S11 py3.6 语法", True)
+check("S11 py3.12 语法", True)
 try:
-    ast.parse(text, feature_version=(3, 6))
-    check("S12 ast feature_version=3.6", True)
+    ast.parse(text, feature_version=(3, 12))
+    check("S12 ast feature_version=3.12", True)
 except Exception as e:
-    check("S12 ast feature_version=3.6", False, repr(e))
+    check("S12 ast feature_version=3.12", False, repr(e))
 
 # ---------- 沙箱 exec ----------
 ns = {"__name__": "atr_build_test"}

@@ -17,21 +17,13 @@ tag = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
 with open(SRC, encoding="utf-8") as f:
     src = f.read()
 
-# 0) 禁止项校验（QMT Py3.6.8 红线）
-bad = []
-if ":=" in src:
-    bad.append("walrus := 禁用于 QMT 产物")
-if "f'" in src or 'f"' in src:
-    bad.append("f-string 禁用于 QMT 产物")
-for kw in ("dict[str", "list[str", "str | None", "match "):
-    if kw in src:
-        bad.append("Py3.6 不兼容语法: %s" % kw)
-if bad:
-    raise SystemExit("BUILD FAIL: %s" % "; ".join(bad))
+# 0) 语法版本闸（QMT 宿主已是 3.12.10，2026-11-28 由 3.6 放开）
+#    原「禁 := / f-string / dict[str / list[str / str | None / match」整组随 3.6 红线废止，
+#    依据见 AGENTS.md §5 与 docs/rules/QMT与实盘红线.md 的 2026-11-28 校正条。
 
 # 1) 语法检查
 compile(src, SRC, "exec")
-ast.parse(src, feature_version=(3, 6))
+ast.parse(src, feature_version=(3, 12))
 
 # 2) BUILD_TAG 替换
 src = src.replace("TAG_PLACEHOLDER", tag)
@@ -52,5 +44,5 @@ raw.decode("gbk")  # GBK 可解码
 text = raw.decode("gbk")
 assert "TAG_PLACEHOLDER" not in text, "BUILD_TAG 未替换"
 assert "MOCK" not in text.upper(), "MOCK 残留"
-ast.parse(text, feature_version=(3, 6))
+ast.parse(text, feature_version=(3, 12))
 print("[BUILD OK] -> %s size=%d BUILD_TAG=%s" % (OUT, len(raw), tag))

@@ -26,28 +26,16 @@ def main():
         print('FAIL: First line not # coding=gbk')
         return 1
 
-    # 3. py3.6 语法检查
+    # 3. Python 3.12 语法检查（QMT 宿主已升至 3.12.10，2026-11-28 由 3.6 闸放开）
     try:
-        ast.parse(txt, feature_version=(3, 6))
+        ast.parse(txt, feature_version=(3, 12))
     except SyntaxError as e:
-        print('FAIL: Python 3.6 syntax error:', e)
+        print('FAIL: Python 3.12 syntax error:', e)
         return 1
 
-    # 4. 无 f-string (排除 "%.2f" % ... 这种格式化字符串中的假阳性)
-    fstring_pattern = re.compile(r'f["\'][^"\']*\{[^"\']*\}')
-    if fstring_pattern.search(txt):
-        print('FAIL: Found real f-string')
-        return 1
-
-    # 5. 无 walrus :=
-    if ':=' in txt:
-        print('FAIL: Found walrus operator')
-        return 1
-
-    # 6. 无 dict[str
-    if 'dict[' in txt:
-        print('FAIL: Found dict[type] annotation')
-        return 1
+    # 4-6. 原「无 f-string / 无 walrus := / 无 dict[str」三道闸已随 3.6 红线废止删除。
+    #      3.12 下这三类语法均合法（依据见 AGENTS.md §5 与
+    #      docs/rules/QMT与实盘红线.md 的 2026-11-28 校正条）。
 
     # 7. 无 MOCK/mock 残留
     if re.search(r'\b[Mm][Oo][Cc][Kk]\b', txt):
