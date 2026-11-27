@@ -1087,9 +1087,9 @@
       "size": 6245
     },
     "zh/content/数据源与基础设施/数据源优先级与降级链.md": {
-      "mtime": 1795056985,
-      "sha256": "1fb901de247fc9e1fa4fe65ac445d67400a55139737e5ba757613367fd1dd0d4",
-      "size": 13762
+      "mtime": 1795785263,
+      "sha256": "132a3707177dca93165a482b016afa9d44c64907e142de6bab04e6d1eaf252ba",
+      "size": 15945
     },
     "zh/content/最佳实践与案例/踩坑案例集.md": {
       "mtime": 1793636195,
@@ -1193,9 +1193,9 @@
     }
   },
   "last_append": {
-    "at": "2026-11-27T11:59:14",
+    "at": "2026-11-27T21:14:23",
     "drift_forced": false,
-    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md"
+    "file": "zh/content/数据源与基础设施/数据源优先级与降级链.md"
   },
   "root": "repowiki",
   "schema": 1,

@@ -10,7 +10,14 @@
     daily_basic  → turnover_rate/turnover_rate_f/volume_ratio/pe/pe_ttm/pb/ps/ps_ttm/
                    dv_ratio/dv_ttm/total_share/float_share/free_share/total_mv/circ_mv
     adj_factor   → adj_factor
-    （suspend_timing/suspend_type 置空串、is_st/listed_days 置 None —— 与本地既有行的习惯一致）
+    suspend_d    → 停牌首日补行（vol=0、close=pre_close）、复牌日 suspend_type='R'
+    （is_st/listed_days 由 stock_basic 现算）
+
+停复牌口径（2026-11-24 起，与离线包/回测一致）：pro.daily 不返回停牌日，离线包则给
+停牌首日保留一行（open/high/low=0、close=pre_close=前收、vol/amount=0、daily_basic 估值列空、
+涨跌停与 adj_factor 照常、suspend_type='S'），连续停牌后续日不落行，复牌日保留正常行并置
+suspend_type='R'。回测按 suspend_timing/vol=0 判停牌（scan_rotate_cost.py），在线补的交易日
+若缺这些行，回测口径就与实盘不一致。
 
 安全：
   * 默认 **dry-run**，`--apply` 才写盘；
@@ -92,7 +99,110 @@ def _open_days(pro, start, end):
     return sorted(cal["cal_date"].tolist())
 
 
-def _fetch_day(pro, day):
+def _suspend_caliber_rows(pro, day, lim, adj, prev_close):
+    """停牌口径对齐离线包/回测（2026-11-24 立）。
+
+    离线包规则（2026-11-19/20 黄金样本实测）：
+      * 停牌首日保留一行：open/high/low=0、close=pre_close=前收、change/pct_chg/vol/amount=0、
+        daily_basic 估值列空、涨跌停与 adj_factor 照常、suspend_timing=''、suspend_type='S'；
+      * 连续停牌的后续日不落行；
+      * 复牌日（R）保留正常交易行并置 suspend_type='R'。
+    Tushare pro.daily 不返回停牌日。若不补，在线补的交易日会缺停牌行、停复牌标记全空，
+    与回测口径不一致（scan_rotate_cost.py 按 suspend_timing/vol=0 判定停牌）。
+    prev_close 只含「前一日有成交（vol>0）」的股票 → 只有停牌首日会补行。
+
+    返回 (suspended_rows_df or None, resumption_codes_set)。
+    """
+    try:
+        sd = pro.suspend_d(trade_date=day)
+    except Exception as e:
+        log("WARN suspend_d 取不到（%s），本轮不补停牌/复牌标记" % (str(e)[:80],))
+        return None, set()
+    if sd is None or len(sd) == 0:
+        return None, set()
+    sd = sd.drop_duplicates("ts_code")
+    r_codes = set(sd.loc[sd["suspend_type"] == "R", "ts_code"])
+    start_codes = [c for c in sd.loc[sd["suspend_type"] == "S", "ts_code"].tolist()
+                   if prev_close and prev_close.get(c, 0) > 0]
+    if not start_codes:
+        return None, r_codes
+    lim_i = lim.set_index("ts_code") if lim is not None and len(lim) else None
+    adj_i = adj.set_index("ts_code") if adj is not None and len(adj) else None
+    td_ts = pd.to_datetime(str(day), format="%Y%m%d")
+    rows = []
+    for c in start_codes:
+        px = float(prev_close[c])
+        row = dict((k, None) for k in COLS)
+        row.update({
+            "ts_code": c, "trade_date": td_ts,
+            "open": 0.0, "high": 0.0, "low": 0.0,
+            "close": px, "pre_close": px, "change": 0.0, "pct_chg": 0.0,
+            "vol": 0.0, "amount": 0.0,
+            "suspend_timing": "", "suspend_type": "S",
+        })
+        if lim_i is not None and c in lim_i.index:
+            row["up_limit"] = float(lim_i.at[c, "up_limit"])
+            row["down_limit"] = float(lim_i.at[c, "down_limit"])
+        if adj_i is not None and c in adj_i.index:
+            row["adj_factor"] = float(adj_i.at[c, "adj_factor"])
+        rows.append(row)
+    log("停牌首日补行 %d 只：%s" % (len(rows), ",".join(sorted(start_codes)[:10])))
+    return pd.DataFrame(rows), r_codes
+
+
+def _name_asof_override(pro, day, current):
+    """回补历史日时纠正 is_st：stock_basic 只给「现名」，名称变更会让当日口径失真。
+
+    实测 002122.SZ 于 2026-11-23 撤销 ST（namechange：ST汇洲 20251031-20261122），
+    但 11-20 当日仍应是 ST；用现名算会得到 is_st=0，与离线包/回测不一致。
+    另实测 stock_basic 在改名生效当日仍给旧名（2026-11-24 三只生效新名，17:40 未切换），
+    所以「当日已生效」的变更也必须以 namechange 为准。
+    做法：查 namechange 的公告窗口（实测 start_date/end_date 过滤公告日而非生效日，留 30 天
+    缓冲）——
+      A. 窗口内 start_date <= day 的，取该股最新一条名称直接覆盖（修 stock_basic 滞后）；
+      B. 只有 start_date > day 的，逐股查历史取「start_date <= day 的最后一条」（现名已切换、
+         当日尚未切换的场景）。
+    返回 {ts_code: 当日名称}（仅当与现名不同）。"""
+    base = pd.to_datetime(str(day), format="%Y%m%d")
+    lo = (base - pd.Timedelta(days=29)).strftime("%Y%m%d")
+    try:
+        ch = pro.namechange(start_date=lo, end_date=time.strftime("%Y%m%d"),
+                            fields="ts_code,name,start_date")
+    except Exception as e:
+        log("WARN namechange 取不到（%s），is_st 按现名口径" % (str(e)[:80],))
+        return {}
+    if ch is None or len(ch) == 0:
+        return {}
+    ch = ch.assign(_sd=pd.to_datetime(ch["start_date"], errors="coerce")).dropna(subset=["_sd"])
+    if len(ch) == 0:
+        return {}
+    out = {}
+    # A. 当日已生效的窗口内变更：直接采用窗口内最新名称
+    cur = ch[ch["_sd"] <= base].sort_values("_sd").groupby("ts_code").tail(1)
+    for _, r in cur.iterrows():
+        code, nm = r["ts_code"], r["name"]
+        if nm and nm != current.get(code):
+            out[code] = nm
+            log("is_st 口径纠正 %s：现名→当日名「%s」" % (code, nm))
+    # B. 生效日在 day 之后的：查历史名（现名已变、当日还没变）
+    for code in sorted(set(ch["ts_code"]) - set(cur["ts_code"])):
+        try:
+            h = pro.namechange(ts_code=code, fields="ts_code,name,start_date")
+        except Exception:
+            continue
+        if h is None or len(h) == 0:
+            continue
+        h = h.assign(_sd=pd.to_datetime(h["start_date"], errors="coerce")).dropna(subset=["_sd"])
+        h = h[h["_sd"] <= base].sort_values("_sd")
+        if len(h):
+            nm = h.iloc[-1]["name"]
+            if nm and nm != current.get(code):
+                out[code] = nm
+                log("is_st 口径纠正 %s：现名→当日名「%s」" % (code, nm))
+    return out
+
+
+def _fetch_day(pro, day, prev_close=None):
     d = pro.daily(trade_date=day)
     if d is None or d.empty:
         return None
@@ -105,6 +215,12 @@ def _fetch_day(pro, day):
     df["trade_date"] = pd.to_datetime(df["trade_date"], format="%Y%m%d")
     df["suspend_timing"] = ""
     df["suspend_type"] = ""
+    # 2026-11-24：停牌首日补行 + 复牌日打 R 标记，对齐离线包/回测口径
+    susp_df, r_codes = _suspend_caliber_rows(pro, day, lim, adj, prev_close)
+    if susp_df is not None and len(susp_df):
+        df = pd.concat([df, susp_df], ignore_index=True)
+    if r_codes:
+        df.loc[df["ts_code"].isin(r_codes), "suspend_type"] = "R"
     # is_st / listed_days 必须填：面板构建会按这两列过滤/计算，留 None 会让新行整批被丢掉
     # （2026-10-30 实测：补数后面板仍停在 10-16，就是这两列全空导致新行被筛掉）
     try:
@@ -112,6 +228,8 @@ def _fetch_day(pro, day):
                                 fields="ts_code,name,list_date")
         b = basic.set_index("ts_code")
         names = b["name"].to_dict()
+        # 2026-11-24：回补历史日时用「当日名称」纠正 is_st（现名可能已撤销/新增 ST）
+        names.update(_name_asof_override(pro, day, names))
         ldates = pd.to_datetime(b["list_date"], format="%Y%m%d", errors="coerce").to_dict()
         df["is_st"] = df["ts_code"].map(lambda c: 1.0 if "ST" in str(names.get(c, "")) else 0.0)
         df["listed_days"] = df.apply(
@@ -158,11 +276,31 @@ def main():
         log("dry-run：加 --apply 才会写盘")
         return 0
 
+    # 2026-11-24：停牌首日补行需要「前一日有成交的收盘价」→ 循环前先读旧库
+    old = pd.read_parquet(TARGET).reset_index()
+    # 旧文件里带 pyarrow 的 __fragment_index/__batch_index 等保留列，写回时会与 parquet 内部
+    # 字段冲突（"reserved"），必须先剔除
+    old = old.loc[:, [c for c in old.columns if not str(c).startswith("__")]]
+    old["trade_date"] = pd.to_datetime(old["trade_date"])
+    before = len(old)
+
     frames = []
     got_days = []
     for d in days:
+        if frames:
+            pv = frames[-1]
+        else:
+            prior = old.loc[old["trade_date"] < pd.Timestamp(d), ["ts_code", "trade_date", "close", "vol"]]
+            if len(prior):
+                pv = prior[prior["trade_date"] == prior["trade_date"].max()]
+            else:
+                pv = None
+        prev_close = {}
+        if pv is not None and len(pv):
+            pv = pv[pv["vol"].fillna(0) > 0]
+            prev_close = dict(zip(pv["ts_code"], pv["close"].astype(float)))
         try:
-            df = _fetch_day(pro, d)
+            df = _fetch_day(pro, d, prev_close)
         except Exception as e:
             log("FAIL %s: %s" % (d, str(e)[:100]))
             return 2
@@ -177,17 +315,28 @@ def main():
         log("没有可写入的数据")
         return 2
     new = pd.concat(frames, ignore_index=True)
-
-    old = pd.read_parquet(TARGET).reset_index()
-    # 旧文件里带 pyarrow 的 __fragment_index/__batch_index 等保留列，写回时会与 parquet 内部
-    # 字段冲突（"reserved"），必须先剔除
-    old = old.loc[:, [c for c in old.columns if not str(c).startswith("__")]]
-    old["trade_date"] = pd.to_datetime(old["trade_date"])
-    before = len(old)
     new = new.loc[:, [c for c in new.columns if not str(c).startswith("__")]]
-    merged = pd.concat([old, new], ignore_index=True)
-    merged = merged.drop_duplicates(subset=["trade_date", "ts_code"], keep="last")
-    merged = merged.sort_values(["trade_date", "ts_code"]).reset_index(drop=True)
+    new["trade_date"] = pd.to_datetime(new["trade_date"])
+    new = new.drop_duplicates(subset=["trade_date", "ts_code"], keep="last")
+    # 2026-11-27 T-20261127-003：全量 sort_values 内存峰值修复。
+    # 旧实现无条件对 ~1493 万行做 sort + drop_duplicates，17:40 定时任务连续两次
+    # ArrayMemoryError（1.67GiB object 数组）崩溃、主库停在 11-26。
+    # 常规增量下新增日全部晚于本地最新日、old 已按 key 有序，new 排序后直接
+    # concat 即全局有序，无需全量 sort/dedup；历史回补（--start 指定旧日）
+    # 仍走原路径，低频且不影响日常链路。
+    local_max_ts = pd.Timestamp(old["trade_date"].max())
+    incremental_only = (len(new) > 0
+                        and new["trade_date"].min() > local_max_ts
+                        and bool(old["trade_date"].is_monotonic_increasing))
+    if incremental_only:
+        new = new.sort_values(["trade_date", "ts_code"]).reset_index(drop=True)
+        merged = pd.concat([old, new], ignore_index=True)
+        log("增量追加：新增日全部晚于本地最新日，跳过全量 sort/dedup")
+    else:
+        merged = pd.concat([old, new], ignore_index=True)
+        merged = merged.drop_duplicates(subset=["trade_date", "ts_code"], keep="last")
+        merged = merged.sort_values(["trade_date", "ts_code"]).reset_index(drop=True)
+        log("历史回补：全量 sort/dedup（低频路径，内存占用较高）")
     merged = merged.set_index(["trade_date", "ts_code"])   # 保持本地 MultiIndex 结构
     log("合并：%d -> %d（新增 %d 行）" % (before, len(merged), len(merged) - before))
 
