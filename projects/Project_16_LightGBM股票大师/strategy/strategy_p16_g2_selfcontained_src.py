@@ -2493,15 +2493,17 @@ def _plan_signal(C, date, pairs):
         for code in sorted(kept):
             if code not in acct:
                 continue
-            try:
-                d = C.get_market_data_ex(stock_code=[code], period="1d", count=1,
-                                         dividend_type="front_ratio")
-                df = (d or {}).get(code)
-                px = float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
-            except Exception:
-                px = 0.0
+            # 取价只用于「金额 -> 整手股数」换算（A 股只能报股数、不能报金额），
+            # 不预测、不锚定任何基准价：优先下单时刻 tick 最新价，缺失才退当日日线收盘。
+            px = _price(code)
             if px <= 0:
-                px = _price(code)
+                try:
+                    d = C.get_market_data_ex(stock_code=[code], period="1d", count=1,
+                                             dividend_type="front_ratio")
+                    df = (d or {}).get(code)
+                    px = float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
+                except Exception:
+                    px = 0.0
             if px <= 0:
                 print("[P16G2I][TOPUP-SKIP] %s 取价失败" % code)
                 continue
