@@ -22,7 +22,7 @@ from datetime import datetime
 # ============================================================
 # 常量
 # ============================================================
-BUILD_TAG = "20261127-115529"
+BUILD_TAG = "20261127-144741"
 
 BRIDGE_DIR = "D:/QMT_POOL/g2_sbx_selfcontained"
 CMD_DIR = os.path.join(BRIDGE_DIR, "cmd")
@@ -164,6 +164,11 @@ SIGNAL_HOLD_DAYS = 15              # g2_config.HOLD_DAYS 持有期
 SIGNAL_MIN_VOL = 100               # 整手
 SIGNAL_DEPLOY_PCT = 0.98           # 满仓部署（保留 2% 现金）
 SIGNAL_HALF_DEPLOY_PCT = 0.50      # 半仓（T=1）
+# ★ 2026-11-27 诚哥拍板「临时补仓、一次性行为」：仅在 ONE_SHOT_TOPUP_DATE 当日，把 kept 现有持仓
+#   补到等权目标（capital*deploy/TOP_N）；只加已有持仓、不新建仓、不改持有到期日（setdefault 保原值）。
+#   这不是永久策略：执行确认后必须把该常量置空（""）并重建部署回滚本段（T-20261127-002）。
+#   空串 = 关闭。日期口径 = QMT 行情日期字符串 YYYYMMDD。
+ONE_SHOT_TOPUP_DATE = "20261128"
 SIGNAL_TIER_STOP_PCT = -1.5        # T=0 停买线
 SIGNAL_TIER_HALF_PCT = -1.0        # T=1 半仓线
 SIGNAL_TRADE_HOURS = 5             # 换仓交易日历按 5 小时/日折算（原 is_trade_day 由行情日历替代）
@@ -4218,6 +4223,41 @@ def _plan_signal(C, date, pairs):
                        "price": round(px, 3),
                        "reason": "动态等权超配减仓(目标%.0f)" % target_value,
                        "strategy_order_id": "P16_%s_%04d" % (date, _g_signal_seq + len(orders) + 1)})
+    # ★ 2026-11-27 一次性补仓（诚哥拍板）：把 kept 现有持仓补到等权目标。仅 ONE_SHOT_TOPUP_DATE 当天生效。
+    #   只加已有持仓、不新建仓；入 _g_hold_dates 用 setdefault 保留原到期日不变。
+    #   一次性行为，不是永久策略：执行确认后置空常量并重建部署回滚（T-20261127-002）。
+    if ONE_SHOT_TOPUP_DATE and str(date) == str(ONE_SHOT_TOPUP_DATE):
+        topup = 0
+        topup_amt = 0.0
+        for code in sorted(kept):
+            if code not in acct:
+                continue
+            try:
+                d = C.get_market_data_ex(stock_code=[code], period="1d", count=1,
+                                         dividend_type="front_ratio")
+                df = (d or {}).get(code)
+                px = float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
+            except Exception:
+                px = 0.0
+            if px <= 0:
+                px = _price(code)
+            if px <= 0:
+                print("[P16G2I][TOPUP-SKIP] %s 取价失败" % code)
+                continue
+            tgt = int(target_value / px / SIGNAL_MIN_VOL) * SIGNAL_MIN_VOL
+            cur = int(acct[code]["vol"] or 0)
+            diff = int((tgt - cur) / SIGNAL_MIN_VOL) * SIGNAL_MIN_VOL
+            if diff < SIGNAL_MIN_VOL:
+                print("[P16G2I][TOPUP-SKIP] %s 已达标 cur=%d tgt=%d" % (code, cur, tgt))
+                continue
+            orders.append({"action": "BUY", "code": code, "vol": diff,
+                           "price": round(px, 3),
+                           "reason": "一次性补仓至等权目标%.0f" % target_value,
+                           "strategy_order_id": "P16_%s_%04d" % (date, _g_signal_seq + len(orders) + 1)})
+            topup += 1
+            topup_amt += diff * px
+        print("[P16G2I][TOPUP] date=%s 一次性补仓 %d 只 目标%.2f/只 预计金额%.0f 池=%.0f deploy=%.2f" % (
+            date, topup, target_value, topup_amt, capital, deploy))
     # 新晋建仓
     buys = 0
     for code, prob in cand:
