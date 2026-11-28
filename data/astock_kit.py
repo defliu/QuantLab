@@ -1,7 +1,13 @@
 # coding: utf-8
 """A 股在线数据补充工具包 (astock_kit)
 
-来源: github.com/simonlin1212/a-stock-data (SKILL.md V3.6.0, Apache-2.0)
+来源: github.com/simonlin1212/a-stock-data (SKILL.md, Apache-2.0)
+版本: 主体移植自 V3.6.0 (2026-07-31)；2026-11-28 追平 V3.10.5 的两处关键差异：
+      ① get_prefix 补后缀识别 + 沪指数白名单（V3.7.1 修复：000300.SH 曾被判成深市 →
+         em_secid 拼成 0.000300，静默返回深康佳A的数据）
+      ② 新增 tencent_kline / tencent_ticks（V3.9.0 / V3.10.5）
+      未整体升级的理由：其余函数以本仓库口径（list[dict]、零第三方依赖）重写，
+      逐版跟进会产生双份实现；按函数移植 + 记录来源版本更可控。
 定位: 提供 D:/astock 离线买断资产之外、策略当日/实时需要的在线补充数据，
       也可作为现有在线取数(腾讯/QMT/P16 em_direct)的独立第二实现与备用源。
 
@@ -50,11 +56,36 @@ EM_MIN_INTERVAL = 1.0  # 东财请求最小间隔(秒), 批量任务建议调大
 _TICKER_RE = re.compile(r"^(?:([A-Za-z]{2})?(\d{6})(?:\.([A-Za-z]{2}))?|(bj|sh|sz)(\d{6}))$")
 
 
+# 沪市指数白名单：这些 000xxx 裸码是沪市指数，按号段会被判成深市。
+# 不含 000001（上证指数与平安银行同码，裸码有歧义，必须显式写 sh000001）。
+SH_INDEX = {"000300", "000905", "000016", "000688", "000852", "000010"}
+
+
 def get_prefix(code: str) -> str:
-    """6 位代码 → 市场前缀(sh/sz/bj)。92 号段(北交所)必须先于 9x 判断。"""
+    """6 位代码 → 市场前缀(sh/sz/bj)。支持显式前缀与 .SH/.SZ/.BJ 后缀（V3.7.1 修复）。
+
+    后缀/前缀一律透传，号段推断只用于裸 6 位；92 号段(北交所)必须先于 9x 判断。
+    2026-11-28 之前本函数不认后缀：'000300.SH' 以 0 开头落到 sz，
+    em_secid 拼成 0.000300（深康佳A），静默返回另一只标的的数据。
+    """
     c = str(code).strip()
+    low = c.lower()
+    if low.startswith(("sh", "sz", "bj")):
+        return low[:2]
+    if "." in c:
+        head, suffix = c.split(".", 1)
+        suffix = suffix.lower()
+        if suffix in ("sh", "ss"):
+            return "sh"
+        if suffix in ("sz",):
+            return "sz"
+        if suffix in ("bj",):
+            return "bj"
+        c = head
     if c.startswith(("92", "8")) or c[:2] in ("43", "83", "87"):
         return "bj"
+    if c in SH_INDEX:
+        return "sh"
     if c.startswith(("6", "9", "5")):
         return "sh"
     return "sz"
@@ -272,17 +303,15 @@ def tencent_quote(codes):
     prefixed = []
     key_of = {}
     for c in codes:
-        low = str(c).lower()
+        low = str(c).strip().lower()
         if low.startswith(("sh", "sz", "bj")):
             p = low
-        elif c.startswith("92"):
-            p = "bj%s" % c
-        elif c.startswith(("5", "6", "9")):
-            p = "sh%s" % c
-        elif c.startswith(("4", "8")):
-            p = "bj%s" % c
         else:
-            p = "sz%s" % c
+            # 2026-11-28 修：旧版按 startswith 手拼前缀，'600160.SH' 会拼成 sh600160.SH →
+            # 腾讯返回 v_pv_none_match → 函数静默返回 {}。统一走 get_prefix（认后缀与沪指数白名单）。
+            p = get_prefix(c) + norm_ticker(c)
+        if p in key_of:
+            continue          # 同一标的的另一种写法（600160 / 600160.SH），保留首次出现的写法
         prefixed.append(p)
         key_of[p] = c
     url = "https://qt.gtimg.cn/q=" + ",".join(prefixed)
@@ -307,13 +336,23 @@ def tencent_quote(codes):
             "amount_wan": float(vals[37]) if vals[37] else 0,
             "turnover_pct": float(vals[38]) if vals[38] else 0,
             "pe_ttm": float(vals[39]) if vals[39] else 0,
-            "mcap_yi": float(vals[44]) if vals[44] else 0,
-            "float_mcap_yi": float(vals[45]) if vals[45] else 0,
+            # 2026-11-28 修：腾讯下标 44=流通市值、45=总市值（旧版写反，见 SKILL.md 踩坑提醒二）。
+            # 总股本≠流通股本时差数倍，拿反了会把大市值公司当小盘股筛出来。
+            "float_mcap_yi": float(vals[44]) if vals[44] else 0,
+            "mcap_yi": float(vals[45]) if vals[45] else 0,
             "pb": float(vals[46]) if vals[46] else 0,
             "limit_up": float(vals[47]) if vals[47] else 0,
             "limit_down": float(vals[48]) if vals[48] else 0,
             "pe_static": float(vals[52]) if vals[52] else 0,
         }
+        # 僵尸报价检测（V3.6.0 引入，本仓库此前漏移植）：腾讯对已迁移的北交所老码、
+        # 长期停牌股照样 HTTP 200 + 一份定格报价（成交量 0、最新价==昨收），不报任何错。
+        q = result[key_of.get(key, code)]
+        q["is_stale"] = (q["amount_wan"] == 0 and q["price"] == q["last_close"] and q["price"] > 0)
+        if q["is_stale"]:
+            q["stale_reason"] = ("北交所老号段，多数已迁至 920xxx，请按名称反查现行代码"
+                                 if code[:2] in ("43", "83", "87")
+                                 else "成交量为 0（停牌 / 未开盘 / 废码），报价非当日真实成交")
     return result
 
 
@@ -1054,6 +1093,420 @@ def query(section, **kwargs):
             return fn(code, kwargs.get("trade_date") or kwargs.get("date"), kwargs.get("forward_days", 90))
         return fn(code)
     raise ValueError("section %r 参数不完整" % section)
+
+
+# ---------------- 腾讯 K 线 / 逐笔 (移植自 a-stock-data V3.10.5 §1.2 §1.4) ----------------
+# 与上游的差异：返回 list[dict] / dict（本仓库零第三方依赖、不用 DataFrame），
+# 其余校验逻辑（多入口轮转、整秒分界接头、成交额核对）照搬。
+
+TENCENT_KLINE_HOSTS = ["https://web.ifzq.gtimg.cn",
+                       "https://proxy.finance.qq.com/ifzqgtimg",
+                       "https://ifzq.gtimg.cn"]
+_TENCENT_HOST_COOLDOWN = 120          # 某入口失败后暂停使用的秒数
+_tencent_host_down_until = {}
+_TENCENT_MINUTES = ("m1", "m5", "m15", "m30", "m60")
+_TENCENT_SPAN_DAYS = {"day": 700, "week": 3650, "month": 18250}   # 每段 < 640 根
+
+TENCENT_TICK_URL = "https://web.ifzq.gtimg.cn/appstock/app/dealinfo/getMingxiV2"
+TENCENT_QT_URL = "https://qt.gtimg.cn/q="
+_TICK_BATCH = 100                # 一次最多给 100 笔（limit 填再大也是 100）
+_TICK_OVERLAP = 20               # 每批的编号上限 = 接头区后面那一笔的编号再加 20
+_TICK_ANCHOR = 5                 # 接头区：从整秒分界起至少 5 笔、按整秒截断
+_TICK_RETRIES = 5                # 新一批接不上时重取几次
+_TICK_MAX_CALLS = 400            # 最活跃的票全天约 4900 笔，实测 60–70 次调用
+_TICK_SESSION_END = "15:00:59"   # 连续竞价 + 收盘集合竞价到此为止，之后是盘后定价
+
+
+def _num(v):
+    """宽松转 float，空/nan/认不出 → None（非必填字段用）。"""
+    try:
+        if v is None or str(v).strip() == "":
+            return None
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else f
+
+
+def _req_num(v, name):
+    """必填数值：布尔值与 nan/inf 一律拒绝（float(True)==1.0 会静默造出假数据）。"""
+    if isinstance(v, bool):
+        raise ValueError("%s 是布尔值 %r" % (name, v))
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        raise ValueError("%s 不是数值: %r" % (name, v))
+    if f != f or f in (float("inf"), float("-inf")):
+        raise ValueError("%s 不是有限数值: %r" % (name, v))
+    return f
+
+
+def _norm_date(s):
+    """'20261127' / '2026-11-27' → 'YYYY-MM-DD'；认不出抛 ValueError。"""
+    t = str(s).strip()
+    if len(t) == 8 and t.isdigit():
+        return "%s-%s-%s" % (t[:4], t[4:6], t[6:8])
+    if len(t) == 10 and t[4] == "-" and t[7] == "-":
+        return t
+    raise ValueError("无法识别日期: %r" % (s,))
+
+
+def _tencent_json(url, params=None, timeout=15, headers=None, retries=2):
+    """GET + JSON 解析。params 走 query string。"""
+    if params:
+        url = url + ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
+    raw = _http_get(url, timeout=timeout, headers=headers, retries=retries)
+    try:
+        return json.loads(raw.decode("utf-8", "replace"))
+    except ValueError as exc:
+        raise RuntimeError("腾讯接口返回的不是 JSON: %s" % exc)
+
+
+def _tencent_kline_call(path, param):
+    """按顺序尝试三个入口；空响应或异常视为该入口被限流，冷却后换下一个。返回 (data, 实际成功的入口)。"""
+    errors = []
+    for host in TENCENT_KLINE_HOSTS:
+        if _tencent_host_down_until.get(host, 0) > time.time():
+            continue
+        try:
+            payload = _tencent_json(host + path, {"param": param},
+                                    headers={"Referer": "https://gu.qq.com/"}, retries=1)
+        except Exception as exc:
+            errors.append("%s: %s" % (host, type(exc).__name__))
+            _tencent_host_down_until[host] = time.time() + _TENCENT_HOST_COOLDOWN
+            continue
+        if not isinstance(payload, dict):    # 顶层变成数组 / 字符串：当作这个入口坏了
+            errors.append("%s: 顶层是 %s，不是对象" % (host, type(payload).__name__))
+            _tencent_host_down_until[host] = time.time() + _TENCENT_HOST_COOLDOWN
+            continue
+        if payload.get("msg") == "param error":
+            raise ValueError("腾讯 K 线参数错误（区间过长或代码不存在）: %s" % param)
+        if isinstance(payload.get("data"), dict) and payload["data"]:
+            return payload["data"], host
+        errors.append("%s: 空响应" % host)
+        _tencent_host_down_until[host] = time.time() + _TENCENT_HOST_COOLDOWN
+    raise RuntimeError("腾讯 K 线三个入口均不可用（可能被限流，稍后重试）: " + "; ".join(errors))
+
+
+def tencent_kline(code, period="day", adjust=None, start=None, end=None, count=320):
+    """腾讯 K 线 — 日/周/月（默认前复权）与 1/5/15/30/60 分钟（不复权）。返回 list[dict]。
+
+    period: day / week / month / m1 / m5 / m15 / m30 / m60
+    adjust: None=日周月默认 qfq、分钟默认不复权；可显式传 'qfq' / 'hfq' / ''（不复权）
+    start/end: 仅日周月可用，'YYYY-MM-DD'；给 start 会自动按段分页（单次最多 640 根）
+    count: 不给 start 时取最近 count 根；日周月 ≤640，分钟 ≤320
+
+    成交量单位：科创板（688/689）是股，其余是手；科创板以外，最近一个交易日的分钟量是
+    整手、下一个交易日才回填成精确股数。本接口没有成交额，需要成交额用 tdx_daily_package。
+    腾讯前复权是等差口径（逐次减去每股分红），高分红老股早年会被减成负数 —— 遇 ≤0 直接抛错。
+    不支持北交所（只返回最新 1 根日线、分钟线为空），直接抛 ValueError。
+    """
+    period = str(period).lower()
+    if get_prefix(code) == "bj":
+        raise ValueError("腾讯 K 线不支持北交所（只返回最新 1 根日线、分钟线为空）；"
+                         "北交所日线请按交易日取通达信盘后包")
+    symbol = get_prefix(code) + norm_ticker(code)
+
+    if period in _TENCENT_MINUTES:
+        if adjust not in (None, ""):
+            raise ValueError("分钟线只有不复权数据，adjust 请留空")
+        if start or end:
+            raise ValueError("分钟线只能取最近 count 根，不支持 start/end")
+        if not 1 <= int(count) <= 320:
+            raise ValueError("分钟线 count 范围 1–320")
+        data, host = _tencent_kline_call("/appstock/app/kline/mkline",
+                                         "%s,%s,,%d" % (symbol, period, int(count)))
+        node = data.get(symbol)
+        if not isinstance(node, dict) or not isinstance(node.get(period), list):
+            raise RuntimeError("腾讯分钟线 %s 的返回里没有 %s 列表，格式可能已变" % (symbol, period))
+        rows, seen = [], set()
+        try:
+            for item in node[period]:
+                stamp = datetime.strptime(item[0], "%Y%m%d%H%M")
+                if stamp in seen:
+                    raise RuntimeError("腾讯分钟线 %s 同一时刻 %s 出现两次，结果不可信" % (symbol, stamp))
+                seen.add(stamp)
+                rate = item[7] if len(item) > 7 else None
+                rows.append({"code": symbol,
+                             "datetime": stamp.strftime("%Y-%m-%d %H:%M"),
+                             "open": _req_num(item[1], "open"), "high": _req_num(item[3], "high"),
+                             "low": _req_num(item[4], "low"), "close": _req_num(item[2], "close"),
+                             "volume": _req_num(item[5], "volume"),
+                             # 第 8 个字段是换手率「基点」，÷100 才是百分数；它不是成交额
+                             "turnover_rate_pct": (_num(rate) / 100.0) if _num(rate) is not None else None})
+        except (ValueError, TypeError, IndexError, KeyError) as exc:
+            raise RuntimeError("腾讯分钟线 %s 行格式改变: %s" % (symbol, exc))
+        if not rows:
+            raise RuntimeError("腾讯分钟线 %s %s 返回 0 根" % (symbol, period))
+        return rows
+
+    if period not in _TENCENT_SPAN_DAYS:
+        raise ValueError("period 只能是 day/week/month 或 m1/m5/m15/m30/m60")
+    adjust = "qfq" if adjust is None else adjust
+    if adjust not in ("qfq", "hfq", ""):
+        raise ValueError("adjust 只能是 'qfq' / 'hfq' / ''")
+    if start:
+        first = datetime.strptime(_norm_date(start), "%Y-%m-%d").date()
+        last = datetime.strptime(_norm_date(end), "%Y-%m-%d").date() if end else datetime.now().date()
+        if first > last:
+            raise ValueError("start 不能晚于 end")
+        windows, cursor = [], first
+        while cursor <= last:
+            stop = min(cursor + timedelta(days=_TENCENT_SPAN_DAYS[period] - 1), last)
+            windows.append((cursor.isoformat(), stop.isoformat(), 640))
+            cursor = stop + timedelta(days=1)
+    else:
+        if end:
+            raise ValueError("只给 end 时请同时给 start")
+        if not 1 <= int(count) <= 640:
+            raise ValueError("日周月 count 范围 1–640")
+        windows = [("", "", int(count))]
+
+    by_date = {}
+    for s, e, n in windows:
+        data, _host = _tencent_kline_call("/appstock/app/fqkline/get",
+                                         "%s,%s,%s,%s,%d,%s" % (symbol, period, s, e, n, adjust))
+        node = data.get(symbol)
+        # 有除权的标的返回 qfqday / hfqweek…；从未除权的标的与指数只返回 day/week/month，
+        # 此时复权价与原始价相同。复权 key 在就只用它：它为空而 day 有数据 = 原始价冒充复权价，抛错。
+        key = adjust + period
+        if not isinstance(node, dict) or not isinstance(node.get(key, node.get(period)), list):
+            raise RuntimeError("腾讯 K 线 %s %s~%s 的返回里没有 %s / %s，格式可能已变"
+                               % (symbol, s or "最近", e or "", key, period))
+        items = node.get(key, node.get(period))
+        if key != period and key in node and not items and node.get(period):
+            raise RuntimeError("腾讯 K 线 %s %s~%s 的 %s 为空、%s 却有数据，不能拿原始价冒充复权价"
+                               % (symbol, s, e, key, period))
+        try:
+            for item in items:
+                day = _norm_date(item[0])
+                if s and not s <= day <= e:
+                    raise RuntimeError("腾讯 K 线 %s 请求 %s~%s 却返回了 %s，结果不可信" % (symbol, s, e, day))
+                if day in by_date:
+                    raise RuntimeError("腾讯 K 线 %s 日期 %s 出现两次，结果不可信" % (symbol, day))
+                by_date[day] = {"code": symbol, "adjust": adjust or "none", "date": day,
+                                "open": _req_num(item[1], "open"), "high": _req_num(item[3], "high"),
+                                "low": _req_num(item[4], "low"), "close": _req_num(item[2], "close"),
+                                "volume": _req_num(item[5], "volume")}
+        except (ValueError, TypeError, IndexError, KeyError) as exc:
+            raise RuntimeError("腾讯 K 线 %s 行格式改变: %s" % (symbol, exc))
+    rows = [by_date[k] for k in sorted(by_date)]
+    if start:
+        rows = [r for r in rows if windows[0][0] <= r["date"] <= windows[-1][1]]
+    if not rows:
+        raise RuntimeError("腾讯 K 线 %s %s 在所给区间内 0 根（未上市/停牌区间/代码有误）" % (symbol, period))
+    if any(min(r["open"], r["high"], r["low"], r["close"]) <= 0 for r in rows):
+        raise RuntimeError("腾讯 %s 价格出现 ≤0（等差复权口径的副作用）；"
+                           "个股请改用 adjust='' 取不复权价再用 sina_adjust_factor 比例复权" % (adjust or "原始"))
+    return rows
+
+
+def _tencent_qt_snapshot(symbol):
+    """腾讯行情快照 → (交易日, 时刻 HHMMSS, 当日成交额 元, 盘后定价成交额 元)。代码不存在抛 ValueError。
+    盘后定价成交额是下标 58 的字段（万元）；字段没有或认不出时为 None，只是不做盘后核对。"""
+    raw = _http_get(TENCENT_QT_URL + symbol, timeout=15, retries=2)
+    text = raw.decode("gbk", "replace")
+    if "v_pv_none_match" in text:
+        raise ValueError("腾讯没有 %s 这个代码" % symbol)
+    match = re.search(r'v_%s="([^"]*)"' % re.escape(symbol), text)
+    if not match:
+        raise RuntimeError("腾讯行情快照 %s 的返回里没有 v_%s 变量，格式可能已变" % (symbol, symbol))
+    fields = match.group(1).split("~")
+    if len(fields) < 36 or not re.fullmatch(r"[0-9]{14}", fields[30]):
+        raise RuntimeError("腾讯行情快照 %s 字段数 %d 或时间字段不对，格式可能已变" % (symbol, len(fields)))
+    parts = fields[35].split("/")      # 「最新价/成交量/成交额(元)」；科创板成交量是股，所以只用成交额
+    if len(parts) != 3:
+        raise RuntimeError("腾讯行情快照 %s 的价/量/额字段是 %r，格式可能已变" % (symbol, fields[35]))
+    after_hours = fields[58] if len(fields) > 58 else ""
+    after_hours = round(float(after_hours) * 1e4, 2) if re.fullmatch(r"\d+(\.\d+)?", after_hours) else None
+    return _norm_date(fields[30][:8]), fields[30][8:], _req_num(parts[2], "成交额"), after_hours
+
+
+def _tencent_tick_batch(symbol, cursor):
+    """序号不超过 cursor 的最近 100 笔（cursor 为 None 取最新 100 笔）→ (交易日 或 None, 记录列表按时间先后)。"""
+    params = {"code": symbol, "limit": _TICK_BATCH, "direction": 1}
+    if cursor is not None:
+        params["id"] = cursor
+    payload = _tencent_json(TENCENT_TICK_URL, params, timeout=15, retries=2)
+    if not isinstance(payload, dict) or type(payload.get("code")) is not int or payload["code"] != 0 \
+            or not isinstance(payload.get("data"), dict):     # False == 0，只认整数 0
+        raise RuntimeError("腾讯逐笔 %s 返回错误或不是预期格式: %s" % (symbol, str(payload)[:120]))
+    data = payload["data"]
+    items = data.get("data")
+    if not isinstance(items, list) or not all(isinstance(it, str) for it in items):
+        raise RuntimeError("腾讯逐笔 %s 的 data.data 不是字符串列表，格式可能已变: %s"
+                           % (symbol, str(payload)[:120]))
+    records = []
+    try:
+        for item in reversed(items):        # 接口按序号从大到小给
+            seq, clock, price, change, volume, amount, side = item.split("/")
+            if not re.fullmatch(r"[0-9]+", seq) \
+                    or not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]", clock) \
+                    or side not in ("B", "S", "M"):
+                raise ValueError(item)
+            records.append({"seq": int(seq), "time": clock, "price": _req_num(price, "price"),
+                            "change": _req_num(change, "change"), "volume": _req_num(volume, "volume"),
+                            "amount": _req_num(amount, "amount"), "side": side})
+    except ValueError as exc:
+        raise RuntimeError("腾讯逐笔 %s 记录格式改变: %s" % (symbol, exc))
+    for a, b in zip(records, records[1:]):
+        if b["seq"] <= a["seq"] or b["time"] < a["time"]:
+            raise RuntimeError("腾讯逐笔 %s 一批里序号或时间倒退（%s %s → %s %s），结果不可信"
+                               % (symbol, a["seq"], a["time"], b["seq"], b["time"]))
+    if cursor is not None and records and records[-1]["seq"] > cursor:
+        raise RuntimeError("腾讯逐笔 %s 要序号不超过 %s 的明细，却给了 %s，接口可能已变"
+                           % (symbol, cursor, records[-1]["seq"]))
+    return (_norm_date(data.get("date")) if records else None), records
+
+
+def _tick_key(record):
+    return (record["time"], record["price"], record["change"],
+            record["volume"], record["amount"], record["side"])
+
+
+def _tick_boundary(rows):
+    """rows 里第一个整秒分界 k：rows[k] 是它那一秒的第一笔。全在同一秒里返回 None。"""
+    return next((k for k in range(1, len(rows)) if rows[k]["time"] > rows[k - 1]["time"]), None)
+
+
+def _tick_anchor_end(rows, k):
+    """接头区结尾 e：从整秒分界 k 起至少 _TICK_ANCHOR 笔，再延到下一个整秒分界。凑不出返回 None。"""
+    if k is None:
+        return None
+    return next((e for e in range(k + _TICK_ANCHOR, len(rows)) if rows[e]["time"] > rows[e - 1]["time"]), None)
+
+
+def _tick_junction(rows, batch):
+    """更早的一批 batch 接到 rows 前面 → (k, j, n)：拼出来是 batch[:j+n] + rows[k+n:]，接不上返回 None。
+    只在整秒分界处接：接头区两份按序号以外的字段逐笔一样，且 batch 在接头区后还有更晚一秒的成交。"""
+    k = _tick_boundary(rows)
+    e = _tick_anchor_end(rows, k)
+    if e is None:
+        return None
+    n = e - k
+    j = next((i for i, r in enumerate(batch) if r["time"] >= rows[k]["time"]), None)
+    if not j or len(batch) <= j + n or batch[j + n]["time"] <= rows[e - 1]["time"]:
+        return None
+    if [_tick_key(r) for r in batch[j:j + n]] != [_tick_key(r) for r in rows[k:e]]:
+        return None
+    return k, j, n
+
+
+def _tencent_tick_day(symbol):
+    """从最新一笔往前翻到第 0 笔 → (明细自带交易日 或 None, 记录列表)。
+    seq 换成本次从 0 起的编号，另加 _gap（与上一笔之间跳过的编号个数）。"""
+    day, rows = _tencent_tick_batch(symbol, None)
+    for prev, r in zip(rows, rows[1:]):
+        r["_step"] = r["seq"] - prev["seq"]
+    calls = 1
+    edge, edge_seq = len(rows), None
+    while rows and rows[0]["seq"] > 0:
+        k = _tick_boundary(rows)
+        e = _tick_anchor_end(rows, k)
+        if e is None:
+            raise RuntimeError("腾讯逐笔 %s 最早一笔（%s）的序号是 %s、不是 0，后面几笔凑不出 %d 笔以上、"
+                               "按整秒截断的接头区，没法往前接"
+                               % (symbol, rows[0]["time"], rows[0]["seq"], _TICK_ANCHOR))
+        cursor = (edge_seq if e == edge else rows[e]["seq"]) + _TICK_OVERLAP
+        saw_earlier = False
+        junction = None
+        for attempt in range(_TICK_RETRIES + 1):
+            if calls >= _TICK_MAX_CALLS:
+                raise RuntimeError("腾讯逐笔 %s 请求了 %d 次仍未取完，格式可能已变"
+                                   % (symbol, _TICK_MAX_CALLS))
+            time.sleep(0.1 if attempt == 0 else 0.5)
+            batch_day, batch = _tencent_tick_batch(symbol, cursor)
+            calls += 1
+            if batch and batch_day != day:
+                raise RuntimeError("腾讯逐笔 %s 取数期间交易日从 %s 变成 %s，请重试"
+                                   % (symbol, day, batch_day))
+            earlier = bool(batch) and (batch[0]["time"] < rows[0]["time"]
+                                       or (batch[0]["seq"] == 0 and batch[0]["time"] == rows[0]["time"]))
+            saw_earlier = saw_earlier or earlier
+            junction = _tick_junction(rows, batch) if earlier else None
+            if junction:
+                break
+        if junction is None:
+            if not saw_earlier:
+                raise RuntimeError("腾讯逐笔 %s 最早一笔（%s）的序号是 %s、不是 0，重取 %d 次也没有更早的明细，"
+                                   "前面缺了，稍后重试"
+                                   % (symbol, rows[0]["time"], rows[0]["seq"], _TICK_RETRIES))
+            raise RuntimeError("腾讯逐笔 %s 在 %s 之前接不上（重取 %d 次，腾讯几份明细这一段分笔不同），稍后重试"
+                               % (symbol, rows[0]["time"], _TICK_RETRIES))
+        k, j, n = junction
+        newer = batch[:j + n]
+        for prev, r in zip(newer, newer[1:]):
+            r["_step"] = r["seq"] - prev["seq"]
+        edge, edge_seq = j + n, batch[j + n]["seq"]
+        rows = newer + rows[k + n:]
+    for i, r in enumerate(rows):
+        step = r.pop("_step", 1)
+        r["_gap"] = step - 1
+        r["seq"] = rows[i - 1]["seq"] + step if i else 0
+    return day, rows
+
+
+def tencent_ticks(code):
+    """腾讯逐笔成交（分笔）— 最近一个交易日的全部成交明细，沪深个股与 ETF。
+
+    返回 {"date", "code", "records":[{time, seq, price, change, volume, amount, side}],
+          "missing_seq": [...], "complete": True/False/None}
+    约 3 秒一笔的分笔，不是 Level-2 逐笔；09:25 那一笔就是开盘集合竞价的撮合结果。
+    volume 单位手（科创板也是手）；amount 元；side: B 主动买 / S 主动卖 / M 中性（竞价多为 M）。
+    收盘后调用会用行情快照的当日成交额核对连续竞价段，对不上抛 RuntimeError。
+    盘后定价段中间缺的序号在 missing_seq；15:31 以后用快照的盘后成交额核对，结果在 complete
+    （True 对上 / False 有缺 / None 没法核对；低价 ETF 一两手的小额缺笔可能看不出）。
+    北交所、指数、代码不存在、当日没有成交抛 ValueError。
+    """
+    prefix, ticker = get_prefix(code), norm_ticker(code)
+    if prefix == "bj":
+        raise ValueError("腾讯逐笔不支持北交所（返回空）")
+    if (prefix, ticker[:3]) in (("sh", "000"), ("sz", "399")):
+        raise ValueError("%s%s 是指数，没有逐笔成交" % (prefix, ticker))
+    symbol = prefix + ticker
+    day, clock, amount_before, after_hours_before = _tencent_qt_snapshot(symbol)
+    if amount_before == 0:
+        raise ValueError("%s 在 %s 没有成交（停牌、尚未开盘或集合竞价未撮合）" % (symbol, day))
+    tick_day, rows = _tencent_tick_day(symbol)
+    if not rows:
+        if clock < "092500":
+            raise ValueError("%s 集合竞价尚未撮合（%s），还没有逐笔" % (symbol, clock))
+        raise RuntimeError("%s 在 %s 成交 %.0f 元，腾讯逐笔却为空：开盘前腾讯可能已清空上一交易日的明细"
+                           % (symbol, day, amount_before))
+    if tick_day != day:
+        raise RuntimeError("腾讯逐笔 %s 的交易日是 %s，行情快照是 %s，稍后重试" % (symbol, tick_day, day))
+    missing = []
+    for prev, r in zip(rows, rows[1:]):
+        if r["time"] < prev["time"]:
+            raise RuntimeError("腾讯逐笔 %s 接头处时间倒退（%s → %s），结果不可信"
+                               % (symbol, prev["time"], r["time"]))
+        if r["_gap"]:
+            if r["time"] <= _TICK_SESSION_END:
+                raise RuntimeError("腾讯逐笔 %s 缺序号 %d–%d（%s 之前），腾讯明细不完整，稍后重试"
+                                   % (symbol, prev["seq"] + 1, r["seq"] - 1, r["time"]))
+            missing.extend(range(prev["seq"] + 1, r["seq"]))
+    for r in rows:
+        del r["_gap"]
+    day_after, clock_after, amount_after, after_hours_after = _tencent_qt_snapshot(symbol)
+    if day_after != day:
+        raise RuntimeError("取数期间交易日从 %s 变成 %s，请重试" % (day, day_after))
+    session_amounts = [r["amount"] for r in rows if r["time"] <= _TICK_SESSION_END]
+    session = sum(session_amounts)
+    # 两次快照成交额相同 = 取数期间没有新成交（收盘后/午休/停牌），此时逐笔合计应与当日成交额相符。
+    # 容差取「笔数+1 元」与「0.1%+1000 元」的较小值；接头多算少算一两笔会远超这个容差。
+    tolerance = min(len(session_amounts) + 1, amount_before * 0.001 + 1000)
+    if amount_after == amount_before and abs(session - amount_before) > tolerance:
+        raise RuntimeError("腾讯逐笔 %s 连续竞价段成交额 %.0f 元，与行情快照 %.0f 元对不上，逐笔可能不全"
+                           % (symbol, session, amount_before))
+    after_hours = [r["amount"] for r in rows if r["time"] > _TICK_SESSION_END]
+    complete = None
+    if missing:
+        complete = False
+    elif (amount_after == amount_before and after_hours_before is not None
+          and after_hours_after == after_hours_before and clock >= "153100"):
+        complete = abs(sum(after_hours) - after_hours_before) <= len(after_hours) + 1
+    return {"date": day, "code": symbol, "records": rows,
+            "missing_seq": missing, "complete": complete}
 
 
 if __name__ == "__main__":
