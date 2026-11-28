@@ -11,21 +11,28 @@
 import io
 import os
 
+import p16_param_schema as SCHEMA
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 G2 = os.path.join(HERE, "strategy", "strategy_p16_g2_selfcontained_src.py")
 ENS = os.path.join(HERE, "strategy", "strategy_p16_ens_selfcontained_src.py")
+
+_G2_SIG = SCHEMA.load_profile("g2")["signal"]
+_ENS_SIG = SCHEMA.load_profile("ens")["signal"]
 
 # (old, new) 顺序敏感：参数行在前，标识在后
 REPLACEMENTS = [
     # ---- 文件头 ----
     ("g2 大QMT 文件桥 · 内置执行器", "融合(ensemble) 大QMT 文件桥 · 内置执行器"),
     # ---- 信号参数（g2_ens_config 权威值）----
-    ('SIGNAL_HM = "09:50"', 'SIGNAL_HM = "09:31"'),
-    ('SIGNAL_DEADLINE_HM = "09:58"', 'SIGNAL_DEADLINE_HM = "09:39"'),
-    ('SIGNAL_TOP_N = 3                  # g2_config.TOP_N（等权目标只数）',
-     'SIGNAL_TOP_N = 5                  # g2_ens_config.TOP_N（等权目标只数，2026-09-21 拍板 2->5）'),
-    ('SIGNAL_HOLD_DAYS = 15              # g2_config.HOLD_DAYS 持有期',
-     'SIGNAL_HOLD_DAYS = 10              # g2_ens_config.HOLD_DAYS 持有期（对齐回测 N=10）'),
+    ('SIGNAL_HM = "%s"' % _G2_SIG["hm"],
+     'SIGNAL_HM = "%s"' % _ENS_SIG["hm"]),
+    ('SIGNAL_DEADLINE_HM = "%s"' % _G2_SIG["deadline_hm"],
+     'SIGNAL_DEADLINE_HM = "%s"' % _ENS_SIG["deadline_hm"]),
+    ('SIGNAL_TOP_N = %d                  # g2_config.TOP_N（等权目标只数）' % _G2_SIG["top_n"],
+     'SIGNAL_TOP_N = %d                  # g2_ens_config.TOP_N（等权目标只数，2026-09-21 拍板 2->5）' % _ENS_SIG["top_n"]),
+    ('SIGNAL_HOLD_DAYS = %d              # g2_config.HOLD_DAYS 持有期' % _G2_SIG["hold_days"],
+     'SIGNAL_HOLD_DAYS = %d              # g2_ens_config.HOLD_DAYS 持有期（对齐回测 N=10）' % _ENS_SIG["hold_days"]),
     ("# 信号时点（HH:MM，对齐原 09:50 G2 换仓任务）与执行窗口",
      "# 信号时点（HH:MM，对齐原 09:31 ENS 换仓任务）与执行窗口"),
     ("#   方案 §4.2 Step2：信号引擎内移到 handlebar 时间闸门（09:50 对齐原换仓时点），",
@@ -62,6 +69,9 @@ PREFIX_REPL = [("P16G2I", "P16ENSI"), ("P16G2", "P16ENS")]
 
 
 def main():
+    # 先确认 G2 源与 schema 一致；生成后的 ENS 文本写盘前再复核一次，防止
+    # 「参数行改了但替换清单没跟上」产出错误口径。
+    SCHEMA.validate_builtin_sources(profiles=("g2",))
     with io.open(G2, "r", encoding="utf-8") as f:
         src = f.read()
     miss = []
@@ -79,11 +89,13 @@ def main():
     for token in ("P16G2I", "P16G2", "g2_bridge", "G2_CODES", "ENS_HOLDS"):
         if token in src:
             raise SystemExit("[ENS] 残留 G2 专属标识: %s" % token)
+    SCHEMA.validate_builtin_source_text("ens", src, label=ENS)
     with io.open(ENS, "w", encoding="utf-8", newline="\n") as f:
         f.write(src)
     print("[ENS] 写出 %s  (%d bytes, %d lines)" % (
         ENS, len(src.encode("utf-8")), src.count("\n") + 1))
-    print("[ENS] 参数: SIGNAL_HM=%s TOP_N=5 HOLD_DAYS=10" % "09:31")
+    print("[ENS] 参数: SIGNAL_HM=%s TOP_N=%d HOLD_DAYS=%d"
+          % (_ENS_SIG["hm"], _ENS_SIG["top_n"], _ENS_SIG["hold_days"]))
 
 
 if __name__ == "__main__":

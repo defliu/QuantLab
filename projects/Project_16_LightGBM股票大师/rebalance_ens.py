@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import g2_ens_config as G
 import is_trade_day as ITD
 import position_filter as PF
-import rebalance_g2 as RBG   # 大盘门控复用：load_hs300_pct/_calc_tier + g2_config 阈值（T-20261009-008，口径同源）
+import rebalance_g2 as RBG   # 大盘门控复用：load_hs300_pct/_calc_tier，阈值直接取本模块 G（schema 同源）
 from qmt_bridge_client_ens import (
     fetch_price, notify_feishu,
 )
@@ -460,20 +460,20 @@ def build_plan(date, capital):
     if tier is None:
         tier = 1  # 数据缺失 fail-safe 半仓
         print("    !! [门控] 沪深300 涨跌幅获取失败，fail-safe 按 T=1 半仓执行")
-    deploy_pct = RBG.G.HALF_DEPLOY_PCT if tier == 1 else (0.0 if tier == 0 else RBG.G.DEPLOY_PCT)
+    deploy_pct = G.HALF_DEPLOY_PCT if tier == 1 else (0.0 if tier == 0 else G.DEPLOY_PCT)
     plan["hs300_pct"] = hs300_pct
     plan["tier"] = tier
     plan["deploy_pct"] = deploy_pct
     hs_disp = "N/A" if hs300_pct is None else ("%.2f%%" % hs300_pct)
     if tier == 0:
-        print("    [门控] 沪深300 %s <= 停买线 %.1f%% → T=0 停买（只卖不买，空位不补）" % (hs_disp, RBG.G.TIER_STOP_PCT))
+        print("    [门控] 沪深300 %s <= 停买线 %.1f%% → T=0 停买（只卖不买，空位不补）" % (hs_disp, G.TIER_STOP_PCT))
     elif tier == 1:
         if hs300_pct is None:
-            print("    [门控] 沪深300 取数失败 fail-safe → T=1 半仓（买入预算=资金池×%.0f%%）" % (RBG.G.HALF_DEPLOY_PCT * 100))
+            print("    [门控] 沪深300 取数失败 fail-safe → T=1 半仓（买入预算=资金池×%.0f%%）" % (G.HALF_DEPLOY_PCT * 100))
         else:
-            print("    [门控] 沪深300 %s <= 半仓线 %.1f%% → T=1 半仓（买入预算=资金池×%.0f%%）" % (hs_disp, RBG.G.TIER_HALF_PCT, RBG.G.HALF_DEPLOY_PCT * 100))
+            print("    [门控] 沪深300 %s <= 半仓线 %.1f%% → T=1 半仓（买入预算=资金池×%.0f%%）" % (hs_disp, G.TIER_HALF_PCT, G.HALF_DEPLOY_PCT * 100))
     else:
-        print("    [门控] 沪深300 %s → T=2 满仓（买入预算=资金池×%.0f%%）" % (hs_disp, RBG.G.DEPLOY_PCT * 100))
+        print("    [门控] 沪深300 %s → T=2 满仓（买入预算=资金池×%.0f%%）" % (hs_disp, G.DEPLOY_PCT * 100))
     if n_slots > 0 and pool and deploy_pct > 0:
         # 重叠规避（2026-09-10 拍板）：跳过 G2 账本（g2_hold_dates.json）已持有的票，
         # 防同账户(70180771) 双桥（G2/融合）争同一持仓导致账本归属歧义

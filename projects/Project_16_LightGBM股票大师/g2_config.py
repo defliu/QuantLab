@@ -11,10 +11,19 @@ import json
 import os
 import time
 
+import p16_param_schema as _P16_SCHEMA
+
+
+# B3 单一事实源：账号 / 交易参数 / 门控 / 部署比例全部来自 p16_param_schema。
+# validate_all() 在导入时校验 G2/ENS/V1.3 账号、共享阈值与内置 SIGNAL_* 口径，
+# 任一冲突直接抛 ParamSchemaError，防止带病启动。
+_P16 = _P16_SCHEMA.validate_all()
+_P = _P16["g2"]
+
 # ---- 账号与桥 ----
 # 2026-10-22 拍板：由 70180771（无 miniQMT 权限）迁至 67014907，改为 xtquant 直连下单。
 # 原文件桥 cmd/orders_*.json 通道作废（QMT 沙箱下内置侧读不到）。
-ACCOUNT_ID = "67014907"
+ACCOUNT_ID = _P["account_id"]
 STRATEGY = "Project_16_g2"
 BRIDGE_DIR = "D:/QMT_POOL/g2_bridge"
 CMD_DIR = os.path.join(BRIDGE_DIR, "cmd")
@@ -43,16 +52,16 @@ DATA_DIR = os.path.join(PROJECT_DIR, "data")
 G2_SELECT_DIR = os.path.join(DATA_DIR, "selections", "g2")
 
 # ---- 策略资金池（独立文件，与 V1.3 完全分离） ----
-START_CAPITAL = 100000.0             # 初始 10 万
+START_CAPITAL = _P["start_capital"]  # 初始 10 万
 G2_CAPITAL_FILE = os.path.join(BRIDGE_DIR, "g2_strategy_capital.json")
 
 # ---- 交易参数（对齐 V1.3 口径） ----
-TOP_N = 3                            # 目标持仓数（等权；2026-09-21 拍板 TOP_N 2→3，依据《持仓只数最优论证_20260921.md》）
-SELECT_TOP = 10                      # 候选池大小（对齐回测 TOP10；deploy_predict_g2 --top 10 产出 _g2_top10.csv）
-RESERVE_CASH_PCT = 0.02              # 保留现金 2%（总仓 98%，T-20261003-006 拍板：吸收 P2-14 卖出费盲区年累积 ~1-1.7% + 换仓日时序错配）
-MIN_ORDER_VOL = 100                  # 整手
-REDLINE = 60.0                       # g2 评分红线（deploy_predict_g2 --threshold 60 已过滤）
-HOLD_DAYS = 15                       # 持有期（交易日，2026-09-10 拍板升级 N15-live_trail：对齐网格最优 G2-live_trail/N15/红线60/TOP2 +0.213%；桥出场=STOP→TP→TRAIL 与回测 live_trail 一致）
+TOP_N = _P["top_n"]                  # 目标持仓数（等权；2026-09-21 拍板 TOP_N 2→3，依据《持仓只数最优论证_20260921.md》）
+SELECT_TOP = _P["select_top"]        # 候选池大小（对齐回测 TOP10；deploy_predict_g2 --top 10 产出 _g2_top10.csv）
+RESERVE_CASH_PCT = _P["reserve_cash_pct"]  # 保留现金 2%（总仓 98%，T-20261003-006 拍板）
+MIN_ORDER_VOL = _P["min_order_vol"]  # 整手
+REDLINE = _P["redline"]              # g2 评分红线（deploy_predict_g2 --threshold 60 已过滤）
+HOLD_DAYS = _P["hold_days"]          # 持有期（交易日，N15-live_trail：G2-live_trail/N15/红线60 +0.213%）
 
 # 持仓建仓日持久化（rebalance_g2 维护：{code: "YYYYMMDD"}）
 HOLD_DATES_FILE = os.path.join(DATA_DIR, "rebalance_g2", "g2_hold_dates.json")
@@ -124,10 +133,10 @@ def save_g2_capital(capital, note=""):
 # 【重要修正 2026-09-08】G2 模型(g2_strong_real)口径回测验证：位置过滤（full/lite）均无增益甚至有害
 # （红线60/N=10/0.1%：Base +0.149% → full -0.108%），故 G2 默认【不过滤】；仅显式 PF_MODE_G2 才启用。
 # V1.3 链路(v3_enh)的 lite 过滤单独保留（58-lite +0.157% 验证有效，见 qmt_config.POSFILTER_MODE）。
-POSFILTER_MODE = os.environ.get("PF_MODE_G2", "")       # G2 默认不过滤（""=关）；lite/full 需显式设置
-GAP_HARD_PCT = float(os.environ.get("GAP_HARD_PCT", "-5.0"))   # 极端低开阈值，直接跳过
-GAP_OPEN_PCT = float(os.environ.get("GAP_OPEN_PCT", "-3.0"))   # 低开触发阈值
-GAP_VR       = float(os.environ.get("GAP_VR", "3.3"))          # 低开放行量比（单位时间口径，T-20261023-007）
+POSFILTER_MODE = _P["posfilter_mode"]       # G2 默认不过滤（""=关）；lite/full 需显式设置
+GAP_HARD_PCT = _P["gap_hard_pct"]           # 极端低开阈值，直接跳过（GAP_HARD_PCT 可覆盖）
+GAP_OPEN_PCT = _P["gap_open_pct"]           # 低开触发阈值（GAP_OPEN_PCT 可覆盖）
+GAP_VR = _P["gap_vr"]                       # 低开放行量比（单位时间口径，T-20261023-007）
 
 # ---- 大盘门控（TIER_RULES，2026-09-11 补上，对齐 V1.3 口径 T-20260904-004）----
 # 沪深300 当日涨跌幅（%）→ T 档：
@@ -135,10 +144,10 @@ GAP_VR       = float(os.environ.get("GAP_VR", "3.3"))          # 低开放行量
 #   T=1：<= TIER_HALF_PCT (-1.0)  → 半仓（买入预算 = 资金池 × HALF_DEPLOY_PCT）
 #   T=2：其余                     → 满仓（买入预算 = 资金池 × DEPLOY_PCT）
 # 数据缺失（取不到沪深300）→ fail-safe 按 T=1 半仓 + 醒目告警（刹车数据缺失时降速不裸奔）。
-TIER_STOP_PCT = float(os.environ.get("G2_TIER_STOP", "-1.5"))   # 停买线
-TIER_HALF_PCT = float(os.environ.get("G2_TIER_HALF", "-1.0"))   # 半仓线
-DEPLOY_PCT     = 0.98                                            # 满仓部署比例（保留 2% 现金，T-20261003-006：三档对照 98% 拿满仓收益增量 40-60%，回撤代价 <0.5pp）
-HALF_DEPLOY_PCT = 0.50                                           # 半仓部署比例
+TIER_STOP_PCT = _P["tier_stop_pct"]        # 停买线（环境变量 G2_TIER_STOP 可覆盖）
+TIER_HALF_PCT = _P["tier_half_pct"]        # 半仓线（环境变量 G2_TIER_HALF 可覆盖）
+DEPLOY_PCT = _P["deploy_pct"]              # 满仓部署比例（保留 2% 现金，T-20261003-006）
+HALF_DEPLOY_PCT = _P["half_deploy_pct"]    # 半仓部署比例
 HS300_QT_SYMBOL = "sh000300"                                     # 腾讯行情沪深300 代码
 
 

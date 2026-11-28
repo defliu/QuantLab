@@ -11,6 +11,13 @@ import json
 import os
 import time
 
+import p16_param_schema as _P16_SCHEMA
+
+
+# B3 单一事实源：V1.3 的账号 / 仓位 / 费用 / 风控 / 低开参数统一从 schema 读取。
+_P16 = _P16_SCHEMA.validate_all()
+_P = _P16["v13"]
+
 # ---- miniQMT 客户端路径 ----
 # 2026-08-30 用户确认：使用 D:\国金QMT交易端模拟（含 users\67014907 登录记录 + XTPACK，完整有效）。
 # 注意：本机另有一套 D:\QMT交易端模拟 亦完整（曾部署指向，2026-08-29 实测 trade connect=0），
@@ -20,42 +27,42 @@ USERDATA = os.path.join(QMT_PATH, "userdata_mini")          # xtquant 连接路�
 XTPACK = os.path.join(QMT_PATH, "bin.x64", "Lib", "site-packages")  # xtquant 包位置
 
 # ---- 交易账户（必填：你的资金账号）----
-ACCOUNT_ID = "67014907"                # 国金证券 QMT 测试资金账号
+ACCOUNT_ID = _P["account_id"]          # 国金证券 QMT 测试资金账号
 # 登录密码在 miniQMT 客户端 GUI 登录时输入（xtquant 连接本地客户端不需要密码）
 
 # ---- 策略资金池（账户资金隔离）----
 # 账户总资金约 1000 万，但策略只用 START_CAPITAL 作为启动资金建仓；
 # 之后的收益（已实现盈亏 + 持仓浮盈）会滚动进资金池，用于加仓。
-START_CAPITAL = 100000                 # 策略启动资金（元），账户中仅此额度可用于策略建仓
+START_CAPITAL = _P["start_capital"]    # 策略启动资金（元），账户中仅此额度可用于策略建仓
 
 # ---- 交易参数 ----
 BUY_PRICE_TYPE = "FIX"                 # FIX=限价 / MARKET=市价（模拟盘建议先用限价）
-MAX_POSITION_PCT = 0.50                # 单票最大仓位（98%总仓/2只=49%，留取整余量到50%）
-MAX_POSITION_NUM = 2                   # 目标持仓数（回测最优=2只均分）
-RESERVE_CASH_PCT = 0.02                # 保留现金比例（常态总仓 98%，T-20261003-006：吸收 P2-14 卖出费盲区年累积~1-1.7%+换仓时序错配；不做T无抄底意义）
-MIN_ORDER_AMOUNT = 2000.0              # 单笔最小委托金额（元）
-MIN_ORDER_VOL = 100                    # 单笔最小委托股数（1手=100股）
+MAX_POSITION_PCT = _P["max_position_pct"]      # 单票最大仓位（98%总仓/2只=49%，留取整余量到50%）
+MAX_POSITION_NUM = _P["max_position_num"]      # 目标持仓数（回测最优=2只均分）
+RESERVE_CASH_PCT = _P["reserve_cash_pct"]      # 保留现金比例（常态总仓 98%，T-20261003-006）
+MIN_ORDER_AMOUNT = _P["min_order_amount"]      # 单笔最小委托金额（元）
+MIN_ORDER_VOL = _P["min_order_vol"]            # 单笔最小委托股数（1手=100股）
 
 # ---- 位置过滤与低开校验参数（V1.4 预留，2026-09-08 落地，可环境变量覆盖） ----
 # 依据 2026-09-08 三步验证：V1.3 为红线58 口径，位置过滤用 lite（仅R2高位剔除）验证有效；
 # full（R1/R3）在红线58 下会误伤，待 T2/T4 阶段2 接入。
-POSFILTER_MODE = os.environ.get("PF_MODE_V13", "lite")  # V1.3 用 lite；PF_DISABLE=1 整体关闭
-GAP_HARD_PCT = float(os.environ.get("GAP_HARD_PCT", "-5.0"))   # 极端低开阈值，直接跳过
-GAP_OPEN_PCT = float(os.environ.get("GAP_OPEN_PCT", "-3.0"))   # 低开触发阈值
-GAP_VR       = float(os.environ.get("GAP_VR", "3.3"))          # 低开放行量比（单位时间口径，T-20261023-007）
+POSFILTER_MODE = _P["posfilter_mode"]  # V1.3 用 lite（PF_MODE_V13 可覆盖）
+GAP_HARD_PCT = _P["gap_hard_pct"]      # 极端低开阈值，直接跳过（GAP_HARD_PCT 可覆盖）
+GAP_OPEN_PCT = _P["gap_open_pct"]      # 低开触发阈值（GAP_OPEN_PCT 可覆盖）
+GAP_VR = _P["gap_vr"]                  # 低开放行量比（单位时间口径，T-20261023-007）
 
 # ---- 交易费率（结算统一按实盘口径；模拟盘仅验证流程，不用模拟盘费率）----
 # 与用户实盘费用一致（2026 实测）：佣金 万2 双边最低5元 / 印花税 万5 仅卖出 / 过户费 万0.1 仅沪市(60开头)双边
-COMM_RATE = 0.0002                     # 佣金费率（双边）
-COMM_MIN = 5.0                         # 单笔最低佣金（元）
-STAMP_RATE = 0.0005                    # 印花税（仅卖出）
-TRANS_RATE = 0.00001                   # 过户费（沪深双边，万0.1；2022-04 起深市亦按成交额收取）
+COMM_RATE = _P["comm_rate"]            # 佣金费率（双边）
+COMM_MIN = _P["comm_min"]              # 单笔最低佣金（元）
+STAMP_RATE = _P["stamp_rate"]          # 印花税（仅卖出）
+TRANS_RATE = _P["trans_rate"]          # 过户费（沪深双边，万0.1）
 
 # ---- 盯盘/风控 ----
-STOP_LOSS_PCT = -0.07                  # 止损线（成本价 -7%）
-TAKE_PROFIT_PCT = 0.15                 # 止盈线（成本价 +15%）
-TRAILING_PCT = 0.08                    # 移动止盈：最高价回撤 8% 平仓
-TRAILING_ACTIVATE_PCT = 0.08           # 移动止盈激活阈值（2026-09-07 修复，T-20260907-002）：峰值须 ≥ 成本×(1+阈值) 才开始追踪，防"追盈=追跌"
+STOP_LOSS_PCT = _P["stop_loss_pct"]            # 止损线（成本价 -7%）
+TAKE_PROFIT_PCT = _P["take_profit_pct"]        # 止盈线（成本价 +15%）
+TRAILING_PCT = _P["trailing_pct"]              # 移动止盈：最高价回撤 8% 平仓
+TRAILING_ACTIVATE_PCT = _P["trailing_activate_pct"]  # 追盈激活阈值（峰值须 ≥ 成本×(1+阈值)）
 MONITOR_INTERVAL = 5                   # 盯盘轮询间隔（秒）
 MONITOR_WATCHLIST = [                  # 盯盘股票池（可含持仓与候选）
     "603969.SH", "300919.SZ", "001260.SZ", "603066.SH", "300201.SZ",
