@@ -1,0 +1,31 @@
+# QuantLab CI —— 跟踪 GitHub issue #12（CI 跟踪）
+# 触发：PR 与 push master；Python 3.12；运行 B5 根入口 python -m pytest -q。
+# 缺 lightgbm 的既有测试由 conftest 的 lightgbm 标记显式跳过，CI 不因既有失败红一片。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+jobs:
+  pytest:
+    name: pytest (B5 root entry)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run tests (B5 root entry)
+        run: python -m pytest -q
