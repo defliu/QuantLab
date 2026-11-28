@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 P16 = os.path.join(ROOT, "projects", "Project_16_LightGBM股票大师")
 SCRIPTS = sorted(glob.glob(os.path.join(P16, "_test_*.py")))
 
-pytestmark = [pytest.mark.integration, pytest.mark.slow]
+pytestmark = [pytest.mark.integration, pytest.mark.slow, pytest.mark.lightgbm]
 
 
 @pytest.mark.skipif(os.environ.get("P16_LEGACY_TESTS") != "1",
