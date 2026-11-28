@@ -92,7 +92,8 @@ def _apply_overrides(src, account=None, port=None, capital=None, live=False, win
     return src
 
 
-def build(dry_run=False, account=None, port=None, capital=None, live=False, window=None, out_name=None, route=None):
+def build(dry_run=False, account=None, port=None, capital=None, live=False, window=None,
+          out_name=None, route=None, build_tag=None):
     src = _read(SRC)
     src = _inject_vendor(src)
     src = _apply_overrides(src, account, port, capital, live, window, route)
@@ -108,7 +109,7 @@ def build(dry_run=False, account=None, port=None, capital=None, live=False, wind
         raise SystemExit(
             "[SIGNAL-REJECT] SIGNAL_URL=%s 缺少路由段（必须传 --route g2|g2sbx|v13）" % _url)
 
-    tag = time.strftime("%Y%m%d-%H%M%S")
+    tag = build_tag or time.strftime("%Y%m%d-%H%M%S")
     assign = re.compile(r'BUILD_TAG\s*=\s*"\d{8}-?\d{0,6}"')
     n = len(assign.findall(src))
     if n != 1:
@@ -176,9 +177,10 @@ if __name__ == "__main__":
     ap.add_argument("--live", action="store_true", help="把 DRY_RUN 置 False（危险，需确认）")
     ap.add_argument("--window", default=None, help="覆盖执行窗口 HHMM-HHMM（仅联调测试用）")
     ap.add_argument("--out", default=None, help="产物文件名（如 strategy_p16_v13_exec.py）")
+    ap.add_argument("--build-tag", default=None, help="显式 BUILD_TAG（YYYYMMDD-HHMMSS）")
     ap.add_argument("--route", default=None, help="信号路由 g2/g2sbx/v13（单端口多策略）")
     ap.add_argument("--dry-run", action="store_true", help="只校验不落盘")
     _a = ap.parse_args()
     build(dry_run=_a.dry_run, account=_a.account, port=_a.port,
           capital=_a.capital, live=_a.live, window=_a.window, out_name=_a.out,
-          route=_a.route)
+          route=_a.route, build_tag=_a.build_tag)

@@ -267,10 +267,11 @@ def _rewrite_account(src, account):
     return src
 
 
-def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True, pool=None):
+def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True, pool=None,
+          build_tag=None, out_path=None):
     if account not in KNOWN_ACCOUNTS:
         raise SystemExit("[ACCOUNT-REJECT] 未知账号 %r，可选 %s" % (account, list(KNOWN_ACCOUNTS)))
-    out = out_path_for(account)
+    out = out_path or out_path_for(account)
     snap_path = snapshot_path_for(account)
     vendor_files = dict(VENDOR_FILES)
     vendor_files["snapshot"] = snap_path
@@ -357,7 +358,7 @@ def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True, pool=None):
                 ",".join("%04X" % ord(c) for c in bad), line.strip()[:120]))
 
     # 3. 替换 BUILD_TAG（T-20261003-003 加固：源码赋值必须恰为 1 处；原 count=1 弱校验会静默漏替第二处）
-    tag = time.strftime("%Y%m%d-%H%M%S")
+    tag = build_tag or time.strftime("%Y%m%d-%H%M%S")
     _assign = re.compile(r'BUILD_TAG\s*=\s*"\d{8}-?\d{0,6}"')
     _n_assign = len(_assign.findall(src))
     if _n_assign != 1:
@@ -432,8 +433,13 @@ def main():
     ap.add_argument("--pool", default=None,
                     help="资金池 key（config/capital_allocation.yaml）；沙箱同账号多池时必填，"
                          "用于快照刷新与额度门禁")
+    ap.add_argument("--build-tag", default=None,
+                    help="显式 BUILD_TAG（YYYYMMDD-HHMMSS）；统一入口 build_p16.py 必须传")
+    ap.add_argument("--out", default=None,
+                    help="产物完整路径（默认 build/ 固定名；统一入口传带 BUILD_TAG 的文件名）")
     args = ap.parse_args()
-    build(account=args.account, refresh_snapshot=not args.no_refresh_snapshot, pool=args.pool)
+    build(account=args.account, refresh_snapshot=not args.no_refresh_snapshot, pool=args.pool,
+          build_tag=args.build_tag, out_path=args.out)
     return 0
 
 

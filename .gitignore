@@ -214,3 +214,6 @@ projects/Project_22_RPS每日监控/results/rps_rank_daily_[0-9]*.csv
 projects/Project_22_RPS每日监控/results/rps_rank_full_[0-9]*.csv
 projects/Project_22_RPS每日监控/results/_archive_round*/rps_rank_daily_[0-9]*.csv
 projects/Project_22_RPS每日监控/results/_archive_round*/rps_rank_full_[0-9]*.csv
+
+# A4 统一构建入口产出的带 BUILD_TAG 产物（可重建，不入库；固定名部署产物仍跟踪）
+projects/Project_16_LightGBM股票大师/build/strategy_p16_*_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].py

@@ -40,8 +40,9 @@ FORBIDDEN_TEXT = [
 ]
 
 
-def build():
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+def build(build_tag=None, out_path=None):
+    out = out_path or OUT
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(SRC, "r", encoding="utf-8") as f:
         src = f.read()
 
@@ -74,7 +75,7 @@ def build():
                 raise SystemExit("[MOCK-REJECT] 第%d行 含 %s: %s" % (i, desc, line.strip()))
 
     # 3. 替换 BUILD_TAG（T-20261003-003 加固：源码赋值必须恰为 1 处；原 count=1 弱校验会静默漏替第二处）
-    tag = time.strftime("%Y%m%d-%H%M%S")
+    tag = build_tag or time.strftime("%Y%m%d-%H%M%S")
     _assign = re.compile(r'BUILD_TAG\s*=\s*"\d{8}-?\d{0,6}"')
     _n_assign = len(_assign.findall(src))
     if _n_assign != 1:
@@ -90,18 +91,23 @@ def build():
         raise SystemExit("产物首行必须是 # coding=gbk")
 
     # 5. GBK 写出（T-20261003-003 加固：写后回读复核，防截断/未刷新/编码异常）
-    with open(OUT, "w", encoding="gbk") as f:
+    with open(out, "w", encoding="gbk") as f:
         f.write(new_src)
-    with open(OUT, "r", encoding="gbk") as f:
+    with open(out, "r", encoding="gbk") as f:
         _back = f.read()
     if (not _back.lstrip().startswith("# coding=gbk")
             or 'BUILD_TAG = "%s"' % tag not in _back
             or len(_back.split("\n")) != len(src.split("\n"))):
         raise SystemExit("[BUILD_TAG-REJECT] 产物写后复核失败（首行/BUILD_TAG/行数）")
-    size = os.path.getsize(OUT)
-    print("生成: %s (%d bytes) BUILD_TAG=%s" % (OUT, size, tag))
+    size = os.path.getsize(out)
+    print("生成: %s (%d bytes) BUILD_TAG=%s" % (out, size, tag))
     return tag
 
 
 if __name__ == "__main__":
-    build()
+    import argparse
+    _ap = argparse.ArgumentParser(description="Project_16 V13 风控版构建")
+    _ap.add_argument("--build-tag", default=None, help="显式 BUILD_TAG（YYYYMMDD-HHMMSS）")
+    _ap.add_argument("--out", default=None, help="产物完整路径")
+    _a = _ap.parse_args()
+    build(build_tag=_a.build_tag, out_path=_a.out)
