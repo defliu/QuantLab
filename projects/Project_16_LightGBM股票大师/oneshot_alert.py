@@ -187,13 +187,6 @@ def evaluate_topup(lines, now_hm, deadline_hm, date=None):
                             [plan_line] + [line for _, _, line in partial])
     return ActionResult("topup", "OK", "补仓 %d 只全部 FILLED" % count,
                         [plan_line] + [line for _, _, line in states])
-    if now_hm < deadline_hm:
-        msg = pending[-1][2] if pending else "补仓结果待成交回报"
-        return ActionResult("topup", "WARN", "%s（%s 前继续观察）" % (msg, _fmt_hm(deadline_hm)),
-                            [p[3] for p in pending[-3:]])
-    msg = pending[-1][2] if pending else "补仓未完成且无成交回报"
-    return ActionResult("topup", "FAIL", "%s（已过 %s）" % (msg, _fmt_hm(deadline_hm)),
-                        [p[3] for p in pending[-3:]])
 
 
 def evaluate_signal(lines, now_hm, deadline_hm):
