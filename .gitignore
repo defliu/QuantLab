@@ -207,3 +207,10 @@ projects/Project_16_LightGBM股票大师/data/selections/[0-9]*_final_list.meta.
 projects/Project_16_LightGBM股票大师/data/selections/g2/[0-9]*_g2_top*.csv
 projects/Project_16_LightGBM股票大师/data/selections/g2/[0-9]*_g2_selection.md
 projects/Project_16_LightGBM股票大师/data/selections/g2_ens/[0-9]*_g2_top*.csv
+
+# P22 RPS 每日排名 CSV（2026-11-29 A2：纯生成产物，已从 Git 索引移除，本地文件保留）
+# 只匹配 results/ 下按日期生成的排名表与 _archive_round* 历史归档副本；报告 md / 源码 / 配置仍入库。
+projects/Project_22_RPS每日监控/results/rps_rank_daily_[0-9]*.csv
+projects/Project_22_RPS每日监控/results/rps_rank_full_[0-9]*.csv
+projects/Project_22_RPS每日监控/results/_archive_round*/rps_rank_daily_[0-9]*.csv
+projects/Project_22_RPS每日监控/results/_archive_round*/rps_rank_full_[0-9]*.csv
