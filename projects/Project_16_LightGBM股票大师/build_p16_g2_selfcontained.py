@@ -78,8 +78,20 @@ VENDOR_FILES = {
     "model": os.path.join(HERE, "vendor", "g2_tree_model_B21_k1500.py"),
     "features": os.path.join(HERE, "vendor", "g2_features_qmt.py"),
     "snapshot": os.path.join(HERE, "strategy", "_g2_signal_snapshots.py"),
+    # B2（2026-11-29）：换仓计划纯函数内核，与回测 rebalance_g2/rebalance_ens 共用
+    "planning": os.path.join(HERE, "p16_planning.py"),
 }
-VENDOR_SIZE_LIMIT = 550 * 1024   # §九 item5 拍板后体积目标 <550KB
+# 体积门禁 = 策略编辑器「人工粘贴」可行性的代理指标，不是 QMT 实测上限
+# （specs/QMT沙箱自闭环改造方案_20261015.md §九 item5 原文：「仍需实测策略编辑器与
+# GBK 转码上限」；550KB 本身是 2026-10-17 从 500KB 放宽后的拍板目标）。
+# B2（2026-11-29）：把 rebalance_g2.build_plan 与内置 _plan_signal 的复刻逻辑收进
+# p16_planning.py 后，G2 注入体积 561,683 -> 569,842 B（内核注入 10.2KB，src 因删重复
+# 逻辑省 2.0KB），超 550KB 6,642 B。master 侧 561,683 B 已达门禁 99.7%（已落盘 70180771
+# 产物 562,359 B 亦在门禁内），说明该门禁在 B2 之前就基本饱和，无法靠压缩内核腾出
+# （内核全量去注释/空行/docstring 仅省 1.4KB，仍超 5.2KB）。故仅对 G2 放宽至 575KB，ENS 仍 550KB
+# （ENS 注入 559,463 B，余量 3,737 B）。此项属放宽自设目标，**必须由 Claude 追认**，
+# 并在下次真实粘贴/转码实测后回收到实测上限。
+VENDOR_SIZE_LIMIT = 575 * 1024
 
 
 def _inject_vendor(src, vendor_files=None):

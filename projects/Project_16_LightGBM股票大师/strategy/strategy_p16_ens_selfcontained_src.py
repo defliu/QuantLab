@@ -194,6 +194,7 @@ except Exception:
 # __VENDOR__:snapshot
 # __VENDOR__:features
 # __VENDOR__:model
+# __VENDOR__:planning
 
 
 # ============================================================
@@ -2167,8 +2168,8 @@ def _g2_tier(C):
 
 
 def _plan_signal(C, date, pairs):
-    """复刻 rebalance_ens.build_plan 核心：到期卖出 + 等权平衡（先卖后买）。
-    返回 orders（action/code/vol/price/reason/strategy_order_id）。"""
+    """换仓计划：订单序列由 p16_planning.plan_orders 产出（与回测 build_plan 同源），
+    本函数只负责取账户/行情、门控与日志。返回 (orders, summary)。"""
     global _g_signal_capital
     snap = _snap_load()
     # 资金池 = L3 快照 + 当日 position 推算更新（持仓市值 + 期初快照基数口径见 §5.4）
@@ -2199,109 +2200,44 @@ def _plan_signal(C, date, pairs):
                 break
         acct[code] = {"vol": vol, "can_use": can_use, "cost": cost}
     # 价格源：tick 现价（兜底快照估值用 bars 近似价）
-    tick_codes = list(acct.keys())
     ticks = {}
     try:
-        ticks = C.get_full_tick(tick_codes) or {}
+        ticks = C.get_full_tick(list(acct.keys())) or {}
     except Exception:
         ticks = {}
 
     def _price(code):
         t = ticks.get(code) or {}
         try:
-            v = float(t.get("lastPrice", 0) or 0)
+            return float(t.get("lastPrice", 0) or 0)
         except Exception:
-            v = 0.0
-        return v
+            return 0.0
 
-    # G2 纳管集 = 持仓 ∩ (G2 白名单 ∪ 既有 hold_dates)——信号版持有账本 = hold_dates
-    hd = dict(_g_hold_dates)
-    # ---- 卖出：ST 强制 + 持有满 HOLD_DAYS 到期 ----
-    orders = []
-    sold = set()
-    for code in list(acct.keys()):
-        if code not in hd:
-            continue          # 非 G2 持票（资金红线：绝不碰他票）
-        skip_st = False
-        try:
-            if code in (_g_st_codes or (_snap_load(), _g_st_codes)[1]):
-                skip_st = True
-            else:
-                nm = C.get_stock_name(code) if hasattr(C, "get_stock_name") else ""
-                if nm and "ST" in str(nm).upper():
-                    skip_st = True
-        except Exception:
-            pass
-        held = _count_hold_days(hd[code], date)
-        if skip_st or held >= SIGNAL_HOLD_DAYS:
-            vol = min(acct[code]["can_use"] or acct[code]["vol"], acct[code]["vol"])
-            if vol <= 0:
-                continue
-            px = _price(code) or acct[code]["cost"]
-            if px <= 0:
-                continue
-            reason = ("ST强制卖出" if skip_st else "g2持有到期(满%d日)" % SIGNAL_HOLD_DAYS)
-            orders.append({"action": "SELL", "code": code, "vol": vol,
-                           "price": round(px, 3), "reason": reason,
-                           "strategy_order_id": "P16_%s_%04d" % (date, _g_signal_seq + len(orders) + 1)})
-            sold.add(code)
-    kept = set(hd.keys()) - sold
-    # ---- 门控 ----
-    tier, pct = _g2_tier(C)
-    deploy = 0.0 if tier == 0 else (SIGNAL_HALF_DEPLOY_PCT if tier == 1 else SIGNAL_DEPLOY_PCT)
-    print("[P16ENSI][SIG-TIER] hs300=%s tier=%d deploy=%.2f" % (
-        ("%.2f%%" % pct) if pct is not None else "N/A", tier, deploy))
-    if tier == 0 or deploy <= 0:
-        return orders, {"tier": tier, "buys": 0, "sells": len(orders)}
-    # ---- 买入候选：过简化红线 + 排除持仓/ENS ----
-    cand = [p for p in pairs
-            if p[1] >= SIGNAL_REDLINE_PROB
-            and p[0] not in kept and p[0] not in sold
-            and p[0] not in _g_oppo_blocked
-            and p[0] in snap]
-    cand = cand[:SIGNAL_SELECT_TOP]
-    n_slots = SIGNAL_TOP_N - len(kept)
-    if n_slots <= 0:
-        n_slots = 0
-    # 动态等权（对齐 rebalance_g2 L545-586）：target = capital*deploy/TOP_N
-    target_value = capital * deploy / float(SIGNAL_TOP_N)
-    # 超配减仓（kept > target）—— 先于买入
-    for code in list(kept):
-        if code not in acct:
-            continue
-        px = _price(code) or acct[code]["cost"]
-        if px <= 0:
-            continue
-        tgt = int(target_value / px / SIGNAL_MIN_VOL) * SIGNAL_MIN_VOL
-        diff = acct[code]["vol"] - tgt
-        if diff < SIGNAL_MIN_VOL:
-            continue
-        vol = min(diff, acct[code]["can_use"] or 0)
-        if vol < SIGNAL_MIN_VOL:
-            continue
-        orders.append({"action": "SELL", "code": code, "vol": vol,
-                       "price": round(px, 3),
-                       "reason": "动态等权超配减仓(目标%.0f)" % target_value,
-                       "strategy_order_id": "P16_%s_%04d" % (date, _g_signal_seq + len(orders) + 1)})
-    # 新晋建仓
-    buys = 0
-    for code, prob in cand:
-        if buys >= n_slots:
-            break
+    def _bar_px(code):
+        """当日日线收盘（QMT 内部行情）；取不到返回 0。"""
         try:
             d = C.get_market_data_ex(stock_code=[code], period="1d", count=1,
-                                      dividend_type="front_ratio")
+                                     dividend_type="front_ratio")
             df = (d or {}).get(code)
-            px = float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
+            return float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
         except Exception:
-            px = 0.0
-        if px <= 0:
-            px = _price(code)
-        if px <= 0:
-            print("[P16ENSI][SIG-BUY-SKIP] %s 取价失败" % code)
-            continue
-        # 低开校验（复刻 position_filter.gap_guard，数据源=QMT tick）：
-        #   open_pct<=-5% 跳过；-5%~-3% 需量比>=2.0 放行；缺数据 fail-open 放行
+            return 0.0
+
+    def _st_guard(code):
+        """ST 风险警示：快照 ST 名单优先，其次 QMT 实时证券简称。"""
+        try:
+            if code in _g_st_codes:
+                return True, None
+            nm = C.get_stock_name(code) if hasattr(C, "get_stock_name") else ""
+            if nm and "ST" in str(nm).upper():
+                return True, None
+        except Exception:
+            pass
+        return False, None
+
+    def _vet_buy(code, px):
+        """低开校验（复刻 position_filter.gap_guard，数据源=QMT tick）：
+        open_pct<=-5% 跳过；-5%~-3% 需量比>=2.0 放行；缺数据 fail-open 放行。"""
         try:
             t = ticks.get(code) or {}
             _op = float(t.get("open", 0) or 0)
@@ -2310,7 +2246,7 @@ def _plan_signal(C, date, pairs):
                 _opct = (_op / _pre - 1.0) * 100.0
                 if _opct <= -5.0:
                     print("[P16ENSI][SIG-BUY-SKIP] %s 极端低开%.1f%%" % (code, _opct))
-                    continue
+                    return True, None
                 if _opct <= -3.0:
                     _v0 = float(t.get("volume", 0) or 0)
                     _b = (_g_signal_bars or {}).get(code)
@@ -2318,21 +2254,67 @@ def _plan_signal(C, date, pairs):
                     _vr = (_v0 / _avg5) if (_avg5 > 0 and _v0 > 0) else None
                     if not (_vr is not None and _vr >= 2.0):
                         print("[P16ENSI][SIG-BUY-SKIP] %s 低开%.1f%%且量比不足跳过" % (code, _opct))
-                        continue
+                        return True, None
         except Exception:
             pass
-        tgt = int(target_value / px / SIGNAL_MIN_VOL) * SIGNAL_MIN_VOL
-        if tgt < SIGNAL_MIN_VOL:
-            print("[P16ENSI][SIG-BUY-SKIP] %s 资金不足一手 @%.2f" % (code, px))
-            continue
-        orders.append({"action": "BUY", "code": code, "vol": tgt,
-                       "price": round(px, 3),
-                       "reason": "g2内产信号 prob=%.4f" % prob,
-                       "strategy_order_id": "P16_%s_%04d" % (date, _g_signal_seq + len(orders) + 1)})
-        buys += 1
-    return orders, {"tier": tier, "buys": buys, "sells": len(orders),
-                    "target_value": round(target_value, 2),
-                    "cand": len(cand), "kept": len(kept)}
+        return False, None
+
+    hd = dict(_g_hold_dates)
+    # 非本策略持票绝不碰（资金红线）：账本只取 持仓 ∩ hold_dates
+    ledger = {c: acct[c] for c in acct if c in hd}
+    g = {"tier": 2, "cand": 0}
+
+    def _gate(kept, n_slots):
+        tier, pct = _g2_tier(C)
+        deploy = 0.0 if tier == 0 else (SIGNAL_HALF_DEPLOY_PCT if tier == 1 else SIGNAL_DEPLOY_PCT)
+        g["tier"] = tier
+        print("[P16ENSI][SIG-TIER] hs300=%s tier=%d deploy=%.2f" % (
+            ("%.2f%%" % pct) if pct is not None else "N/A", tier, deploy))
+        return (tier != 0 and deploy > 0), deploy, n_slots
+
+    def _candidates(kept, sold):
+        out = [p for p in pairs
+               if p[1] >= SIGNAL_REDLINE_PROB
+               and p[0] not in kept and p[0] not in sold
+               and p[0] not in _g_oppo_blocked
+               and p[0] in snap]
+        g["cand"] = len(out[:SIGNAL_SELECT_TOP])
+        return out[:SIGNAL_SELECT_TOP]
+
+    res = plan_orders(
+        date, ledger, hd,
+        {"top_n": SIGNAL_TOP_N, "hold_days": SIGNAL_HOLD_DAYS, "min_vol": SIGNAL_MIN_VOL,
+         "capital": capital, "deploy_pct": 0.0},
+        {"st_guard": _st_guard,
+         "sellable": lambda c: acct[c]["can_use"] or acct[c]["vol"],
+         "price_hold": _price,
+         "hold_days": lambda since: (_count_hold_days(since, date), True),
+         "candidates": _candidates,
+         "fetch_price": lambda c: (_bar_px(c) or _price(c)),
+         "vet_buy": _vet_buy,
+         "sellable_ow": lambda c: acct[c]["can_use"] or 0,
+         "topup_price": lambda c: 0.0,
+         "log": print},
+        {"record_skips": False, "record_buys": False, "guard_nonpos_price": True,
+         "missing_hold_date": "skip", "kept_from": "hold_dates",
+         "lot_stage": "inline", "slot_mode": "success", "ow_boundary": "min",
+         "record_ow_skip": False, "topup": False, "seq_base": _g_signal_seq,
+         "slots_required": False, "gate_closed": "stop", "gate": _gate,
+         "st_locked_reason": "", "locked_reason": "", "missing_reason": "",
+         "st_reason": "ST强制卖出",
+         "expiry_reason": "g2持有到期(满%d日)",
+         "ow_reason": "动态等权超配减仓(目标%.0f)",
+         "buy_reason": lambda b, i, tv: "g2内产信号 prob=%.4f" % b["meta"],
+         "price_fail_log": lambda c: print("[P16ENSI][SIG-BUY-SKIP] %s 取价失败" % c),
+         "small_log": lambda c, px: print("[P16ENSI][SIG-BUY-SKIP] %s 资金不足一手 @%.2f" % (c, px)),
+         })
+    if res["stopped"]:
+        return res["orders"], {"tier": g["tier"], "buys": 0, "sells": len(res["orders"])}
+    return res["orders"], {"tier": g["tier"],
+                           "buys": len([o for o in res["orders"] if o["action"] == "BUY"]),
+                           "sells": len(res["orders"]),
+                           "target_value": round(res["target_value"], 2),
+                           "cand": g["cand"], "kept": len(res["kept"])}
 
 
 def _rebuild_signal_watermark(C, date):

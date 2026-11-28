@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import g2_ens_config as G
 import is_trade_day as ITD
 import position_filter as PF
+import p16_planning as PL
 import rebalance_g2 as RBG   # 大盘门控复用：load_hs300_pct/_calc_tier，阈值直接取本模块 G（schema 同源）
 from qmt_bridge_client_ens import (
     fetch_price, notify_feishu,
@@ -379,104 +380,53 @@ def build_plan(date, capital):
         "hold_days": G.HOLD_DAYS, "hold_dates": hold_dates,
         "sells": [], "buys": [], "skips": [],
     }
-    orders = []
-    # 2026-10-22：seq0 原取自桥心跳 last_cmd_seq_processed，文件桥已作废 → 固定 0
-    #（strategy_order_id 仅作人读标识，不再参与桥侧幂等；幂等改由账本 + 互斥锁承担）
-    seq0 = 0
-
-    sold_codes = set()
-
-    # ---- 卖出：持仓满 HOLD_DAYS 到期 → SELL（止损/止盈由桥内风控处理） ----
-    for code, ld in ledger.items():
-        # ---- ST 风险警示强制剔除（T-20261012-001，诚哥拍板 2026-10-12）----
-        # ST 持仓不等持有期，下个换仓日强制卖出（背景：ENS 持仓 000610 为 ST、
-        # 10-12 候选 600180 亦为 ST——特征快照无 is_st 列致候选链盲区）。
-        # T+1 锁定则顺延次日换仓再卖（st_guard 每日重判）。
-        _st_skip, _st_why = PF.st_guard(code)
-        if _st_skip:
-            sellable = load_sellable(date, code)
-            vol = ld["vol"]
-            if sellable is not None:
-                vol = min(vol, sellable)
-            if vol <= 0:
-                plan["skips"].append({"code": code, "vol": ld["vol"], "reason": "ST剔除但T+1锁定可卖0(次日换仓再卖)"})
-                print("    !! %s %s 但 T+1 锁定可卖 0，次日换仓再卖" % (code, _st_why))
-                continue
-            price = fetch_price(code) or ld["cost"]
-            orders.append({
-                "action": "SELL", "code": code, "vol": vol, "price": round(price, 3),
-                "reason": "%s(强制卖出)" % _st_why, "strategy_order_id": "P16_%s_%04d" % (date, seq0 + len(orders) + 1),
-            })
-            plan["sells"].append({"code": code, "vol": vol, "cost": ld["cost"], "price": round(price, 3)})
-            sold_codes.add(code)
-            print("    !! [ST剔除] %s 强制卖出 %d 股（不等持有期）" % (code, vol))
-            continue
-        since = hold_dates.get(code)
-        if since:
-            held_days, cal_ok = _count_trade_days(since, date)
-            if held_days < G.HOLD_DAYS:
-                plan["skips"].append({"code": code, "vol": ld["vol"], "reason": "持有未满%d日(%s起,已%d日,日历%s)" % (
-                    G.HOLD_DAYS, since, held_days, "OK" if cal_ok else "缺失")})
-                continue
-        sellable = load_sellable(date, code)
-        vol = ld["vol"]
-        if sellable is not None:
-            vol = min(vol, sellable)
-        if vol <= 0:
-            plan["skips"].append({"code": code, "vol": ld["vol"], "reason": "T+1锁定可卖0"})
-            continue
-        price = fetch_price(code) or ld["cost"]
-        orders.append({
-            "action": "SELL", "code": code, "vol": vol, "price": round(price, 3),
-            "reason": "融合持有到期(满%d日)" % G.HOLD_DAYS, "strategy_order_id": "P16_%s_%04d" % (date, seq0 + len(orders) + 1),
-        })
-        plan["sells"].append({"code": code, "vol": vol, "cost": ld["cost"], "price": round(price, 3)})
-        sold_codes.add(code)
-
-    # ---- 买入：持仓数 < TOP_N 时从候选池补足（对齐回测 while len(hold) < TOP） ----
-    # 保留持仓 = 未到期未卖出的持仓；空位数 = TOP_N - 保留持仓数
-    kept = {c for c in ledger if c not in sold_codes}
-    n_slots = G.TOP_N - len(kept)
-    # ---- 纸面自动降级闸（2026-09-13 立，T-20260913-001 P1-8）：冻结时只卖不买 ----
-    frozen = False
-    try:
-        import paper_forward_downgrade as _pf
-        frozen = _pf.is_frozen("ENS")
-    except Exception:
-        pass
-    if frozen:
-        n_slots = 0
-        plan["downgrade_frozen"] = True
-        print("    !! [降级闸] ENS 纸面前向样本外为负，冻结加仓（只卖不买）——已持仓到期卖出照常，桥内风控照常")
-    # ---- 大盘门控（T-20261009-008 / E-4，2026-10-10 补上）：对齐 G2/V1.3 三档 ----
-    # T=0（≤-1.5%）停买（只卖不买，空位不补）/ T=1（<-1.0%）半仓 / T=2 满仓；
-    # 数据缺失 fail-safe 按 T=1 半仓（刹车数据缺失时降速不裸奔）。
-    # import 复用 rebalance_g2 的 load_hs300_pct/_calc_tier + g2_config 阈值与部署比例
-    # （口径同源：G2 未来换数据源/调阈值同步生效；测试注入环境变量同为 G2_HS300_PCT）。
-    # 风险声明（ens_alignment_design 差异二）：ENS 网格寻优未含门控，纸面 ens 臂自此与
-    # 实盘口径分叉（实盘多了门控），属防御性偏离，季评报告需带此注记。
-    hs300_pct = RBG.load_hs300_pct()
-    tier = RBG._calc_tier(hs300_pct)
-    if tier is None:
-        tier = 1  # 数据缺失 fail-safe 半仓
-        print("    !! [门控] 沪深300 涨跌幅获取失败，fail-safe 按 T=1 半仓执行")
-    deploy_pct = G.HALF_DEPLOY_PCT if tier == 1 else (0.0 if tier == 0 else G.DEPLOY_PCT)
-    plan["hs300_pct"] = hs300_pct
-    plan["tier"] = tier
-    plan["deploy_pct"] = deploy_pct
-    hs_disp = "N/A" if hs300_pct is None else ("%.2f%%" % hs300_pct)
-    if tier == 0:
-        print("    [门控] 沪深300 %s <= 停买线 %.1f%% → T=0 停买（只卖不买，空位不补）" % (hs_disp, G.TIER_STOP_PCT))
-    elif tier == 1:
-        if hs300_pct is None:
-            print("    [门控] 沪深300 取数失败 fail-safe → T=1 半仓（买入预算=资金池×%.0f%%）" % (G.HALF_DEPLOY_PCT * 100))
+    # ---- 计划内核（2026-11-29 B2）：与内置 _plan_signal 共用 p16_planning.plan_orders ----
+    # 本函数只负责「取数 + 门控 + 溯源 + 打印」，订单序列由纯函数内核产出（不读文件、不碰 QMT）。
+    def _gate(kept, n_slots):
+        """纸面降级闸 + 大盘门控。返回 (buy_enabled, deploy_pct, n_slots)。"""
+        # ---- 纸面自动降级闸（2026-09-13 立，T-20260913-001 P1-8）：冻结时只卖不买 ----
+        frozen = False
+        try:
+            import paper_forward_downgrade as _pf
+            frozen = _pf.is_frozen("ENS")
+        except Exception:
+            pass
+        if frozen:
+            n_slots = 0
+            plan["downgrade_frozen"] = True
+            print("    !! [降级闸] ENS 纸面前向样本外为负，冻结加仓（只卖不买）——已持仓到期卖出照常，桥内风控照常")
+        # ---- 大盘门控（T-20261009-008 / E-4，2026-10-10 补上）：对齐 G2/V1.3 三档 ----
+        # T=0（<=-1.5%）停买（只卖不买，空位不补）/ T=1（<-1.0%）半仓 / T=2 满仓；
+        # 数据缺失 fail-safe 按 T=1 半仓（刹车数据缺失时降速不裸奔）。
+        # import 复用 rebalance_g2 的 load_hs300_pct/_calc_tier + g2_config 阈值与部署比例
+        # （口径同源：G2 未来换数据源/调阈值同步生效；测试注入环境变量同为 G2_HS300_PCT）。
+        # 风险声明（ens_alignment_design 差异二）：ENS 网格寻优未含门控，纸面 ens 臂自此与
+        # 实盘口径分叉（实盘多了门控），属防御性偏离，季评报告需带此注记。
+        hs300_pct = RBG.load_hs300_pct()
+        tier = RBG._calc_tier(hs300_pct)
+        if tier is None:
+            tier = 1  # 数据缺失 fail-safe 半仓
+            print("    !! [门控] 沪深300 涨跌幅获取失败，fail-safe 按 T=1 半仓执行")
+        deploy_pct = G.HALF_DEPLOY_PCT if tier == 1 else (0.0 if tier == 0 else G.DEPLOY_PCT)
+        plan["hs300_pct"] = hs300_pct
+        plan["tier"] = tier
+        plan["deploy_pct"] = deploy_pct
+        hs_disp = "N/A" if hs300_pct is None else ("%.2f%%" % hs300_pct)
+        if tier == 0:
+            print("    [门控] 沪深300 %s <= 停买线 %.1f%% -> T=0 停买（只卖不买，空位不补）" % (hs_disp, G.TIER_STOP_PCT))
+        elif tier == 1:
+            if hs300_pct is None:
+                print("    [门控] 沪深300 取数失败 fail-safe -> T=1 半仓（买入预算=资金池x%.0f%%）" % (G.HALF_DEPLOY_PCT * 100))
+            else:
+                print("    [门控] 沪深300 %s <= 半仓线 %.1f%% -> T=1 半仓（买入预算=资金池x%.0f%%）" % (hs_disp, G.TIER_HALF_PCT, G.HALF_DEPLOY_PCT * 100))
         else:
-            print("    [门控] 沪深300 %s <= 半仓线 %.1f%% → T=1 半仓（买入预算=资金池×%.0f%%）" % (hs_disp, G.TIER_HALF_PCT, G.HALF_DEPLOY_PCT * 100))
-    else:
-        print("    [门控] 沪深300 %s → T=2 满仓（买入预算=资金池×%.0f%%）" % (hs_disp, G.DEPLOY_PCT * 100))
-    if n_slots > 0 and pool and deploy_pct > 0:
-        # 重叠规避（2026-09-10 拍板）：跳过 G2 账本（g2_hold_dates.json）已持有的票，
-        # 防同账户(70180771) 双桥（G2/融合）争同一持仓导致账本归属歧义
+            print("    [门控] 沪深300 %s -> T=2 满仓（买入预算=资金池x%.0f%%）" % (hs_disp, G.DEPLOY_PCT * 100))
+        return (bool(pool) and deploy_pct > 0), deploy_pct, n_slots
+
+    def _candidates(kept, sold_codes):
+        """候选池：排除已保留持仓 + G2 账本重叠票（2026-09-10 拍板），按 total_new 降序。
+        重叠规避：跳过 G2 账本（g2_hold_dates.json）已持有的票，防同账户(70180771)
+        双桥（G2/融合）争同一持仓导致账本归属歧义。"""
         g2_held = set()
         try:
             if os.path.exists(G.G2_HOLD_DATES_FILE):
@@ -487,100 +437,70 @@ def build_plan(date, capital):
                 print("  !! [重叠规避] G2 账本文件缺失（%s）——无法互斥，双买风险回归，需核查" % G.G2_HOLD_DATES_FILE)
         except Exception as e:
             print("  !! [重叠规避] G2 账本读取失败（%s）——无法互斥，双买风险回归，需核查" % e)
-        # 候选池：排除已保留持仓 + G2 账本重叠票，按 total_new 降序
         cand = [p for p in pool if p["code"] not in kept and p["code"] not in g2_held]
         cand.sort(key=lambda p: p["total"], reverse=True)
         if g2_held:
             print("  [重叠规避] 跳过 G2 账本持仓 %d 只: %s" % (len(g2_held), ",".join(sorted(g2_held))))
-        # ---- 动态等权（2026-09-22 对齐 V1.3，修复 TOP_N 上调后补仓资金不足）----
-        # 原实现"budget_each = 资金池×(1-保留)/空位"存在两个问题：①只补空位不减仓，老仓占满资金池
-        # 时补不到新 TOP_N；②预算用资金池总额未扣保留持仓成本，部分补仓场景总敞口超资金池
-        # （G2 早已修的 T-20260903-019 bug 未同步）。改为 V1.3 式等权（大盘门控见下方 deploy_pct，
-        # T-20261009-008 补上，此前 ENS 是三链中唯一无刹车的）：
-        #   target_value = 资金池×(1-保留2%)/TOP_N；kept 超配→SELL 减仓释放资金、新晋→建仓到目标股数。
-        # 注：此实盘等权口径与回测「只补空位」不同，历史回测数字须标注口径前提。
-        #
-        # 第一步：预取最多 n_slots 只新晋票（取价+低开校验通过）
-        new_targets = []   # [(code, price, total)]
-        for i in range(n_slots):
-            if not cand:
-                break
-            best = cand.pop(0)
-            code = best["code"]
-            price = fetch_price(code)
-            if not price or price <= 0:
-                plan["skips"].append({"code": code, "reason": "取价失败跳过"})
-                continue
-            # ---- 低开校验（G2-V1.0，T3）：极端低开(<=-5%)跳过；低开(-5~-3%)需放量承接才放行 ----
-            _ohlc = _fetch_ohlc(code)
-            # ---- ST 风险警示买入拦截（T-20261012-001）：主库快照 + 腾讯实时名称双层 ----
-            # name 直用 _fetch_ohlc 已取的实时简称（含 ST 前缀），免二次请求；两层皆失 fail-open。
-            _st_skip, _st_why = PF.st_guard(code, name=(_ohlc or {}).get("name"))
-            if _st_skip:
-                plan["skips"].append({"code": code, "reason": _st_why})
-                print(f"    !! {code} ST 拦截: {_st_why}")
-                continue
-            if _ohlc:
-                _vr = PF.gap_volume_ratio(code, _ohlc["vol_lot"])
-                _skip, _why = PF.gap_guard(code, price, _ohlc["pre_close"], _ohlc["open"], _vr)
-                if _skip:
-                    plan["skips"].append({"code": code, "reason": _why})
-                    print(f"    !! {code} 低开拦截: {_why}")
-                    continue
-            new_targets.append((code, price, best["total"]))
+        return [(p["code"], p["total"]) for p in cand]
 
-        # 第二步：等权目标市值（固定分母 TOP_N；基数乘 deploy_pct——大盘门控 T-20261009-008）
-        # T=2 时 deploy_pct=DEPLOY_PCT(0.98) ≡ 1-RESERVE_CASH_PCT(2%)（同一拍板 T-20261003-006），
-        # 与原公式 capital*(1-2%)/TOP_N 数值完全一致（行为零变化）；T=1 半仓、T=0 已被外层闸拦截。
-        target_value = capital * deploy_pct / float(G.TOP_N)
-        plan["target_value"] = round(target_value, 2)
+    def _vet_buy(code, price):
+        """买入体检：低开校验（G2-V1.0，T3）+ ST 拦截（T-20261012-001）。
+        极端低开(<=-5%)跳过；低开(-5~-3%)需放量承接才放行；ST 双层（主库快照 + 腾讯实时
+        名称）皆失 fail-open。返回 (bad, why)。"""
+        _ohlc = _fetch_ohlc(code)
+        _st_skip, _st_why = PF.st_guard(code, name=(_ohlc or {}).get("name"))
+        if _st_skip:
+            print("    !! %s ST 拦截: %s" % (code, _st_why))
+            return True, _st_why
+        if _ohlc:
+            _vr = PF.gap_volume_ratio(code, _ohlc["vol_lot"])
+            _skip, _why = PF.gap_guard(code, price, _ohlc["pre_close"], _ohlc["open"], _vr)
+            if _skip:
+                print("    !! %s 低开拦截: %s" % (code, _why))
+                return True, _why
+        return False, None
 
-        # 第三步：对最终持有集平衡 —— 超配减仓收集（全部 SELL 先于 BUY）
-        rebalance_sells = []   # kept 超配减仓（未到期下界修正，释放资金）
-        balance_buys = []      # 新晋建仓（held=0 -> target_value）
-        # 3.1 新晋票建仓
-        for code, price, total in new_targets:
-            target_vol = int(target_value / price / G.MIN_ORDER_VOL) * G.MIN_ORDER_VOL
-            if target_vol < G.MIN_ORDER_VOL:
-                plan["skips"].append({"code": code, "reason": "资金不足一手(%s@%.2f)" % (code, price)})
-                continue
-            balance_buys.append({"code": code, "vol": target_vol, "price": round(price, 3), "total": total})
-        # 3.2 kept 超配减仓（仅当 held_value > target_value 且可卖充足；不下逆信号加仓）
-        for code in kept:
-            ld = ledger.get(code, {})
-            held_vol = int(ld.get("vol", 0) or 0)
-            price = fetch_price(code) or ld.get("cost", 0)
-            if not price or price <= 0:
-                continue
-            target_vol = int(target_value / price / G.MIN_ORDER_VOL) * G.MIN_ORDER_VOL
-            diff = held_vol - target_vol
-            if diff <= 0:
-                continue
-            sellable = load_sellable(date, code)
-            v = min(diff, sellable) if sellable is not None else diff
-            if v < G.MIN_ORDER_VOL:
-                plan["skips"].append({"code": code, "vol": held_vol, "reason": "超配但T+1锁定/不足一手"})
-                continue
-            rebalance_sells.append({"code": code, "vol": v, "cost": ld.get("cost", 0),
-                                    "price": round(price, 3)})
-        # 第四步：先卖后买 —— 超配减仓 SELL 排在所有 BUY 之前（承接到期 SELL 段之后）
-        for s in rebalance_sells:
-            orders.append({
-                "action": "SELL", "code": s["code"], "vol": s["vol"], "price": s["price"],
-                "reason": "动态等权超配减仓(目标市值%.0f)" % target_value,
-                "strategy_order_id": "P16_%s_%04d" % (date, seq0 + len(orders) + 1),
-            })
-            plan["sells"].append({"code": s["code"], "vol": s["vol"], "cost": s["cost"],
-                                  "price": s["price"], "note": "等权减仓"})
-        for j, b in enumerate(balance_buys):
-            orders.append({
-                "action": "BUY", "code": b["code"], "vol": b["vol"], "price": b["price"],
-                "reason": "融合选股Top%d(total=%.1f)" % (j + 1, b["total"]),
-                "strategy_order_id": "P16_%s_%04d" % (date, seq0 + len(orders) + 1),
-            })
-            plan["buys"].append({"code": b["code"], "vol": b["vol"], "price": b["price"],
-                                 "held": 0, "target_vol": b["vol"], "total": b["total"]})
-    return orders, plan
+    # 2026-10-22：seq0 原取自桥心跳 last_cmd_seq_processed，文件桥已作废 -> 固定 0
+    #（strategy_order_id 仅作人读标识，不再参与桥侧幂等；幂等改由账本 + 互斥锁承担）
+    res = PL.plan_orders(
+        date, ledger, hold_dates,
+        {"top_n": G.TOP_N, "hold_days": G.HOLD_DAYS, "min_vol": G.MIN_ORDER_VOL,
+         "capital": capital, "deploy_pct": 0.0},
+        {"st_guard": lambda c: PF.st_guard(c),
+         "sellable": lambda c: load_sellable(date, c),
+         "price_hold": lambda c: fetch_price(c),
+         "hold_days": lambda since: _count_trade_days(since, date),
+         "candidates": _candidates,
+         "fetch_price": lambda c: fetch_price(c),
+         "vet_buy": _vet_buy,
+         "sellable_ow": lambda c: load_sellable(date, c),
+         "topup_price": lambda c: 0.0,
+         "log": print},
+        {"record_skips": True, "record_buys": True, "quiet_sells": False,
+         "guard_nonpos_price": False, "missing_hold_date": "sell",
+         "kept_from": "ledger", "lot_stage": "deferred", "slot_mode": "attempts",
+         "ow_boundary": "le", "record_ow_skip": True, "topup": False,
+         "seq_base": 0, "slots_required": True, "gate_closed": "continue",
+         "gate": _gate,
+         "st_locked_reason": "ST剔除但T+1锁定可卖0(次日换仓再卖)",
+         "locked_reason": "T+1锁定可卖0",
+         "missing_reason": "",
+         "st_reason": "%s(强制卖出)",
+         "expiry_reason": "融合持有到期(满%d日)",
+         "ow_reason": "动态等权超配减仓(目标市值%.0f)",
+         "st_locked_log": lambda code, why: print(
+             "    !! %s %s 但 T+1 锁定可卖 0，次日换仓再卖" % (code, why)),
+         "st_sell_log": lambda code, vol: print(
+             "    !! [ST剔除] %s 强制卖出 %d 股（不等持有期）" % (code, vol)),
+         "missing_log": lambda code: None,
+         "buy_reason": lambda b, i, tv: "融合选股Top%d(total=%.1f)" % (i + 1, b["meta"]),
+         "topup_reason": lambda b, tv: ""})
+    plan["sells"] = res["sells"]
+    plan["buys"] = res["buys"]
+    plan["skips"] = res["skips"]
+    if res["target_value"] is not None:
+        plan["target_value"] = round(res["target_value"], 2)
+    return res["orders"], plan
 
 
 def main():
