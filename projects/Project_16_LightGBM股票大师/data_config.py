@@ -25,6 +25,19 @@ UPDATE_DATA_DIR = os.path.join(ASTOCK_DIR, "Updatedata")
 # 增量目录内周子目录的命名前缀约定（如 "8.17-8.21"），用于扫描识别
 UPDATE_SUBDIR_PREFIX_HINT = "."
 
+# B4 日线完整性校验：默认开启；仅排障时可显式 P16_DATA_VALIDATION=0 绕过，
+# 绕过会在每次读取时打印 [DATA-VALIDATION][BYPASS] 醒目告警。
+DATA_VALIDATION_ENV = "P16_DATA_VALIDATION"
+KEY_COLUMNS = ("trade_date", "ts_code")
+MIN_MAIN_ROWS = 1000
+MIN_MAIN_DATES = 20
+MIN_INCREMENT_ROWS = 100
+MIN_INCREMENT_DATES = 1
+
+
+class DataValidationError(RuntimeError):
+    """主仓 / 增量日线缺失、损坏或口径不完整。"""
+
 # 股票池
 UNIVERSE = "D:/QuantLab/data/universe_all_a.csv"
 
@@ -63,63 +76,223 @@ def g2_live():
     return G2_MODEL_FALLBACK, G2_META_FALLBACK
 
 
-def list_update_weeks():
+def validation_enabled():
+    """P16_DATA_VALIDATION=0/false/no/off 时才关闭校验（默认开启）。"""
+    raw = os.environ.get(DATA_VALIDATION_ENV, "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def list_update_weeks(update_dir=None):
     """扫描 Updatedata 下的周增量子目录，按名称排序返回目录路径列表。
 
     返回每个包含 stock_daily.parquet 的周子目录路径；目录不存在或为空时返回 []。
     调用方无需感知目录命名规则，只需对返回列表逐个读取并合并。
+    update_dir 仅用于测试 / 指定替代目录，默认取 UPDATE_DATA_DIR。
     """
-    if not os.path.isdir(UPDATE_DATA_DIR):
+    root = UPDATE_DATA_DIR if update_dir is None else update_dir
+    if not os.path.isdir(root):
         return []
     weeks = []
-    for name in sorted(os.listdir(UPDATE_DATA_DIR)):
-        sub = os.path.join(UPDATE_DATA_DIR, name)
+    for name in sorted(os.listdir(root)):
+        sub = os.path.join(root, name)
         if os.path.isdir(sub) and os.path.isfile(os.path.join(sub, "stock_daily.parquet")):
             weeks.append(sub)
     return weeks
 
 
-def read_main_daily(columns=None):
+def _resolve_today(today):
+    import pandas as pd
+
+    if today is None:
+        return pd.Timestamp.now().normalize()
+    if isinstance(today, (int, float)) and not isinstance(today, bool):
+        text = str(int(today))
+        if len(text) == 8:
+            return pd.Timestamp(text)
+    return pd.Timestamp(today).normalize()
+
+
+def _normalise_trade_dates(series, label):
+    """把 trade_date 归一成 datetime；无法解析或为空直接判损坏。"""
+    import pandas as pd
+
+    raw = series
+    if pd.api.types.is_datetime64_any_dtype(raw):
+        out = pd.to_datetime(raw, errors="coerce")
+    elif pd.api.types.is_numeric_dtype(raw):
+        out = pd.to_datetime(raw.astype("int64").astype(str), format="%Y%m%d", errors="coerce")
+    else:
+        text = raw.astype(str).str.strip()
+        out = pd.to_datetime(text, format="%Y%m%d", errors="coerce")
+        if out.isna().all():
+            out = pd.to_datetime(text, errors="coerce")
+    bad = int(out.isna().sum())
+    if bad:
+        raise DataValidationError(
+            "%s: trade_date 有 %d 行为空或无法解析（样例 %r）"
+            % (label, bad, raw[out.isna()].head(3).tolist()))
+    return out
+
+
+def _ensure_key_index(df, label):
+    """统一成 (trade_date, ts_code) MultiIndex；缺列 / 索引名不符即判损坏。"""
+    import pandas as pd
+
+    if isinstance(df.index, pd.MultiIndex):
+        names = tuple(df.index.names)
+        if names != KEY_COLUMNS:
+            raise DataValidationError(
+                "%s: MultiIndex 名称 %r，期望 %r" % (label, names, KEY_COLUMNS))
+        return df
+    missing = [c for c in KEY_COLUMNS if c not in df.columns]
+    if missing:
+        raise DataValidationError("%s: 缺少必需键列 %s" % (label, missing))
+    out = df.set_index(list(KEY_COLUMNS))
+    out.index.names = list(KEY_COLUMNS)
+    return out
+
+
+def _validate_key_columns(df, label):
+    import pandas as pd
+
+    if len(df) == 0:
+        raise DataValidationError("%s: 数据为空" % label)
+    for col in KEY_COLUMNS:
+        values = df.index.get_level_values(col)
+        nulls = int(pd.isna(values).sum())
+        if nulls:
+            raise DataValidationError("%s: %s 有 %d 行为空" % (label, col, nulls))
+
+
+def _validate_daily_frame(
+    df,
+    label,
+    min_rows,
+    min_dates,
+    today,
+    max_future_days,
+    check_duplicates=True,
+):
+    """校验单个日线帧：行数 / 日期覆盖 / 键唯 / 未来日期。"""
+    import pandas as pd
+
+    df = _ensure_key_index(df, label)
+    _validate_key_columns(df, label)
+    rows = int(len(df))
+    if min_rows is not None and rows < int(min_rows):
+        raise DataValidationError(
+            "%s: 行数 %d 低于阈值 %d，疑似截断或空文件" % (label, rows, int(min_rows)))
+    dates = _normalise_trade_dates(df.index.get_level_values("trade_date"), label)
+    date_count = int(dates.nunique())
+    if min_dates is not None and date_count < int(min_dates):
+        raise DataValidationError(
+            "%s: 交易日覆盖 %d 天低于阈值 %d" % (label, date_count, int(min_dates)))
+    if check_duplicates:
+        dup = int(df.index.duplicated(keep=False).sum())
+        if dup:
+            sample = df.index[df.index.duplicated(keep=False)][:3].tolist()
+            raise DataValidationError(
+                "%s: 存在 %d 行重复 (trade_date, ts_code) 键（样例 %r）"
+                % (label, dup, sample))
+    limit = _resolve_today(today) + pd.Timedelta(days=int(max_future_days))
+    future = dates[dates > limit]
+    if len(future):
+        raise DataValidationError(
+            "%s: trade_date 含 %d 行未来日期（> %s，样例 %r）"
+            % (label, len(future), limit.date(), sorted(future.unique())[:3]))
+    return {
+        "rows": rows,
+        "dates": date_count,
+        "min_date": dates.min(),
+        "max_date": dates.max(),
+    }
+
+
+def read_main_daily(
+    columns=None,
+    main_path=None,
+    update_dir=None,
+    min_main_rows=None,
+    min_main_dates=None,
+    min_increment_rows=None,
+    min_increment_dates=None,
+    today=None,
+    max_future_days=0,
+):
     """读取研发/回测用日线行情：主仓 + Updatedata 增量合并，增量优先。
 
     参数 columns：需要读取的列名列表（不含 trade_date/ts_code 也自动保留二者）；
-    不传则返回全列。返回 MultiIndex (trade_date, ts_code) 的 DataFrame，
-    与主仓原始格式一致，供 build_features / build_panel 等直接消费。
+    不传（或传空列表）时只保留键列，沿用原实现行为，需要行情列请显式传入。
+    返回 MultiIndex (trade_date, ts_code) 的 DataFrame，与主仓原始格式一致，
+    供 build_features / build_panel 等直接消费。
 
     合并规则：主仓 + 各周增量按 (trade_date, ts_code) 去重，增量优先
     （同一天同一只股票以增量目录中的值为准，增量用于补充主仓缺失的新日期）。
+
+    校验（默认开启）：主仓 / 增量读取失败、缺键列或请求列、空值键、重复键、
+    行数低于阈值、有效交易日不足、未来日期，一律抛 DataValidationError。
+    增量不要求晚于主仓最大日期（历史周增量可以重叠且更旧）。
+    测试可传 main_path / update_dir / today 及阈值；生产调用保持零参数。
     """
     import pandas as pd
 
-    need = ["trade_date", "ts_code"]
+    if not validation_enabled():
+        print("[DATA-VALIDATION][BYPASS] %s=0，跳过日线完整性校验" % DATA_VALIDATION_ENV)
+
+    need = list(KEY_COLUMNS)
     if columns:
         need += [c for c in columns if c not in need]
-    df = pd.read_parquet(MAIN_DAILY, columns=need)
-    # 主仓统一为 MultiIndex
-    if not isinstance(df.index, pd.MultiIndex):
-        df = df.set_index(["trade_date", "ts_code"])
-    df.index.names = ["trade_date", "ts_code"]
-    # 增量合并
-    weeks = list_update_weeks()
+
+    main_path = MAIN_DAILY if main_path is None else main_path
+    try:
+        df = pd.read_parquet(main_path, columns=need)
+    except Exception as e:
+        raise DataValidationError(
+            "主仓日线读取失败或缺少请求列 %s: %s" % (need, e)) from e
+    df = _ensure_key_index(df, main_path)
+    if validation_enabled():
+        _validate_daily_frame(
+            df,
+            "主仓 %s" % main_path,
+            MIN_MAIN_ROWS if min_main_rows is None else min_main_rows,
+            MIN_MAIN_DATES if min_main_dates is None else min_main_dates,
+            today,
+            max_future_days,
+        )
+
+    weeks = list_update_weeks(update_dir)
     if not weeks:
         return df
+
     parts = [df]
     for week_dir in weeks:
         fp = os.path.join(week_dir, "stock_daily.parquet")
-        if not os.path.isfile(fp):
-            continue
         try:
             inc = pd.read_parquet(fp, columns=need)
-        except Exception as e:  # pragma: no cover
-            print("[data_config] 增量 parquet 读取失败，跳过 %s: %s" % (fp, e))
-            continue
-        if "trade_date" not in inc.columns or "ts_code" not in inc.columns:
-            continue
-        inc = inc.set_index(["trade_date", "ts_code"])
-        inc.index.names = ["trade_date", "ts_code"]
+            inc = _ensure_key_index(inc, fp)
+        except Exception as e:
+            if not validation_enabled():
+                print("[DATA-VALIDATION][BYPASS] 增量读取/结构失败仍跳过 %s: %s" % (fp, e))
+                continue
+            raise DataValidationError(
+                "增量日线读取失败或缺少请求列 %s: %s" % (need, e)) from e
+        if validation_enabled():
+            _validate_daily_frame(
+                inc,
+                "增量 %s" % fp,
+                MIN_INCREMENT_ROWS if min_increment_rows is None else min_increment_rows,
+                MIN_INCREMENT_DATES if min_increment_dates is None else min_increment_dates,
+                today,
+                max_future_days,
+            )
         parts.append(inc)
+
     combined = pd.concat(parts)
-    combined = combined[~combined.index.duplicated(keep="last")]
+    dedupe = int(combined.index.duplicated(keep="last").sum())
+    if dedupe:
+        combined = combined[~combined.index.duplicated(keep="last")]
+        print("[data_config] 主仓 + %d 个增量合并，去重丢弃 %d 行（增量优先）"
+              % (len(weeks), dedupe))
     combined = combined.sort_index()
     return combined
 
