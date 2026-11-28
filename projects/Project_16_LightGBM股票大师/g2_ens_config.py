@@ -13,9 +13,16 @@ import json
 import os
 import time
 
+import p16_param_schema as _P16_SCHEMA
+
+
+# B3 单一事实源：ENS 只保留自己的差异项，其余共享参数从 schema 读取。
+_P16 = _P16_SCHEMA.validate_all()
+_P = _P16["ens"]
+
 # ---- 账号与桥 ----
 # 2026-10-22 拍板：由 70180771（无 miniQMT 权限）迁至 67014907，改为 xtquant 直连下单。
-ACCOUNT_ID = "67014907"
+ACCOUNT_ID = _P["account_id"]
 STRATEGY = "Project_16_ens"
 BRIDGE_DIR = "D:/QMT_POOL/p16_ensemble_bridge"
 CMD_DIR = os.path.join(BRIDGE_DIR, "cmd")
@@ -44,23 +51,31 @@ DATA_DIR = os.path.join(PROJECT_DIR, "data")
 ENS_SELECT_DIR = os.path.join(DATA_DIR, "selections", "g2_ens")
 
 # ---- 策略资金池（独立文件，与 G2/V1.3 完全分离） ----
-START_CAPITAL = 100000.0             # 初始 10 万（2026-09-10 拍板）
+START_CAPITAL = _P["start_capital"]  # 初始 10 万（2026-09-10 拍板）
 ENS_CAPITAL_FILE = os.path.join(BRIDGE_DIR, "ens_strategy_capital.json")
 
 # ---- 交易参数（对齐回测 融合-live_trail/N10/红线60/TOP2） ----
-TOP_N = 5                            # 目标持仓数（等权；2026-09-21 拍板 TOP_N 2→5，依据《持仓只数最优论证_20260921.md》）
-SELECT_TOP = 10                      # 候选池大小（对齐回测 TOP10；deploy_predict_g2 --ensemble --top 10 产出）
-RESERVE_CASH_PCT = 0.02              # 保留现金 2%（总仓 98%，T-20261003-006 与 G2/V1.3 同拍板）
-MIN_ORDER_VOL = 100                  # 整手
-REDLINE = 60.0                       # 评分红线（deploy_predict_g2 --threshold 60 已过滤）
-HOLD_DAYS = 10                       # 持有期（交易日，对齐回测 N=10：满 N 个交易日到期卖出，止损/止盈优先）
+TOP_N = _P["top_n"]                  # 目标持仓数（等权；2026-09-21 拍板 TOP_N 2→5）
+SELECT_TOP = _P["select_top"]        # 候选池大小（对齐回测 TOP10；deploy_predict_g2 --ensemble --top 10 产出）
+RESERVE_CASH_PCT = _P["reserve_cash_pct"]  # 保留现金 2%（与 G2/V1.3 同拍板）
+MIN_ORDER_VOL = _P["min_order_vol"]  # 整手
+REDLINE = _P["redline"]              # 评分红线（deploy_predict_g2 --threshold 60 已过滤）
+HOLD_DAYS = _P["hold_days"]          # 持有期（交易日，对齐回测 N=10）
+
+# 大盘门控 / 部署比例：与 G2 同为 schema 共享值。rebalance_ens 直接使用本模块
+# 的常量，不再跨模块读 g2_config，避免「两处各改一半」。
+TIER_STOP_PCT = _P["tier_stop_pct"]
+TIER_HALF_PCT = _P["tier_half_pct"]
+DEPLOY_PCT = _P["deploy_pct"]
+HALF_DEPLOY_PCT = _P["half_deploy_pct"]
 
 # ---- 大盘门控（T-20261009-008 / E-4，2026-10-10 补上）：对齐 G2/V1.3 三档 ----
 # T=0（≤-1.5%）停买 / T=1（<-1.0%）半仓 / T=2 满仓；数据缺失 fail-safe 半仓。
-# 阈值与部署比例**不在此重复定义**——rebalance_ens.py import 复用 rebalance_g2 的
-# load_hs300_pct/_calc_tier + g2_config 的 TIER_STOP_PCT/TIER_HALF_PCT/DEPLOY_PCT/
-# HALF_DEPLOY_PCT（口径同源：G2 调阈值/换数据源同步生效；测试注入环境变量同为
-# G2_HS300_PCT）。T=2 时 DEPLOY_PCT(0.98) ≡ 1-RESERVE_CASH_PCT(2%)，行为零变化。
+# 阈值与部署比例**统一由 schema 提供**——上面的 TIER_*/DEPLOY_PCT/HALF_DEPLOY_PCT
+# 均来自 p16_param_schema 的共享默认值，rebalance_ens.py 直接用本模块常量，不再跨
+# 模块读 g2_config，避免「两处各改一半」。行情取数与档位计算仍复用 rebalance_g2 的
+# load_hs300_pct/_calc_tier（测试注入环境变量同为 G2_HS300_PCT）。T=2 时
+# DEPLOY_PCT(0.98) ≡ 1-RESERVE_CASH_PCT(2%)，行为零变化。
 # 风险声明：ENS 网格寻优未含门控，纸面 ens 臂自此与实盘口径分叉（防御性偏离），
 # 季评报告需带此注记（ens_alignment_design 差异二）。
 
@@ -131,9 +146,9 @@ def save_ens_capital(capital, note=""):
 
 
 # ---- 低开校验参数（执行侧安全闸，与 G2/V1.4 同规则） ----
-GAP_HARD_PCT = float(os.environ.get("GAP_HARD_PCT", "-5.0"))   # 极端低开阈值，直接跳过
-GAP_OPEN_PCT = float(os.environ.get("GAP_OPEN_PCT", "-3.0"))   # 低开触发阈值
-GAP_VR       = float(os.environ.get("GAP_VR", "3.3"))          # 低开放行量比（单位时间口径，T-20261023-007）
+GAP_HARD_PCT = _P["gap_hard_pct"]   # 极端低开阈值，直接跳过（GAP_HARD_PCT 可覆盖）
+GAP_OPEN_PCT = _P["gap_open_pct"]   # 低开触发阈值（GAP_OPEN_PCT 可覆盖）
+GAP_VR = _P["gap_vr"]               # 低开放行量比（单位时间口径，T-20261023-007）
 
 
 def today_str():
