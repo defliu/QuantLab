@@ -25,6 +25,8 @@ VENDOR_FILES = {
     "model": os.path.join(HERE, "vendor", "g2_tree_model_B21_k1500.py"),
     "features": os.path.join(HERE, "vendor", "g2_features_qmt.py"),
     "snapshot": os.path.join(HERE, "strategy", "_ens_signal_snapshots.py"),
+    # B2（2026-11-29）：换仓计划纯函数内核，与回测 rebalance_g2/rebalance_ens 共用
+    "planning": os.path.join(HERE, "p16_planning.py"),
 }
 VENDOR_SIZE_LIMIT = 550 * 1024   # §九 item5 拍板后体积目标 <550KB
 
