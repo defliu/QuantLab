@@ -171,7 +171,7 @@ SIGNAL_HALF_DEPLOY_PCT = 0.50      # 半仓（T=1）
 #   判据用 date >= ONE_SHOT_TOPUP_DATE（不是等号）：本地交易日历 ashare_trade_dates.txt 只到
 #   2026-11-26，等号一旦踩到非交易日就永远不触发；用 >= 时补仓本身就是幂等的——补到等权目标后
 #   次日 diff<100 自动跳过，不会重复加仓。
-ONE_SHOT_TOPUP_DATE = "20261130"
+ONE_SHOT_TOPUP_DATE = ""  # 2026-11-30 已执行完毕，关闭
 # 生效截止日（含）：超过此日即使常量没清也一律不补，防「忘记回滚 + 价格下跌」把一次性补仓变成
 # 长期低吸。正常路径是 11-30 成交后立刻回滚代码，这里只是第二条安全带。
 ONE_SHOT_TOPUP_DEADLINE = "20261204"
