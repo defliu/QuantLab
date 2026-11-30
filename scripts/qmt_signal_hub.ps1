@@ -5,6 +5,7 @@
 #     /signal/g2    -> 主号 STRATEGY_P16_G2_EXEC（67014907）
 #     /signal/g2sbx -> 沙箱 STRATEGY_P16_G2_EXEC_SBX（70180771，镜像计划目录）
 #     /signal/v13   -> 主号 STRATEGY_P16_V13_EXEC（67014907）
+#     /signal/ens   -> 主号 ENS 融合桥（67014907；成交回报走 /report/ens 独立账本）
 #   旧注释曾写「实例2（58611）：沙箱镜像」，该双实例拓扑已被推翻：58611/58612 不在
 #   客户端 `python_anti_plugin_monitor` 白名单内，连上会被判 illegal ip 并 try stop 策略。
 #   2026-11-04 仅订正注释，$instances 实际早已只有 58610 单实例。
@@ -46,9 +47,11 @@ $mirror = Join-Path $dir "qmt_signal_mirror.py"
 #     /signal/g2     G2 主号（67014907）
 #     /signal/g2sbx  G2 沙箱（70180771）
 #     /signal/v13    V1.3（67014907）
+#     /signal/ens    ENS 融合桥（67014907；与 g2sbx 账本/hold_dates 完全隔离）
 $PROJ = "D:\QuantLab\projects\Project_16_LightGBM股票大师"
 $G2DIR = Join-Path $PROJ (Join-Path "data" "rebalance_g2")
 $V13DIR = Join-Path $PROJ (Join-Path "data" "rebalance_v13")
+$ENSDIR = Join-Path $PROJ (Join-Path "data" "rebalance_g2_ens")
 $instances = @(
     @{ Port = 58610;
        PlanDir      = $G2DIR;
@@ -63,6 +66,10 @@ $instances = @(
        V13PlanDir   = $V13DIR;
        V13Account   = "67014907";
        V13Ledger    = (Join-Path $PROJ (Join-Path "data" "qmt_trade_log.csv"));
+       EnsPlanDir   = $ENSDIR;
+       EnsAccount   = "67014907";
+       EnsLedger    = "D:\QMT_POOL\p16_ensemble_bridge\ens_trade_log.csv";
+       EnsHoldDates = (Join-Path $ENSDIR "g2_ens_hold_dates.json");
        Mirror       = $false }
 )
 
@@ -185,6 +192,11 @@ foreach ($i in $instances) {
         if ($i.ContainsKey("V13PlanDir") -and $i.V13PlanDir) {
             $routeArg += ' --v13-plan-dir "{0}" --v13-account {1}' -f $i.V13PlanDir, $i.V13Account
             if ($i.ContainsKey("V13Ledger") -and $i.V13Ledger) { $routeArg += ' --v13-ledger "{0}"' -f $i.V13Ledger }
+        }
+        if ($i.ContainsKey("EnsPlanDir") -and $i.EnsPlanDir) {
+            $routeArg += ' --ens-plan-dir "{0}" --ens-account {1}' -f $i.EnsPlanDir, $i.EnsAccount
+            if ($i.ContainsKey("EnsLedger") -and $i.EnsLedger) { $routeArg += ' --ens-ledger "{0}"' -f $i.EnsLedger }
+            if ($i.ContainsKey("EnsHoldDates") -and $i.EnsHoldDates) { $routeArg += ' --ens-hold-dates "{0}"' -f $i.EnsHoldDates }
         }
         $hubArgs = '--plan-dir "{0}" --account {1} --port {2}{3}{4}' -f `
             $i.PlanDir, $i.Account, $i.Port, $ledgerArg, $routeArg
