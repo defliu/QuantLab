@@ -6,6 +6,8 @@
   参数: 信号时点 09:50->09:31（ENS 换仓时点）/ deadline 09:58->09:39
         TOP_N 3->5（g2_ens_config）/ HOLD_DAYS 15->10（g2_ens_config）
         SIGNAL_ENABLED：按 ENS schema 关闭（G2 是沙箱直连口径，不能照抄）
+        ONE_SHOT_TOPUP_DATE：置空（G2 11-27 拍板的一次性补仓是 G2 专属资金动作，
+        ENS 是 5 只票、另一套池子，不能继承；与具体日期无关）
   备注: p16_g2_new/p16_g2_risk -> p16_ens_new/p16_ens_risk
         （2026-11-25 补：原清单完全没覆盖，生成的 ENS 会与 G2 抢认委托）
   回报: /report/g2sbx -> /report/ens、strategy=Project_16_g2 -> Project_16_ens
@@ -99,6 +101,26 @@ PREFIX_REPL = [("P16G2I", "P16ENSI"), ("P16G2", "P16ENS")]
 RESIDUAL_TOKENS = ("P16G2I", "P16G2", "g2_bridge", "G2_CODES", "ENS_HOLDS",
                    "p16_g2_", "g2sbx")
 
+# G2 的一次性补仓（ONE_SHOT_TOPUP_DATE）是 G2 专属资金动作：把 G2 那 3 只持仓补到等权。
+# ENS 是 5 只票、另一套池子，继承等于凭空加一次没人批过的补仓。与具体日期无关：
+# 无论 G2 源把日期设成哪一天，产物一律置空；DEADLINE 保留（仅作说明，不触发动作）。
+_ONE_SHOT_TOPUP_RE = re.compile(r'ONE_SHOT_TOPUP_DATE\s*=\s*"[^"]*"')
+_ONE_SHOT_TOPUP_OFF = 'ONE_SHOT_TOPUP_DATE = ""'
+
+
+def _disable_one_shot_topup(text):
+    """把 ENS 产物里的一次性补仓日期置空（无该常量则原样返回）。"""
+    return _ONE_SHOT_TOPUP_RE.sub(_ONE_SHOT_TOPUP_OFF, text)
+
+
+def _assert_one_shot_topup_off(text):
+    """写盘前兜底：ENS 不得继承 G2 的一次性补仓日期（G2 专属资金动作）。"""
+    topup = re.search(r'ONE_SHOT_TOPUP_DATE\s*=\s*"([^"]*)"', text)
+    if topup is not None and topup.group(1) != "":
+        raise SystemExit(
+            "[ENS] ONE_SHOT_TOPUP_DATE 必须为空串（ENS 不继承 G2 一次性补仓），实际为 %r"
+            % topup.group(1))
+
 
 def build(src):
     """把 G2 源码变换为 ENS 源码。返回 (产物文本, 未命中的替换项列表)。"""
@@ -110,6 +132,7 @@ def build(src):
         src = src.replace(old, new)
     for old, new in PREFIX_REPL:
         src = src.replace(old, new)
+    src = _disable_one_shot_topup(src)
     return src, miss
 
 
@@ -189,6 +212,10 @@ def main():
             print("[ENS][CHECK] 另：G2 源 SIGNAL_ENABLED=True（沙箱直连口径），"
                   "重生成须人工确认 ENS 信号口径；写盘会被口径闸拒绝（除非 --allow-signal-import）。")
         return 1
+
+    # 写盘前兜底：ENS 不得继承 G2 的一次性补仓日期（G2 专属资金动作）。
+    # --check 只读不触发；若兜底失效导致非空，必须中止，不能写盘。
+    _assert_one_shot_topup_off(ens_new)
 
     if blocked:
         raise SystemExit(
