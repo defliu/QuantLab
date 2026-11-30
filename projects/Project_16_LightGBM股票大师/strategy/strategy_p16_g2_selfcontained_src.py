@@ -2082,6 +2082,7 @@ def init(C):
               "疑似沙箱/接口异常，请重启客户端并确认交易账号登录成功后重载策略: %s" % traceback.format_exc())
     print("[P16G2I][BUILD] BUILD_TAG=%s account=%s mode=自闭环信号内产(零文件) bridge=%s" % (
         BUILD_TAG, ACCOUNT_ID, BRIDGE_DIR))
+    print("INIT BUILD_TAG=%s" % BUILD_TAG)
     # ★ 2026-11-10（T-20261110-001）口径自述行：产品名叫 selfcontained 不等于「信号+风控都在内置跑」。
     #   SIGNAL_ENABLED=False 时买卖信号不在内置产生；被动或无纳管持仓时内置风控也不评估。
     #   旁路报告/人工核对一律以本行 + HEART 的 signal= 字段为准，不得凭产品名推断口径。
