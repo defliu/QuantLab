@@ -19,7 +19,7 @@
 param(
     [switch]$Rehearsal
 )
-$py = "C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe"
+$py = "D:/venvs/p16_chain/Scripts/python.exe"
 $dir = "D:/QuantLab/projects/Project_16_LightGBM股票大师"
 $log = "$dir/data/schedules/qmt_nightly.log"
 $reportDir = "$dir/results/qmt_nightly"
@@ -104,6 +104,7 @@ $loopArgs = @(
     "$dir/qmt_nightly.py", "loop",
     "--build", "build_p16_g2_selfcontained.py",
     "--build-arg=--account", "--build-arg=70180771",
+    "--build-arg=--pool", "--build-arg=p16_g2_selfcontained_sbx",
     "--product", "build/strategy_p16_g2_selfcontained_70180771.py",
     "--model", "STRATEGY_P16_G2_SELFCONTAINED",
     "--qmt-dir", "D:\QMT交易端模拟",
