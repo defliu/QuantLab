@@ -152,49 +152,10 @@ try {
     switch ($Mode) {
         "daily" {
             Log "[盘后链路] 开始"
-            Run-Py "xtdata_update.py"
-            $incrRc = $LASTEXITCODE
-
-            # 交易日判断：meta.updated_at 是否为今天
-            $metaPath = Join-Path $proj "data_live\update_meta.json"
+            # miniQMT 已永久停服务（T-20261130-011）：不再调用 xtdata_update，避免每日无谓连接等待。
+            $incrRc = 0
             $fresh = $false
-            if (Test-Path $metaPath) {
-                $meta = Get-Content $metaPath -Raw | ConvertFrom-Json
-                $upd = [datetime]::Parse($meta.updated_at)
-                if ($upd.Date -eq (Get-Date).Date) { $fresh = $true }
-            }
-            if ($fresh) {
-                Log "今天增量更新成功，继续 merge + deploy"
-                $latest = (& $py "get_latest_incr_date.py" | Select-Object -Last 1).Trim()
-                Log "最新交易日: $latest"
-                if ($latest) {
-                    Run-Py "merge_live_features.py --date $latest"
-                    # ---- 每日刷新 v3 面板（2026-09-01 落地，T-20260901-001）：合并增量重建 v2 + 切片 v3 ----
-                    # 背景：此前面板只在周更重训(refresh_panel_v3)时更新，周中面板落后（如 9/1 仍用 8/28）。
-                    # 现在每天增量入库后刷新面板到最新交易日，次日 09:15 候选自动用最新数据；约 10 分钟。
-                    # 模型保持周更 promote（1 天增量分布差异可接受），verify 已放宽 ≤7 自然日差异不告警。
-                    Run-Py "refresh_panel_v3.py"
-                    if ($LASTEXITCODE -ne 0) {
-                        Log "!! [v3面板] refresh_panel_v3 失败（exit=$LASTEXITCODE）—— 若继续 deploy 将用旧面板打分，需核查"
-                    }
-                    # ---- 每日刷新 enh 面板（T-20260912-001）：33 特征慢变量（train_g2 / build_g2_daily 消费）----
-                    # 背景：enh 面板此前无 writer，冻结在 8/14，实盘行业动量/换手排名/事件特征停摆一月。
-                    Run-Py "refresh_panel_enh.py"
-                    if ($LASTEXITCODE -ne 0) {
-                        Log "!! [enh面板] refresh_panel_enh 失败，G2 慢变量沿用旧面板（asof 落后），需核查"
-                    }
-                    Run-Py "deploy_predict.py --model v3 --top-k 10"
-                    if ($LASTEXITCODE -ne 0) {
-                        Log "!! [候选] deploy_predict 失败（exit=$LASTEXITCODE）—— 次日 09:15 候选可能缺失"
-                    }
-                } else {
-                    Log "未能确定最新交易日，跳过 merge/deploy"
-                }
-            } else {
-                # T-20261130-004：xtdata 行情服务不可用时，旧文案把「更新失败」混成「非交易日」静默跳过。
-                # 现在显式记录 rc 与原因，并继续执行下方面板守卫（ensure_panel_current），不再静默。
-                Log "!! [增量] xtdata_update 未产出当日增量（exit=$incrRc）—— QMT xtquant 行情服务不可用/未启动，或非交易日已在上方拦截；本段不静默跳过，转由面板守卫兜底"
-            }
+            Log "[增量] miniQMT 已永久停服务，跳过 xtdata_update；由面板守卫与盘前 Tushare 链负责数据新鲜度"
 
             # ---- 面板守卫（T-20261130-004）：无论增量成败都执行，保证 16:30 段至少把面板对齐主库 ----
             # ensure_panel_current 幂等：面板 >= 主库最新日即 SKIP；落后才调 refresh_panel_v3 重建。
@@ -220,7 +181,7 @@ try {
             # ---- 盘后交易对账（P0，2026-08-27 加入）：本地成交记录 vs QMT 实测，异常告警 ----
             # 应对 8/24 超买 939万 / 7,600股未入账 / 601865 未成交误记等数据与风控事故；
             # 每次盘后核对持仓一致性 + 已实现盈亏 + 异常检测，不一致或异常时退出码非 0 并在日志告警。
-            Run-Py "reconcile_trades.py"
+            Run-Py "reconcile_trades.py --no-qmt"
             if ($LASTEXITCODE -ne 0) {
                 Log "!! [对账] 持仓不一致或成交记录异常，需人工核查（见 data/reconcile_<date>.md）"
             } else {

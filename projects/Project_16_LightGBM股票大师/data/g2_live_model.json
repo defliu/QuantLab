@@ -3,5 +3,5 @@
   "meta_path": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\features_v3_g2_strong_real_20260825.json",
   "trained_date": "20260825",
   "trees": 1964,
-  "note": "2026-10-23 人工回退（诚哥拍板）：10-19 promote 的 20261019_1327t 生产模型在纸面前向持续劣化（n=72 日均超额 -0.099%/日，10-21 自动降级闸冻结），同 harness 对照年化 +44.04%（回撤 -38.93%）vs 20260825 旧模型 +113.56%（回撤 -16.95%）。回退旧指针并 --unfreeze G2 重新累积纸面前向样本。旧指针备份 g2_live_model.json.bak_before_rollback_20261023_1231。trees/test_ic 等指标沿用以 20260825 训练产物为准（见 data/features_v3_g2_strong_real_20260825.json）。"
+  "note": "2026-10-23 人工回退（诚哥拍板）：10-19 promote 的 20261019_1327t 生产模型在纸面前向持续劣化（n=72 日均超额 -0.099%/日，10-21 自动降级闸冻结），同 harness 对照年化 +44.04%（回撤 -38.93%）vs 20260825 旧模型 +113.56%（回撤 -16.95%）。回退旧指针并 --unfreeze G2 重新累积纸面前向样本。旧指针备份 g2_live_model.json.bak_before_rollback_20261023_1231。trees/test_ic 等指标沿用以 20260825 训练产物为准（见 data/features_v3_g2_strong_real_20260825.json）。 2026-11-30 人工回退（诚哥拍板）：20261109_1800t 观察期 15 交易日 / 5 笔纸面前向均值 -0.1910 vs 基线 +0.0060，深度劣化 0.1971，连续 3/3 日触发 G4；回退 20260825_1964t 并清除 trial，旧指针备份 data/g2_live_model.json.bak_pre_rollback_20261130_2050。"
 }

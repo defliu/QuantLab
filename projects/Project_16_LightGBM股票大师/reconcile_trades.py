@@ -117,7 +117,7 @@ def query_qmt_positions():
         trader.stop()
 
 
-def detect_anomalies(rows):
+def detect_anomalies(rows, return_warnings=False):
     """检测成交记录异常，返回异常列表 [(code, 描述)]。覆盖：
 
     1) 卖出量 > 买入量（未成交单误记 / 重复记录 / 漏记买入）
@@ -127,6 +127,9 @@ def detect_anomalies(rows):
     零价 SELL 的语义（T-20261002-001 项2）：成交真实 → 必须扣减 FIFO 持仓；
     成交价未知 → 该笔不计已实现盈亏，故盈亏口径「缺」这一笔，属可回补的账务缺口。
     修复前只给代码级汇总（「N 只出现 price=0 卖出」），无法定位到笔、也无法回补。
+
+    return_warnings=True 时返回 (issues, warnings)：接管前遗留旧仓的零价卖出
+    属非策略口径、不可回补，归入 warnings，不阻塞 daily 退出码。
     """
     bought, sold = defaultdict(int), defaultdict(int)
     price0_detail = []          # 策略持仓的零价卖出逐笔明细
@@ -183,6 +186,7 @@ def detect_anomalies(rows):
                 })
 
     issues = []
+    warnings = []
     for code in sorted(set(bought.keys())):  # 只查策略买过的代码
         b, s = bought.get(code, 0), sold.get(code, 0)
         if s > b:
@@ -209,10 +213,12 @@ def detect_anomalies(rows):
         ))
 
     if legacy_price0:
-        issues.append(("汇总", "接管前遗留旧仓零价卖出 {n} 只（非策略口径，"
-                                "不计入已实现盈亏，供人工核对）".format(
-                                    n=len(legacy_price0))))
-    return issues
+        warnings.append(("汇总", "接管前遗留旧仓零价卖出 {n} 只（非策略口径，"
+                                  "不计入已实现盈亏，供人工核对）".format(
+                                      n=len(legacy_price0))))
+    if return_warnings:
+        return issues, warnings
+    return issues + warnings
 
 
 def main():
@@ -223,7 +229,7 @@ def main():
     rows = load_rows()
     pos_log, realized = derive_positions(rows)                       # 全账户口径（含超买，供持仓对账）
     _, realized_real = derive_positions(rows, exclude=EXCLUDE_CODES)  # 策略真实口径（剔除超买）
-    issues = detect_anomalies(rows)
+    issues, warnings = detect_anomalies(rows, return_warnings=True)
     report = []
     report.append(f"# 交易对账报告 · {time.strftime('%Y-%m-%d %H:%M:%S')}")
     report.append("")
@@ -238,6 +244,11 @@ def main():
     else:
         report.append("- 无异常")
     report.append("")
+    if warnings:
+        report.append("## 非阻塞告警")
+        for code, desc in warnings:
+            report.append(f"- [信息] {code}: {desc}")
+        report.append("")
     report.append("## 持仓对账（本地日志推导 vs QMT 实测 volume）")
     fail = 0
     if not args.no_qmt:
