@@ -1,0 +1,61 @@
+{
+  "_comment": "死代码静态扫描存量基线（2026-11-30 立）。匹配键 = (path, kind, key)，不含行号：行号随编辑漂移会误杀新增命中。path 相对 D:/QuantLab，正斜杠。只压制登记条目，未登记命中照常 rc=1。新增条目必须先复核再登记；条目失效由扫描器反向校验提示，不影响退出码。",
+  "entries": [
+    {
+      "path": "projects/Project_16_LightGBM股票大师/versions/G2-V1.0_20260908/deploy_predict_g2.py",
+      "kind": "P1",
+      "key": "main_net",
+      "expected_hits": 1,
+      "reason": "versions/ 历史存档（G2-V1.0 首发副本），只读证据链，回滚时才复制复活；本次不清理存档，登记基线避免周扫常红。",
+      "registered": "2026-11-30"
+    },
+    {
+      "path": "projects/Project_16_LightGBM股票大师/versions/G2-V1.0_20260908/deploy_predict_g2.py",
+      "kind": "P1",
+      "key": "industry_pct",
+      "expected_hits": 1,
+      "reason": "versions/ 历史存档（G2-V1.0 首发副本），只读证据链，回滚时才复制复活；本次不清理存档，登记基线避免周扫常红。",
+      "registered": "2026-11-30"
+    },
+    {
+      "path": "projects/Project_16_LightGBM股票大师/versions/V20260909_融合验证/deploy_predict_g2.py",
+      "kind": "P1",
+      "key": "main_net",
+      "expected_hits": 3,
+      "reason": "versions/ 历史存档（20260909 融合验证副本），三处预处理块（pre/ab_pre/en_pool）同源死代码；只读证据链，不清理存档。",
+      "registered": "2026-11-30"
+    },
+    {
+      "path": "projects/Project_16_LightGBM股票大师/versions/V20260909_融合验证/deploy_predict_g2.py",
+      "kind": "P1",
+      "key": "industry_pct",
+      "expected_hits": 3,
+      "reason": "versions/ 历史存档（20260909 融合验证副本），三处预处理块（pre/ab_pre/en_pool）同源死代码；只读证据链，不清理存档。",
+      "registered": "2026-11-30"
+    },
+    {
+      "path": "projects/Project_16_LightGBM股票大师/versions/V20260909_门禁升级_纸面AB/deploy_predict_g2.py",
+      "kind": "P1",
+      "key": "main_net",
+      "expected_hits": 2,
+      "reason": "versions/ 历史存档（20260909 门禁升级/纸面AB 副本），两处预处理块同源死代码；只读证据链，不清理存档。",
+      "registered": "2026-11-30"
+    },
+    {
+      "path": "projects/Project_16_LightGBM股票大师/versions/V20260909_门禁升级_纸面AB/deploy_predict_g2.py",
+      "kind": "P1",
+      "key": "industry_pct",
+      "expected_hits": 2,
+      "reason": "versions/ 历史存档（20260909 门禁升级/纸面AB 副本），两处预处理块同源死代码；只读证据链，不清理存档。",
+      "registered": "2026-11-30"
+    },
+    {
+      "path": "broker/qmt_builder.py",
+      "kind": "P2",
+      "key": "order_id",
+      "expected_hits": 3,
+      "reason": "mfic 策略模板字符串里的 if order_id: 真值判断（L204 止损卖出 / L332 调仓卖出 / L357 买入）；改模板属存量清理任务，本次只登记基线。生成物 strategy_mfic.py 是 P01 生产策略，清理前需独立验证。",
+      "registered": "2026-11-30"
+    }
+  ]
+}
