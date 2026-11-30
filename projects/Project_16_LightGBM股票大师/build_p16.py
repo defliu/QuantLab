@@ -225,9 +225,12 @@ def _invoke(cfg, mod, args, tag, out, dry_run_effective):
         refresh = args.refresh_snapshot
         if refresh is None:
             refresh = not dry_run_effective
+        # issue #13：仅 G2 全内置版要求 HOLD_DATES 非空（空账本会让存量持仓变孤儿）。
+        # 其他 target 的 kind 不是 selfcontained，不走此分支，不受影响。
         mod.build(account=args.account or DEFAULT_ACCOUNT,
                   refresh_snapshot=refresh, pool=args.pool,
-                  build_tag=tag, out_path=out)
+                  build_tag=tag, out_path=out,
+                  require_hold_dates=not getattr(args, "allow_empty_hold_dates", False))
         return
     if kind == "exec":
         mod.build(dry_run=dry_run_effective, account=args.account,
@@ -255,6 +258,8 @@ def main(argv=None):
     ap.add_argument("--no-refresh-snapshot", dest="refresh_snapshot", action="store_false",
                     help="跳过快照刷新（仅离线复现）")
     ap.add_argument("--dry-run", action="store_true", help="只校验，不落 build/")
+    ap.add_argument("--allow-empty-hold-dates", action="store_true",
+                    help="允许 g2-selfcontained HOLD_DATES 空映射（仅确认账户确实空仓时使用）")
     ap.add_argument("--no-clean", dest="clean", action="store_false", default=True,
                     help="构建后不清理旧 tagged 产物")
     ap.add_argument("--keep", type=int, default=3, help="每个 stem 保留最新份数（默认 3）")
