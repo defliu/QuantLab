@@ -50,11 +50,15 @@ SCHEMA = "p16.signal.v1"
 #   /signal/g2       → G2 主号
 #   /signal/g2sbx    → G2 沙箱
 #   /signal/v13      → V1.3
+#   /signal/ens      → ENS 融合桥（2026-11-30 补；成交回报走 /report/ens）
 # 旧路径 /signal 保留为兼容别名（默认 g2）。
+# 每条路由的成交回报独立落账本：/report/ens 只写 ENS 账本 + ENS hold_dates，
+# 与 /report/g2sbx 完全分离（同账号并存时靠路由隔离，hub 本身不解析 remark）。
 ROUTES = {
     "g2": "rebalance_g2_%s.plan.json",
     "g2sbx": None,          # 由 --sbx-plan-dir 决定
     "v13": "rebalance_v13_%s.plan.json",
+    "ens": "rebalance_g2_ens_%s.json",   # ENS 产物前缀是 g2_ens，不是 ens
 }
 
 # 成交回写账本的列定义（两套账本列序不同，必须按样式落）
@@ -355,7 +359,10 @@ class _State(object):
         self.lock = threading.Lock()
         self.cache = {}            # key -> (plan_path, mtime, envelope)
         self.last_error = ""
-        # key -> (plan_dir, account_id, strategy_prefix, ledger, ledger_style, hold_dates)
+        # key -> (plan_dir, account_id, strategy_prefix, ledger, ledger_style,
+        #         hold_dates[, plan_file_prefix])
+        # 第 7 位可选：计划文件名前缀。ENS 的产物是 rebalance_g2_ens_<date>.json，
+        # 与策略前缀 "ens" 不同；旧三条路由保持 6 元组，缺省等于 strategy_prefix。
         self.routes = {}
         if getattr(args, "plan_dir", None):
             self.routes["g2"] = (args.plan_dir, args.account, "g2",
@@ -368,29 +375,52 @@ class _State(object):
         if getattr(args, "v13_plan_dir", None):
             self.routes["v13"] = (args.v13_plan_dir, args.v13_account, "v13",
                                   getattr(args, "v13_ledger", "") or "", "v13", "")
+        if getattr(args, "ens_plan_dir", ""):
+            # ENS 融合桥：独立路由 + 独立账本 + 独立 hold_dates。ENS 与 G2 沙箱
+            # 若同账号，只有路由（以及执行壳的 remark 前缀）能把两者分开；
+            # hub 绝不把未注册 key 的回报回退写进 G2 账本。
+            self.routes["ens"] = (
+                args.ens_plan_dir,
+                getattr(args, "ens_account", "") or "67014907",
+                "ens",
+                getattr(args, "ens_ledger", "") or "",
+                "g2",
+                getattr(args, "ens_hold_dates", "") or "",
+                "g2_ens",
+            )
         if not self.routes:
             self.routes["g2"] = (args.plan_dir, args.account, "g2",
                                  getattr(args, "ledger", "") or "", getattr(args, "ledger_style", "g2"),
                                  getattr(args, "hold_dates", "") or "")
 
     def _route(self, key):
-        return self.routes.get(key) or self.routes.get("g2") or ("", "", "g2", "", "g2", "")
+        """返回 7 元路由；未注册 key 绝不回退到 g2 账本（防串写别人账本）。"""
+        route = self.routes.get(key)
+        if route is None:
+            return ("", "", str(key), "", "g2", "", str(key))
+        route = tuple(route)
+        if len(route) < 7:
+            route = route + ("",) * (7 - len(route))
+        return route
 
     def resolve_plan_path(self, key="g2"):
-        plan_dir, _acct, prefix, _led, _style, _hd = self._route(key)
+        route = self._route(key)
+        plan_dir, prefix = route[0], route[2]
+        file_prefix = route[6] or prefix
         a = self.args
         if getattr(a, "plan", "") and key == "g2":
             return a.plan
         date = _today()
         # 优先 .plan.json（09:40/09:45 纯脚本任务产出，不下单）；没有才回退 live 产物
-        plan_only = os.path.join(plan_dir, "rebalance_%s_%s.plan.json" % (prefix, date))
+        plan_only = os.path.join(plan_dir, "rebalance_%s_%s.plan.json" % (file_prefix, date))
         if os.path.exists(plan_only):
             return plan_only
-        return os.path.join(plan_dir, "rebalance_%s_%s.json" % (prefix, date))
+        return os.path.join(plan_dir, "rebalance_%s_%s.json" % (file_prefix, date))
 
     def current(self, key="g2"):
         """返回 (envelope|None, reason)。按 mtime 缓存，避免每 3 秒重算哈希。"""
-        plan_dir, acct, prefix, _led, _style, _hd = self._route(key)
+        route = self._route(key)
+        plan_dir, acct, prefix = route[0], route[1], route[2]
         path = self.resolve_plan_path(key)
         try:
             mtime = os.path.getmtime(path)
@@ -473,7 +503,7 @@ def make_handler(state):
             except Exception as e:
                 self._send(400, {"ok": False, "reason": "bad_json:%s" % str(e)[:60]})
                 return
-            _pd, route_acct, _pfx, ledger, style, hold_dates = state._route(key)
+            _pd, route_acct, _pfx, ledger, style, hold_dates = state._route(key)[:6]
             fills = body.get("fills") or []
             acct = body.get("account_id") or route_acct
             if str(acct) != str(route_acct):
@@ -521,6 +551,15 @@ def main():
     ap.add_argument("--v13-plan-dir", default="", help="V1.3 计划目录（/signal/v13）")
     ap.add_argument("--v13-account", default="67014907", help="V1.3 账号")
     ap.add_argument("--v13-ledger", default="", help="V1.3 账本")
+    # ENS 融合桥（2026-11-30）：独立账本/建仓日，默认账号取 schema ens profile。
+    # 若生产实际绑定别的账号（如沙箱 70180771），只改 --ens-account 一处。
+    ap.add_argument("--ens-plan-dir", default="", help="ENS 计划目录（/signal/ens、/report/ens）")
+    ap.add_argument("--ens-account", default="67014907",
+                    help="ENS 账号（schema ens profile 权威值 67014907）")
+    ap.add_argument("--ens-ledger", default="",
+                    help="ENS 账本 CSV（D:\\QMT_POOL\\p16_ensemble_bridge\\ens_trade_log.csv）")
+    ap.add_argument("--ens-hold-dates", default="",
+                    help="ENS 建仓日 JSON（data/rebalance_g2_ens/g2_ens_hold_dates.json）")
     ap.add_argument("--allow-stale-date", action="store_true",
                     help="允许发布非当天计划（仅调试；生产必须关闭）")
     args = ap.parse_args()
