@@ -36,21 +36,30 @@ $stamp = Get-Date -Format "yyyyMMdd_HHmmss_fff"
 $log = Join-Path $logDir "rebalance_daily_guard_$stamp.log"
 function Log($m) { $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $m"; Write-Host $line; Add-Content -Path $log -Value $line -Encoding UTF8 }
 
-# ---- Python（rebalance_daily 需 xtquant，用 miniqmt venv 优先；回退 TRAE SOLO python）----
-$miniqmtPy = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"
-$FALLBACK_PY = "C:\Users\Administrator\AppData\Roaming\TRAE SOLO CN\ModularData\ai-agent\vm\tools\python\python.exe"
+# ---- Python（T-20261130-004：workbuddy miniqmt venv 已于 11-28 被删，统一到 p16_chain）----
+# rebalance_daily.py 通过 qmt_config.XTPACK（QMT 客户端自带 xtquant，cp311 pyd）非侵入导入，
+# 不向 venv 安装、不改交易版 QMT；xtquant 服务不可用时 load_positions_qmt 自动回落成交记录。
+$PRIMARY_PY = "D:\venvs\p16_chain\Scripts\python.exe"
+$FALLBACK_PY = "D:\Python311\python.exe"
 $py = $null
-if (Test-Path $miniqmtPy) { $py = $miniqmtPy }
+if (Test-Path $PRIMARY_PY) { $py = $PRIMARY_PY }
 elseif (Test-Path $FALLBACK_PY) { $py = $FALLBACK_PY }
-if (-not $py) { Log "!! 未找到 Python（miniqmt / TRAE SOLO），兜底任务无法运行"; exit 1 }
+if (-not $py) { Log "!! 未找到 Python（p16_chain / Python311），兜底任务无法运行"; exit 1 }
 Log "使用 Python: $py"
 
 if (-not $Date) { $Date = Get-Date -Format "yyyyMMdd" }
 $datePrefix = $Date.Substring(0,4) + "-" + $Date.Substring(4,2) + "-" + $Date.Substring(6,2)
 Push-Location $proj
 try {
-    & $py "is_trade_day.py" --json *> $null
-    if ($LASTEXITCODE -ne 0) { Log "非 A 股交易日，跳过 [$Date]"; exit 0 }
+    # T-20261130-004：只认 is_trade_day.py 正常返回的 JSON；脚本异常（rc=1 但无输出）不得伪装成非交易日
+    $tdJson = (& $py "is_trade_day.py" --json 2>&1 | Select-Object -Last 1)
+    $tdRc = $LASTEXITCODE
+    $isTd = $false
+    if ($tdRc -eq 0) {
+        try { $isTd = [bool](($tdJson | ConvertFrom-Json).is_trade_day) } catch { $isTd = $false }
+    }
+    if ($tdRc -eq 1 -and -not $isTd) { Log "非 A 股交易日，跳过 [$Date]（$tdJson）"; exit 0 }
+    if ($tdRc -ne 0 -or -not $isTd) { Log "!! 交易日判定失败 rc=$tdRc（$tdJson）—— 不当作非交易日，报错退出"; exit 2 }
     Log "确认 A 股交易日，检查 09:45 换仓是否已执行 [$Date]"
 
     # ---- 执行壳接管闸（2026-10-29）----

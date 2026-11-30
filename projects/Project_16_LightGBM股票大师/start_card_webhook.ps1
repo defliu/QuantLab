@@ -19,7 +19,7 @@ if (Test-Path $pidFile) {
 }
 
 # pick python (std-lib only for card_webhook; prefer bundled known-good, skip WindowsApps stub)
-$py = "C:\Users\Administrator\AppData\Roaming\TRAE SOLO CN\ModularData\ai-agent\vm\tools\python\python.exe"
+$py = "D:\venvs\p16_chain\Scripts\python.exe"
 if (-not (Test-Path $py)) {
     $py = (Get-Command python -ErrorAction SilentlyContinue).Source
     if ($py -like "*WindowsApps*") { $py = $null }

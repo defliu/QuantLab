@@ -39,10 +39,21 @@ def main():
     ap.add_argument("--start", default=None, help="增量起始日期(YYYY-MM-DD)，默认主库最后交易日+1")
     ap.add_argument("--end", default=None, help="增量结束日期，默认今天")
     ap.add_argument("--limit", type=int, default=0, help="仅前N只股票(调试)")
+    ap.add_argument("--dry-run", action="store_true", help="只校验 xtquant 导入与区间/股票数，不下载不写文件")
     args = ap.parse_args()
     os.makedirs(LIVE_DIR, exist_ok=True)
 
-    from xtquant import xtdata
+    # 2026-11-30（T-20261130-004）：xtquant 服务不可用时必须显式失败（rc=3），
+    # 不能把 ImportError/连接异常混成「非交易日」静默跳过。qmt_config.XTPACK 指向
+    # QMT 客户端自带 xtquant（非侵入接入，不改交易版安装）。
+    if not os.path.isdir(C.XTPACK):
+        print("[XTDATA][IMPORT-FAIL] XTPACK 不存在: %s" % C.XTPACK)
+        return 3
+    try:
+        from xtquant import xtdata
+    except Exception as e:
+        print("[XTDATA][IMPORT-FAIL] 无法导入 xtquant（XTPACK=%s）: %r" % (C.XTPACK, e))
+        return 3
 
     # 主库最后日期
     main_df = DC.read_main_daily(columns=[])
@@ -57,7 +68,21 @@ def main():
     codes = list(dict.fromkeys(main_df.index.get_level_values("ts_code").astype(str).tolist()))
     if args.limit:
         codes = codes[: args.limit]
-    print(f"[2/4] 股票数: {len(codes)}，先 download_history_data 下载区间 ...")
+    if args.dry_run:
+        print("[DRY-RUN] xtquant 导入 OK（XTPACK=%s）| 区间 %s ~ %s | 股票数 %d | 未下载、未写文件"
+              % (C.XTPACK, start_s, end_s, len(codes)))
+        return 0
+
+    # T-20261130-004：连接预检——行情服务不可用时 download_history_data 会逐票阻塞
+    # （5863 只可拖数十分钟），必须先探活再进入下载循环。
+    print("[2/4] 行情服务连接预检 ...")
+    try:
+        xtdata.get_market_data_ex([], codes[:1], period="1d", count=1, dividend_type="none")
+    except Exception as e:
+        print("[XTDATA][SERVICE-UNAVAILABLE] 行情服务连接预检失败（QMT 极简版/投研版未启动，"
+              "或 2.1.33 客户端已不再提供 XtMiniQmt）：%r" % (e,))
+        return 3
+    print(f"[2b/4] 股票数: {len(codes)}，先 download_history_data 下载区间 ...")
 
     # 关键：xtdata 本地缓存可能落后，必须先按区间下载，再 get_market_data_ex 才能读到
     n_dl = 0
@@ -72,11 +97,16 @@ def main():
     print(f"    下载完成 {n_dl}/{len(codes)}")
 
     print("[3/4] xtdata 读取增量日线 ...")
-    data = xtdata.get_market_data_ex(
-        [], codes, period="1d",
-        start_time=start_s, end_time=end_s,
-        dividend_type="none",
-    )
+    try:
+        data = xtdata.get_market_data_ex(
+            [], codes, period="1d",
+            start_time=start_s, end_time=end_s,
+            dividend_type="none",
+        )
+    except Exception as e:
+        print("[XTDATA][SERVICE-UNAVAILABLE] 无法连接行情服务（QMT 极简版/投研版未启动，"
+              "或 2.1.33 客户端已不再提供 XtMiniQmt）：%r" % (e,))
+        return 3
     frames = []
     for code, df in data.items():
         if df is None or len(df) == 0:
@@ -121,4 +151,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

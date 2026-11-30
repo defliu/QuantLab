@@ -19,8 +19,8 @@ $log = Join-Path $logDir "heartbeat_alarm_$stamp.log"
 # 且因 $py 已被赋值，下方 Get-Command python 分支永不触发，心跳告警静默失效。
 # 修正：候选（miniqmt venv 首选 → PATH python → FALLBACK_PY）逐个做真实可执行测试，
 # 测过才采用；全测不过才 exit 1。
-$MINIQMT_PY = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"
-$FALLBACK_PY = "C:\Users\Administrator\AppData\Roaming\TRAE SOLO CN\ModularData\ai-agent\vm\tools\python\python.exe"
+$MINIQMT_PY = "D:\venvs\p16_chain\Scripts\python.exe"
+$FALLBACK_PY = "D:\venvs\p16_chain\Scripts\python.exe"
 $py = $null
 $cands = @()
 if (Test-Path $MINIQMT_PY) { $cands += $MINIQMT_PY }

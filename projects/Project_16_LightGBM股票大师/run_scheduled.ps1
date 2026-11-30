@@ -129,12 +129,21 @@ function Run-Py($argsStr) {
 Push-Location $proj
 try {
     # ---- A股交易日判断（锁死交易时间：周末/法定节假日不执行任何模式）----
-    & $py "is_trade_day.py" --json *> $null
-    $tradeDay = ($LASTEXITCODE -eq 0)
-    if (-not $tradeDay) {
-        $tdReason = (& $py "is_trade_day.py" | Select-Object -Last 1)
-        Log "非 A 股交易日，跳过 [$Mode]（$tdReason）"
+    # T-20261130-004：旧实现把「is_trade_day.py 任何非 0 退出」都当非交易日静默 exit 0；
+    # Python 异常同样返回 1，会伪装成休市。现在只认 rc=1 且 JSON 明确 is_trade_day=false。
+    $tdJson = (& $py "is_trade_day.py" --json 2>&1 | Select-Object -Last 1)
+    $tdRc = $LASTEXITCODE
+    $isTd = $false
+    if ($tdRc -eq 0) {
+        try { $isTd = [bool](($tdJson | ConvertFrom-Json).is_trade_day) } catch { $isTd = $false }
+    }
+    if ($tdRc -eq 1 -and -not $isTd) {
+        Log "非 A 股交易日，跳过 [$Mode]（$tdJson）"
         exit 0
+    }
+    if ($tdRc -ne 0 -or -not $isTd) {
+        Log "!! 交易日判定失败 rc=$tdRc（$tdJson）—— 不当作非交易日，报错退出"
+        exit 2
     }
     Log "确认 A 股交易日，执行 [$Mode]"
     # ---- 确保飞书卡片回调服务存活（长驻守护；未运行则拉起，已运行则跳过）----
@@ -144,6 +153,7 @@ try {
         "daily" {
             Log "[盘后链路] 开始"
             Run-Py "xtdata_update.py"
+            $incrRc = $LASTEXITCODE
 
             # 交易日判断：meta.updated_at 是否为今天
             $metaPath = Join-Path $proj "data_live\update_meta.json"
@@ -181,7 +191,31 @@ try {
                     Log "未能确定最新交易日，跳过 merge/deploy"
                 }
             } else {
-                Log "今天无增量更新（非交易日或更新失败），跳过 merge/deploy"
+                # T-20261130-004：xtdata 行情服务不可用时，旧文案把「更新失败」混成「非交易日」静默跳过。
+                # 现在显式记录 rc 与原因，并继续执行下方面板守卫（ensure_panel_current），不再静默。
+                Log "!! [增量] xtdata_update 未产出当日增量（exit=$incrRc）—— QMT xtquant 行情服务不可用/未启动，或非交易日已在上方拦截；本段不静默跳过，转由面板守卫兜底"
+            }
+
+            # ---- 面板守卫（T-20261130-004）：无论增量成败都执行，保证 16:30 段至少把面板对齐主库 ----
+            # ensure_panel_current 幂等：面板 >= 主库最新日即 SKIP；落后才调 refresh_panel_v3 重建。
+            Run-Py "ensure_panel_current.py"
+            if ($LASTEXITCODE -ne 0) {
+                Log "!! [面板守卫] ensure_panel_current 失败（exit=$LASTEXITCODE）—— 面板可能落后主库，需核查"
+            } else {
+                Log "[面板守卫] ensure_panel_current 完成（已对齐主库或无需重建，详见上方 [PANEL] 行）"
+            }
+            if (-not $fresh) {
+                $panelPath = Join-Path $proj "data\feature_panel_v3.parquet"
+                $panelDate = (& $py -c "import pandas as pd; d=pd.read_parquet(r'$panelPath', columns=['trade_date']); print(pd.Timestamp(d['trade_date'].max()).strftime('%Y%m%d'))" 2>$null | Select-Object -Last 1)
+                if ($panelDate -and $panelDate.Trim() -eq (Get-Date -Format 'yyyyMMdd')) {
+                    Log "[候选] 面板已到今日（$panelDate），补跑 deploy_predict"
+                    Run-Py "deploy_predict.py --model v3 --top-k 10"
+                    if ($LASTEXITCODE -ne 0) {
+                        Log "!! [候选] deploy_predict 失败（exit=$LASTEXITCODE）—— 次日候选可能缺失"
+                    }
+                } else {
+                    Log "!! [候选] 面板最新日=$panelDate 未到今日，跳过 deploy_predict（20:20 FinalList 会 ensure+build 兜底）"
+                }
             }
             # ---- 盘后交易对账（P0，2026-08-27 加入）：本地成交记录 vs QMT 实测，异常告警 ----
             # 应对 8/24 超买 939万 / 7,600股未入账 / 601865 未成交误记等数据与风控事故；
