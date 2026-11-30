@@ -1,0 +1,55 @@
+# coding=utf-8
+"""ENS 自闭环订单状态机回归（默认门禁包装）。
+
+源用例：projects/Project_16_LightGBM股票大师/research/tests/test_ens_state_machine.py
+与 G2 同构，桥目录常量改指 pytest 临时目录，确保不读写 D:/QMT_POOL。
+"""
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = (
+    ROOT
+    / "projects"
+    / "Project_16_LightGBM股票大师"
+    / "research"
+    / "tests"
+    / "test_ens_state_machine.py"
+)
+
+
+def _load_source():
+    spec = importlib.util.spec_from_file_location("p16_ens_sm_gate", SOURCE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+MOD = _load_source()
+CASES = sorted(
+    name
+    for name, value in vars(MOD).items()
+    if name.startswith("test_") and callable(value)
+)
+
+
+@pytest.fixture(scope="module")
+def harness(tmp_path_factory):
+    mod = _load_source()
+    m = mod.load()
+    bridge = tmp_path_factory.mktemp("ens_bridge")
+    m.g["BRIDGE_DIR"] = str(bridge)
+    m.g["CMD_DIR"] = str(bridge / "cmd")
+    m.g["STATE_DIR"] = str(bridge / "state")
+    return mod, m
+
+
+@pytest.mark.parametrize("case_name", CASES)
+def test_ens_state_machine_case(harness, case_name):
+    mod, m = harness
+    before = len(mod.FAIL)
+    getattr(mod, case_name)(m)
+    failures = mod.FAIL[before:]
+    assert not failures, "%s: %s" % (case_name, " | ".join(failures))
