@@ -162,7 +162,11 @@ $attempts = 0
 if (Test-Path $cntFile) { [void]([int]::TryParse((Get-Content $cntFile -Raw).Trim(), [ref]$attempts)) }
 if ($attempts -ge 6 -and -not $Force) {
     Write-Log ("SKIP 当日已补跑 {0} 次仍未 PASS，停手待人工（读 {1} 尾部 + results\qmt_nightly\latest.json）" -f $attempts, $log)
-    Push-Card "[QMT] 夜间闭环补跑 6 次仍未 PASS" ("当日已补跑 {0} 次仍没拿到 deploy=PASS 的报告，任务已停手（不再重启沙箱）。`n请先读 data\schedules\qmt_nightly_retry.log 尾部 + results\qmt_nightly\latest.json 的 deploy.result：`n  - 若 rc=4 且探针判已登录 ⇒ 部署侧新问题（模型未注册 / 产物非法）；`n  - 若一直 WAIT 未登录 ⇒ 券商柜台仍未恢复，属外部问题。`n人工排障可加 -Force 越过时段闸与次数上限；临时停用请建 data\schedules\qmt_retry_off。" -f $attempts) "error"
+    $giveupMark = Join-Path $sched ("qmt_nightly_giveup_{0}.mark" -f $today)
+    if (!(Test-Path $giveupMark)) {
+        Set-Content -Path $giveupMark -Value (Get-Date -Format "yyyy-MM-dd HH:mm:ss") -Encoding UTF8
+        Push-Card "[QMT] 夜间闭环补跑 6 次仍未 PASS" ("当日已补跑 {0} 次仍没拿到 deploy=PASS 的报告，任务已停手（不再重启沙箱）。`n请先读 data\schedules\qmt_nightly_retry.log 尾部 + results\qmt_nightly\latest.json 的 deploy.result：`n  - 若 rc=4 且探针判已登录 ⇒ 部署侧新问题（模型未注册 / 产物非法）；`n  - 若一直 WAIT 未登录 ⇒ 券商柜台仍未恢复，属外部问题。`n人工排障可加 -Force 越过时段闸与次数上限；临时停用请建 data\schedules\qmt_retry_off。" -f $attempts) "error"
+    }
     exit 0
 }
 
