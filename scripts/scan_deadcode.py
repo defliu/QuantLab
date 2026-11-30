@@ -14,8 +14,17 @@
   python scan_deadcode.py                  # 扫描默认路径（P16 实盘链路 + broker + data/schedules + versions 存档）
   python scan_deadcode.py --paths a.py b/  # 指定文件或目录
   python scan_deadcode.py --out report.md  # 同时落报告
+  python scan_deadcode.py --no-baseline    # 忽略存量基线，按原样全量报告（人工复核用）
 
-退出码：0=无 P1/P2 命中；1=有 P1/P2 命中（任一）。
+存量基线（config/deadcode_baseline.json，2026-11-30 立）：
+  只压制已登记的 (path, kind, key) 命中，不按文件整体豁免；匹配键不含行号（行号会随编辑漂移）。
+  命中落在基线内 → 归入「已登记基线（不计数）」段，不参与退出码；
+  命中不在基线内 → 照常计入「新增命中」，退出码 1。
+  同一键压制条数上限 = 该条 expected_hits，超出的多算新增命中（防止新增命中被基线吞掉）。
+  全量扫描时反向校验：基线里有、但本次没扫到（或命中数下降）的条目单列「基线已失效」提示，不影响退出码。
+  --paths 指定扫描时不跑反向校验（只扫局部，未覆盖基线属正常）。
+
+退出码：0=无新增 P1/P2 命中；1=有新增 P1/P2 命中（任一）。
         ast.parse 失败的文件不静默丢弃、也不计入退出码，单独列在「SYNTAX 解析失败」段，
         便于人工判断（例如 _deploy_bak 下把非 Python 内容存成 .py 的快照）。
 
@@ -25,19 +34,24 @@
 """
 import argparse
 import ast
+import json
 import os
 import re
 import sys
 
+# ---- 仓库根与存量基线（按脚本位置推导，worktree / 主工作区都指向自己的 config/）----
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASELINE_PATH = os.path.join(REPO_ROOT, "config", "deadcode_baseline.json")
+
 # ---- 默认扫描路径：P16 实盘链路 + broker + data/schedules + versions 存档 ----
-P16 = r"D:\QuantLab\projects\Project_16_LightGBM股票大师"
+P16 = os.path.join(REPO_ROOT, "projects", "Project_16_LightGBM股票大师")
 DEFAULT_PATHS = [
     P16,  # deploy_predict_g2 / deploy_predict / scorecard_real / build_g2_daily /
           # rebalance_g2 / rebalance_ens / rebalance_daily / g2_realtime /
           # position_filter / merge_live_features / paper_forward* / refresh_panel_v3
-    r"D:\QuantLab\broker\qmt_builder.py",
-    r"D:\QuantLab\broker\qmt_order.py",
-    r"D:\QuantLab\data\schedules",
+    os.path.join(REPO_ROOT, "broker", "qmt_builder.py"),
+    os.path.join(REPO_ROOT, "broker", "qmt_order.py"),
+    os.path.join(REPO_ROOT, "data", "schedules"),
     os.path.join(P16, "versions"),  # 存档副本（回滚/复制即复活的死代码）
 ]
 
@@ -270,23 +284,112 @@ def scan_file(path):
     return p1, p2, []
 
 
+def _norm_rel(path):
+    """命中路径统一成相对仓库根的正斜杠形式，作为基线匹配键（不含行号）。"""
+    ap = os.path.abspath(path)
+    try:
+        rel = os.path.relpath(ap, REPO_ROOT)
+    except ValueError:
+        rel = ap
+    return rel.replace("\\", "/")
+
+
+def load_baseline(path=BASELINE_PATH):
+    """读存量基线，返回 (entries, error)。
+
+    entries: dict[(path, kind, key)] -> 条目 dict（含 expected_hits）
+    error:   None 表示正常；否则为提示文案（缺文件按空基线处理，不阻断扫描）
+    """
+    if not os.path.isfile(path):
+        return {}, "基线文件不存在：%s（按空基线运行）" % path
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        return {}, "基线文件读取失败：%s（按空基线运行）：%s" % (path, e)
+
+    raw = data.get("entries") if isinstance(data, dict) else data
+    if not isinstance(raw, list):
+        return {}, "基线文件格式不符（缺少 entries 列表）：%s（按空基线运行）" % path
+
+    entries = {}
+    for i, it in enumerate(raw, 1):
+        if not isinstance(it, dict):
+            return {}, "基线第 %d 条不是对象：%s（按空基线运行）" % (i, path)
+        p, kind, key = it.get("path"), it.get("kind"), it.get("key")
+        if not p or kind not in ("P1", "P2") or not key:
+            return {}, "基线第 %d 条缺 path/kind/key 或 kind 非 P1/P2：%s（按空基线运行）" % (i, path)
+        ent = dict(it)
+        ent["path"] = str(p).replace("\\", "/").lstrip("./")
+        try:
+            ent["expected_hits"] = max(1, int(it.get("expected_hits", 1)))
+        except (TypeError, ValueError):
+            ent["expected_hits"] = 1
+        k = (ent["path"], kind, key)
+        if k in entries:
+            entries[k]["expected_hits"] += ent["expected_hits"]
+        else:
+            entries[k] = ent
+    return entries, None
+
+
+def classify_hits(p1_hits, p2_hits, baseline):
+    """按基线把 P1/P2 命中拆成新增与已登记基线。"""
+    used = {}
+    kept_p1, sup_p1 = [], []
+    for h in p1_hits:  # (rel, lineno, col_name, col_offset, check_lineno, src)
+        k = (h[0], "P1", h[2])
+        ent = baseline.get(k)
+        if ent is not None and used.get(k, 0) < ent["expected_hits"]:
+            used[k] = used.get(k, 0) + 1
+            sup_p1.append(h)
+        else:
+            kept_p1.append(h)
+    kept_p2, sup_p2 = [], []
+    for h in p2_hits:  # (rel, lineno, var, col_offset, src)
+        k = (h[0], "P2", h[2])
+        ent = baseline.get(k)
+        if ent is not None and used.get(k, 0) < ent["expected_hits"]:
+            used[k] = used.get(k, 0) + 1
+            sup_p2.append(h)
+        else:
+            kept_p2.append(h)
+    return (kept_p1, sup_p1), (kept_p2, sup_p2), used
+
+
+def stale_baseline_entries(baseline, used, full_scan):
+    """反向校验：基线条目本次没扫到、或压制条数少于 expected_hits，均算失效。
+
+    只在全量扫描（未传 --paths）时调用：局部扫描不覆盖基线属正常，不应误报。
+    """
+    if not full_scan:
+        return []
+    stale = []
+    for k, ent in sorted(baseline.items()):
+        n = used.get(k, 0)
+        if n == 0:
+            stale.append((k, ent, "本次扫描未命中"))
+        elif n < ent["expected_hits"]:
+            stale.append((k, ent, "命中 %d 条，基线登记 %d 条" % (n, ent["expected_hits"])))
+    return stale
+
+
 def main():
     ap = argparse.ArgumentParser(description="死代码静态扫描（P1 建列后判 / P2 passorder 真值判断）")
     ap.add_argument("--paths", nargs="*", default=DEFAULT_PATHS, help="文件或目录，默认扫 P16 链路+broker+data/schedules+versions")
     ap.add_argument("--out", default=None, help="同时写报告 md 路径")
+    ap.add_argument("--no-baseline", action="store_true",
+                    help="忽略存量基线 config/deadcode_baseline.json，按原样全量报告（人工复核用）")
     args = ap.parse_args()
 
+    full_scan = args.paths == DEFAULT_PATHS
     files = walk_py_files(args.paths)
     total_p1 = []
     total_p2 = []
     total_syntax = []
     for fp in files:
         p1, p2, syntax = scan_file(fp)
-        rel = fp
-        for base in (r"D:\QuantLab", P16):
-            if fp.startswith(base):
-                rel = os.path.relpath(fp, base)
-                break
+        rel = _norm_rel(fp)
         for (ln, col, off, cl, src) in p1:
             total_p1.append((rel, ln, col, off, cl, src))
         for (ln, col, off, src) in p2:
@@ -294,37 +397,79 @@ def main():
         for (ln, msg) in syntax:
             total_syntax.append((rel, ln, msg))
 
+    baseline, baseline_note = load_baseline()
+    if args.no_baseline:
+        baseline, baseline_note = {}, None
+    (new_p1, sup_p1), (new_p2, sup_p2), used = classify_hits(total_p1, total_p2, baseline)
+    stale = stale_baseline_entries(baseline, used, full_scan)
+    n_sup = len(sup_p1) + len(sup_p2)
+
     print("=" * 70)
-    print("死代码静态扫描（T-20260919-002 防线A） · 扫描文件 %d 个 · 解析失败 %d 个"
-          % (len(files), len(total_syntax)))
+    print("死代码静态扫描（T-20260919-002 防线A） · 扫描文件 %d 个 · 解析失败 %d 个 · 基线 %s"
+          % (len(files), len(total_syntax),
+             "关闭(--no-baseline)" if args.no_baseline else "启用 %d 条" % len(baseline)))
     print("=" * 70)
     lines = ["# 死代码静态扫描报告（T-20260919-002 防线A）", "",
              "- 扫描日期：%s" % __import__("time").strftime("%Y-%m-%d %H:%M:%S"),
              "- 扫描文件数：%d" % len(files),
-             "- 解析失败文件数：%d" % len(total_syntax), ""]
-    if not total_p1 and not total_p2 and not total_syntax:
-        lines.append("## 结果：无命中（PASS）")
-        print("结果：无命中（PASS）")
+             "- 解析失败文件数：%d" % len(total_syntax),
+             "- 存量基线：%s" % ("关闭（--no-baseline）" if args.no_baseline
+                                 else "%s，%d 条" % (os.path.relpath(BASELINE_PATH, REPO_ROOT).replace("\\", "/"),
+                                                    len(baseline))),
+             "- 已登记基线命中：%d 条（不计数）" % n_sup,
+             "- 新增命中：%d 条（P1 %d / P2 %d）" % (len(new_p1) + len(new_p2), len(new_p1), len(new_p2)),
+             ""]
+    if baseline_note:
+        print("[BASELINE] %s" % baseline_note)
+        lines.append("> [BASELINE] %s" % baseline_note)
+        lines.append("")
+    if not new_p1 and not new_p2 and not total_syntax:
+        lines.append("## 结果：无新增命中（PASS）")
+        print("结果：无新增命中（PASS） · 已登记基线 %d 条 · 新增命中 0 条" % n_sup)
+    elif not new_p1 and not new_p2:
+        print("结果：无新增命中（PASS） · 已登记基线 %d 条 · 新增命中 0 条" % n_sup)
     if total_syntax:
         lines.append("## SYNTAX 解析失败（不影响退出码，需人工判断是否为快照/非 Python 内容）")
         print("## SYNTAX 解析失败（%d）" % len(total_syntax))
         for rel, ln, msg in total_syntax:
             print("  %s:%d  [SYNTAX] %s" % (rel, ln, msg))
             lines.append("- `%s:%d` %s" % (rel, ln, msg))
-    if total_p1:
-        lines.append("## P1 建列后判（高）：先 df[c]=np.nan 建列，后 if 判 not in columns（后者永假）")
-        print("## P1 建列后判（高）")
-        for rel, ln, col, off, cl, src in total_p1:
+    if new_p1:
+        lines.append("## 新增命中 · P1 建列后判（高）：先 df[c]=np.nan 建列，后 if 判 not in columns（后者永假）")
+        print("## 新增命中 · P1 建列后判（高） · %d 条" % len(new_p1))
+        for rel, ln, col, off, cl, src in new_p1:
             msg = "  %s:%d  [P1] 建列后判，列 %r（建列 L%d，判 L%d）：\n        %s" % (rel, ln, col, ln, cl, (src or "").replace("\n", " ")[:160])
             lines.append("- `%s:%d` 列 `%s`（建列 L%d，判断 L%d）\n  ```\n  %s\n  ```" % (rel, ln, col, ln, cl, src))
             print(msg)
-    if total_p2:
-        lines.append("## P2 passorder 返回值当订单号（高）：真值判断永假")
-        print("## P2 passorder 返回值当订单号（高）")
-        for rel, ln, col, off, src in total_p2:
+    if new_p2:
+        lines.append("## 新增命中 · P2 passorder 返回值当订单号（高）：真值判断永假")
+        print("## 新增命中 · P2 passorder 返回值当订单号（高） · %d 条" % len(new_p2))
+        for rel, ln, col, off, src in new_p2:
             msg = "  %s:%d  [P2] passorder 返回值当订单号，变量 %r：\n        %s" % (rel, ln, col, (src or "").replace("\n", " ")[:160])
             lines.append("- `%s:%d` 变量 `%s`\n  ```\n  %s\n  ```" % (rel, ln, col, src))
             print(msg)
+    if sup_p1 or sup_p2:
+        lines.append("## 已登记基线（不计数，%d 条）" % n_sup)
+        print("## 已登记基线（不计数） · %d 条" % n_sup)
+        for rel, ln, col, off, cl, src in sup_p1:
+            lines.append("- `%s:%d` [P1] 列 `%s`（建列 L%d，判断 L%d）" % (rel, ln, col, ln, cl))
+            print("  %s:%d  [P1] 列 %r（已登记基线）" % (rel, ln, col))
+        for rel, ln, col, off, src in sup_p2:
+            lines.append("- `%s:%d` [P2] 变量 `%s`" % (rel, ln, col))
+            print("  %s:%d  [P2] 变量 %r（已登记基线）" % (rel, ln, col))
+    if stale:
+        lines.append("## 基线已失效（提示，不影响退出码）：请核对是否已清理或基线键过期")
+        print("## 基线已失效（提示，不影响退出码） · %d 条" % len(stale))
+        for (path, kind, key), ent, why in stale:
+            msg = "  %s  [%s] %r —— %s（登记 %s，%s）" % (
+                path, kind, key, why, ent.get("registered", "?"), ent.get("reason", ""))
+            print(msg)
+            lines.append("- `%s` [%s] `%s` —— %s（登记 %s，%s）" % (
+                path, kind, key, why, ent.get("registered", "?"), ent.get("reason", "")))
+    print("-" * 70)
+    print("汇总：扫描 %d 文件 · 已登记基线 %d 条 · 新增命中 %d 条（P1 %d / P2 %d）· 基线失效 %d 条 · 解析失败 %d 个"
+          % (len(files), n_sup, len(new_p1) + len(new_p2), len(new_p1), len(new_p2),
+             len(stale), len(total_syntax)))
     print("=" * 70)
 
     if args.out:
@@ -333,7 +478,7 @@ def main():
             f.write("\n".join(lines) + "\n")
         print("报告已写: %s" % args.out)
 
-    sys.exit(1 if (total_p1 or total_p2) else 0)
+    sys.exit(1 if (new_p1 or new_p2) else 0)
 
 
 if __name__ == "__main__":
