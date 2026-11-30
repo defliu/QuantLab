@@ -1,0 +1,72 @@
+version: 1
+frozen_date: "2026-11-30"
+status: frozen
+
+research_question: >-
+  Sector-level RPS timing, applied only as an on/off overlay on a fixed
+  benchmark, must improve risk-adjusted return versus buy-and-hold and add
+  value over the 000300 > MA60 market gate.
+
+samples:
+  long:
+    start: "2019-01-01"
+    end: "2025-12-31"
+  short:
+    start: "2026-07-03"
+    end: "2026-11-30"
+
+data_sources:
+  long_sector: "D:/astock/index/sw_l1_daily.parquet"
+  short_sector: "D:/astock/daily/stock_daily.parquet + SW L1 con_codes"
+  long_benchmark: "D:/astock/index/index_daily/{000300.SH,000905.SH}.parquet"
+  short_benchmark: "fixed 2026-07-02 constituent weights, stock_daily through 2026-11-30"
+  short_market_gate: "all-A equal-weight proxy index, MA60"
+
+signals:
+  primary_window: 20
+  exploratory_windows: [60, 120]
+  S1:
+    definition: "cross-sectional median of sector RPS_N > 60"
+  S2:
+    definition: "share of sectors with RPS_N >= 80 > 0.25"
+  S3:
+    definition: "5-trading-day change in cross-sectional median RPS_N > 0"
+  gate:
+    definition: "market close > 60-trading-day moving average"
+
+execution:
+  signal_observation: "close T"
+  execution: "close T+1"
+  cash_return: 0.0
+  one_way_cost_bps: 5
+
+primary_test:
+  variant: "S1_AND_gate"
+  window: 20
+  benchmark: "CSI300"
+  sample: "long"
+
+evaluation_cells:
+  - {sample: "long", benchmark: "CSI300"}
+  - {sample: "long", benchmark: "CSI500"}
+  - {sample: "short", benchmark: "CSI300"}
+  - {sample: "short", benchmark: "CSI500"}
+
+criteria:
+  vs_buy_and_hold:
+    min_sharpe_improvement: 0.10
+    min_max_drawdown_reduction_pct: 30
+    min_annual_return_ratio: 0.80
+  vs_gate_only:
+    min_sharpe_improvement: 0.10
+    max_drawdown_must_not_be_worse: true
+    min_annual_return_ratio: 0.90
+
+verdict:
+  established: "all four evaluation cells pass both vs_buy_and_hold and vs_gate_only"
+  not_established: "long x CSI300 primary cell fails either vs_buy_and_hold or vs_gate_only"
+  insufficient: "long x CSI300 passes, but not all four cells pass"
+
+multiple_testing:
+  confirmatory: "S1_AND_gate / window=20 / CSI300 / long"
+  exploratory: "all other variants, windows, benchmarks, and the short sample"

@@ -1,0 +1,122 @@
+{
+  "generated_at": "2026-11-30 22:45:22",
+  "python": "3.11.15",
+  "platform": "Windows-10-10.0.22631-SP0",
+  "pandas": "3.0.5",
+  "numpy": "2.4.6",
+  "long": {
+    "warmup_start": "2017-12-01",
+    "sample_start": "2019-01-02",
+    "sample_end": "2025-12-31",
+    "n_sample_days": 1699,
+    "sector_source": "official_sw_l1",
+    "sector_data_range": [
+      "2017-12-01",
+      "2025-12-31"
+    ],
+    "gate_source": "official 000300.SH close > MA60",
+    "n_signal_days": 1963,
+    "gate_on_days_sample": 895,
+    "benchmark_metadata": {
+      "CSI300": {
+        "code": "000300.SH",
+        "start": "2019-01-01",
+        "end": "2025-12-31",
+        "n_days": 1699,
+        "first_day": "2019-01-02",
+        "last_day": "2025-12-31",
+        "first_return_uses_close_date": "2018-12-28",
+        "close_nan_rows": 0
+      },
+      "CSI500": {
+        "code": "000905.SH",
+        "start": "2019-01-01",
+        "end": "2025-12-31",
+        "n_days": 1699,
+        "first_day": "2019-01-02",
+        "last_day": "2025-12-31",
+        "first_return_uses_close_date": "2018-12-28",
+        "close_nan_rows": 0
+      }
+    }
+  },
+  "short": {
+    "warmup_start": "2025-09-01",
+    "sample_start": "2026-07-03",
+    "sample_end": "2026-09-30",
+    "n_sample_days": 63,
+    "sector_source": "official_sw_l1",
+    "sector_data_range": [
+      "2025-09-01",
+      "2026-09-30"
+    ],
+    "n_official_sector_days_in_sample": 62,
+    "missing_sector_days_in_sample": [
+      "2026-08-11"
+    ],
+    "signal_carry_forward_days_in_sample": [
+      "2026-08-11"
+    ],
+    "signal_carry_forward_rule": "2026-08-11 无官方申万指数行情，S1/S2/S3 沿用 2026-08-10 已知布尔信号；门控仍用 2026-08-11 官方 000300 收盘价。",
+    "gate_source": "official 000300.SH close > MA60",
+    "n_signal_days": 263,
+    "gate_on_days_sample": 3,
+    "benchmark_metadata": {
+      "CSI300": {
+        "code": "000300.SH",
+        "start": "2026-07-03",
+        "end": "2026-09-30",
+        "n_days": 63,
+        "first_day": "2026-07-03",
+        "last_day": "2026-09-30",
+        "first_return_uses_close_date": "2026-07-02",
+        "close_nan_rows": 0
+      },
+      "CSI500": {
+        "code": "000905.SH",
+        "start": "2026-07-03",
+        "end": "2026-09-30",
+        "n_days": 63,
+        "first_day": "2026-07-03",
+        "last_day": "2026-09-30",
+        "first_return_uses_close_date": "2026-07-02",
+        "close_nan_rows": 0
+      }
+    }
+  },
+  "preregistration": {
+    "path": "projects\\Project_26_板块RPS择时\\config\\falsification_criteria_v2.yaml",
+    "version": 2,
+    "frozen_date": "2026-11-30",
+    "sha256": "04A99D5445CD7843ECBBF420C5238F4257217E5216041C5E1EB6F10B8BEE75CB",
+    "expected_sha256": "04A99D5445CD7843ECBBF420C5238F4257217E5216041C5E1EB6F10B8BEE75CB",
+    "sha256_match": true,
+    "commit": "a4647b206f4f33869d2d137a2b6a305035afd75b",
+    "v1": {
+      "path": "projects\\Project_26_板块RPS择时\\config\\falsification_criteria.yaml",
+      "version": 1,
+      "sha256": "A829ABFE3679DD9B9A018778D65274199F47621E363D6DECD5F64827C86637E0",
+      "commit": "9c8c7a5d3ec77fc7d98578b570baef7a91b518df",
+      "disposition": "原文件保留不改；v1 因定义数学退化不可检验。"
+    },
+    "note": "v2 判据在本轮任何 v2 回测运行之前提交；sha256 不符即中止。"
+  },
+  "n_summary_rows": 80,
+  "n_daily_rows": 70480,
+  "outputs": [
+    "results/data_audit.json",
+    "results/v1_degenerate_check.json",
+    "results/summary.csv",
+    "results/backtest_daily.csv.gz",
+    "results/overlap_check.json",
+    "results/benchmark_check.json",
+    "results/pit_check.json",
+    "results/criteria_eval.json",
+    "results/preregistration.json",
+    "results/pipeline_meta.json"
+  ],
+  "audit_generated_at": "2026-11-30 22:44:58",
+  "v1_audit_generated_at": "2026-11-30 22:44:59",
+  "overlap_generated_at": "2026-11-30 22:45:02",
+  "pit_passed": true
+}

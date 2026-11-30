@@ -1,0 +1,68 @@
+{
+  "samples": {
+    "long_CSI300": {
+      "metadata": {
+        "code": "000300.SH",
+        "start": "2019-01-01",
+        "end": "2025-12-31",
+        "n_days": 1699,
+        "first_day": "2019-01-02",
+        "last_day": "2025-12-31",
+        "first_return_uses_close_date": "2018-12-28",
+        "close_nan_rows": 0
+      },
+      "n_sample_days": 1699,
+      "n_return_days": 1699,
+      "missing_days": [],
+      "cumulative_return": 0.5378519468330754
+    },
+    "long_CSI500": {
+      "metadata": {
+        "code": "000905.SH",
+        "start": "2019-01-01",
+        "end": "2025-12-31",
+        "n_days": 1699,
+        "first_day": "2019-01-02",
+        "last_day": "2025-12-31",
+        "first_return_uses_close_date": "2018-12-28",
+        "close_nan_rows": 0
+      },
+      "n_sample_days": 1699,
+      "n_return_days": 1699,
+      "missing_days": [],
+      "cumulative_return": 0.791149035818135
+    },
+    "short_CSI300": {
+      "metadata": {
+        "code": "000300.SH",
+        "start": "2026-07-03",
+        "end": "2026-09-30",
+        "n_days": 63,
+        "first_day": "2026-07-03",
+        "last_day": "2026-09-30",
+        "first_return_uses_close_date": "2026-07-02",
+        "close_nan_rows": 0
+      },
+      "n_sample_days": 63,
+      "n_return_days": 63,
+      "missing_days": [],
+      "cumulative_return": -0.0944830135853868
+    },
+    "short_CSI500": {
+      "metadata": {
+        "code": "000905.SH",
+        "start": "2026-07-03",
+        "end": "2026-09-30",
+        "n_days": 63,
+        "first_day": "2026-07-03",
+        "last_day": "2026-09-30",
+        "first_return_uses_close_date": "2026-07-02",
+        "close_nan_rows": 0
+      },
+      "n_sample_days": 63,
+      "n_return_days": 63,
+      "missing_days": [],
+      "cumulative_return": -0.1448109352656738
+    }
+  }
+}

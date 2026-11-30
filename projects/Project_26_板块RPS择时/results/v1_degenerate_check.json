@@ -1,0 +1,99 @@
+{
+  "generated_at": "2026-11-30 22:44:59",
+  "sample": {
+    "start": "2019-01-02",
+    "end": "2025-12-31",
+    "n_days": 1699
+  },
+  "n_sectors": 31,
+  "constancy": {
+    "n_days_with_valid_rps": 1699,
+    "median_unique_values": [
+      50.0
+    ],
+    "median_all_equal_50": true,
+    "share_unique_values": [
+      0.22580645161290322
+    ],
+    "expected_share": 0.22580645161290322,
+    "share_all_equal_expected": true,
+    "median_5d_change_max_abs": 0.0
+  },
+  "trigger_counts": {
+    "S1_20": 0,
+    "S1_AND_gate_20": 0,
+    "S2_20": 0,
+    "S2_AND_gate_20": 0,
+    "S3_20": 0,
+    "S3_AND_gate_20": 0
+  },
+  "metrics_csi300": {
+    "S1_20": {
+      "cumulative_return": 0.0,
+      "annualized_return": 0.0,
+      "max_drawdown": 0.0,
+      "sharpe": 0.0,
+      "exposure": 0.0,
+      "buy_count": 0,
+      "sell_count": 0,
+      "avg_hold_days": 0.0,
+      "n_days": 1699
+    },
+    "S2_20": {
+      "cumulative_return": 0.0,
+      "annualized_return": 0.0,
+      "max_drawdown": 0.0,
+      "sharpe": 0.0,
+      "exposure": 0.0,
+      "buy_count": 0,
+      "sell_count": 0,
+      "avg_hold_days": 0.0,
+      "n_days": 1699
+    },
+    "S3_20": {
+      "cumulative_return": 0.0,
+      "annualized_return": 0.0,
+      "max_drawdown": 0.0,
+      "sharpe": 0.0,
+      "exposure": 0.0,
+      "buy_count": 0,
+      "sell_count": 0,
+      "avg_hold_days": 0.0,
+      "n_days": 1699
+    },
+    "S1_AND_gate_20": {
+      "cumulative_return": 0.0,
+      "annualized_return": 0.0,
+      "max_drawdown": 0.0,
+      "sharpe": 0.0,
+      "exposure": 0.0,
+      "buy_count": 0,
+      "sell_count": 0,
+      "avg_hold_days": 0.0,
+      "n_days": 1699
+    },
+    "S2_AND_gate_20": {
+      "cumulative_return": 0.0,
+      "annualized_return": 0.0,
+      "max_drawdown": 0.0,
+      "sharpe": 0.0,
+      "exposure": 0.0,
+      "buy_count": 0,
+      "sell_count": 0,
+      "avg_hold_days": 0.0,
+      "n_days": 1699
+    },
+    "S3_AND_gate_20": {
+      "cumulative_return": 0.0,
+      "annualized_return": 0.0,
+      "max_drawdown": 0.0,
+      "sharpe": 0.0,
+      "exposure": 0.0,
+      "buy_count": 0,
+      "sell_count": 0,
+      "avg_hold_days": 0.0,
+      "n_days": 1699
+    }
+  },
+  "conclusion": "v1 的 S1/S2/S3 在 31 个行业的平均秩百分位下必然恒为 0 次触发；这是定义数学退化导致的不可检验，不是策略被证伪。"
+}
