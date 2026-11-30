@@ -27,7 +27,8 @@
 退出码:
   0  PASS（客户端已加载并打印期望 BUILD_TAG）
   2  时段闸拒绝（仅对非沙箱客户端；--force-offhours 可越过）
-  3  产物校验失败（非 GBK / 首行非 # coding=gbk / 取不到 BUILD_TAG）
+  3  产物校验失败（非 GBK / 首行非 # coding=gbk / 取不到 BUILD_TAG /
+     G2 全内置产物 HOLD_DATES 为空映射或缺字面量）
   4  部署后未看到 BUILD_TAG（含模型名未预注册的诊断）
   5  客户端重启失败（起不来 / 进程不在）
   6  运行环境错误（目录不存在等）
@@ -94,6 +95,13 @@ CLIENT_ACCOUNTS = {
 PRODUCT_ACCOUNT_RE = re.compile(r'^ACCOUNT_ID\s*=\s*["\'](\d+)["\']', re.M)
 PRODUCT_STAMP_RE = re.compile(r'^ACCOUNT_STAMP\s*=\s*["\'](\d+)["\']', re.M)
 
+# ★ 2026-11-30（issue #13）HOLD_DATES 非空门禁。
+#   事故：BUILD_TAG=20261130-141303 的 G2 全内置产物 HOLD_DATES={}，部署后
+#   白名单 0 只、risk_eval=off 空转约 57 分钟；账户存量持仓失管（无持有期/无风控）。
+#   只列入内嵌 L3 持仓账本的 G2 全内置模型；V13 风控壳 / g2-exec 执行壳 / ENS 不受影响。
+HOLD_DATES_REQUIRED_MODELS = ("STRATEGY_P16_G2_SELFCONTAINED",)
+HOLD_DATES_START_RE = re.compile(r"^HOLD_DATES\s*=\s*\{", re.M)
+
 
 def expected_account(qmt_dir):
     """目标客户端应承载的账号；未知客户端返回 None（只 WARN 不拦，无法判定）。"""
@@ -137,6 +145,63 @@ def check_product_account(text, qmt_dir):
              % (ids[0], qmt_dir, want, want))
     log("账号门禁通过: 产物 %s == 客户端 %s" % (ids[0], want))
     return ids[0]
+
+
+def _count_hold_dates(text):
+    """返回产物内 HOLD_DATES 映射条目数；无字面量返回 None，畸形返回 -1。
+
+    格式由 gen_g2_signal_snapshots.py 固定：`HOLD_DATES = {` 行、每行
+    `"code": "YYYYMMDD",`、行首 `}` 收尾；空映射即 `HOLD_DATES = {\n}`。
+    """
+    starts = [m.start() for m in HOLD_DATES_START_RE.finditer(text)]
+    if not starts:
+        return None
+    if len(starts) > 1:
+        return -1
+    lines = text[starts[0]:].split("\n")
+    rest = lines[0].split("{", 1)[1]
+    if "}" in rest:  # 单行 `HOLD_DATES = {}` / `HOLD_DATES = {"a": "20261130"}`
+        inner = rest.split("}", 1)[0]
+        return len([p for p in inner.split(",") if p.strip()])
+    count = 0
+    for line in lines[1:]:
+        s = line.strip()
+        if s.startswith("}"):
+            return count
+        if not s or s.startswith("#"):
+            continue
+        if ":" not in s:
+            return -1
+        count += 1
+    return -1
+
+
+def check_hold_dates_nonempty(text, model, allow_empty=False):
+    """G2 全内置产物必须内嵌非空 HOLD_DATES；空映射在备份/写盘/重启前 fail(3)。
+
+    只对 HOLD_DATES_REQUIRED_MODELS 生效：HOLD_DATES 是 G2 全内置版独有的 L3 建仓日
+    账本，V13 风控壳 / g2-exec 执行壳 / ENS 产物没有该字面量或语义不同，不得误拦。
+    `allow_empty=True` 只给「确认账户确实空仓」的人工部署使用，日志留 WARN。
+    """
+    if model not in HOLD_DATES_REQUIRED_MODELS:
+        log("[INFO] 模型 %s 不在 HOLD_DATES 非空门禁名单，跳过（名单: %s）"
+            % (model, ", ".join(HOLD_DATES_REQUIRED_MODELS)))
+        return None
+    n = _count_hold_dates(text)
+    if n is None:
+        fail(3, "产物缺 HOLD_DATES 映射字面量（模型 %s）——无法确认持仓账本，拒绝部署" % model)
+    if n < 0:
+        fail(3, "产物 HOLD_DATES 映射畸形（多处赋值 / 未闭合 / 条目缺冒号），拒绝部署")
+    if n == 0:
+        if allow_empty:
+            log("[WARN] HOLD_DATES 为空映射，但已显式 --allow-empty-hold-dates —— "
+                "仅确认账户确实空仓时允许；本次部署无存量持仓可纳管")
+            return 0
+        fail(3, "产物 HOLD_DATES 为空映射 —— 拒绝部署（空账本会让白名单=0、存量持仓变孤儿；"
+                "2026-11-30 BUILD_TAG=20261130-141303 事故）。"
+                "确认账户确实空仓后才可显式加 --allow-empty-hold-dates")
+    log("HOLD_DATES 门禁通过: %d 只持仓账本（模型 %s）" % (n, model))
+    return n
 
 
 def _safe(s):
@@ -454,6 +519,8 @@ def main():
     ap.add_argument("--force-offhours", action="store_true", help="跳过交易时段闸（危险，需人工确认）")
     ap.add_argument("--timeout", type=int, default=300, help="等待 BUILD_TAG 的超时秒数")
     ap.add_argument("--dry-run", action="store_true", help="只做校验与打印，不落盘不重启")
+    ap.add_argument("--allow-empty-hold-dates", action="store_true",
+                    help="允许 G2 全内置产物 HOLD_DATES 为空映射（仅确认账户确实空仓时使用）")
     args = ap.parse_args()
 
     # 0) ★ 绝对禁区护栏（先于一切文件/进程操作）：交易版是真钱账户，永不触碰。
@@ -498,6 +565,10 @@ def main():
     # 3.5) ★ 账号门禁（T-20261110-001）：产物账号必须 == 目标客户端账号，否则拒绝落盘。
     #      放在 dry-run 之前 ⇒ 演练也能抓到账号错配，不会等到真部署才发现。
     check_product_account(raw.decode("gbk"), args.qmt_dir)
+
+    # 3.6) ★ HOLD_DATES 非空门禁（issue #13）：必须早于 dry-run/备份/落盘/重启。
+    check_hold_dates_nonempty(raw.decode("gbk"), args.model,
+                              allow_empty=args.allow_empty_hold_dates)
 
     check_model_seeded(args.qmt_dir, args.model)
 

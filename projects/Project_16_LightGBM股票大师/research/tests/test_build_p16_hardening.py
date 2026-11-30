@@ -56,8 +56,25 @@ def _sha256(path):
 
 def _synth_src(tag_lines):
     body = ["# coding=utf-8", '"""synthetic src for hardening test."""', ""]
+    # 账号改写/戳门禁（T-20261110-001 起）要求合成源带齐账号字面量。
+    body.extend([
+        'ACCOUNT_ID = "67014907"',
+        'ACCOUNT_STAMP = "67014907"',
+        'SIGNAL_REPORT_URL = "http://127.0.0.1:58610/report/g2"',
+        "",
+    ])
     body.extend(tag_lines)
-    body.extend(["", "X = 1", ""])
+    # issue #13（2026-11-30）：G2 全内置构建默认要求 HOLD_DATES 非空，合成源必须带上；
+    # 否则 A 组会被 HOLD-DATES-REJECT 先拦，测不到 BUILD_TAG 门禁。
+    body.extend([
+        "",
+        "HOLD_DATES = {",
+        '    "000001.SZ": "20260901",',
+        "}",
+        "",
+        "X = 1",
+        "",
+    ])
     return "\n".join(body)
 
 
@@ -91,7 +108,8 @@ def main():
         mod.SRC = spath
         mod.OUT = os.path.join(tmpdir, name + ".out.py")
         try:
-            mod.build()
+            # 离线回归：不刷新生产快照（快照刷新会写 strategy/_g2_signal_snapshots.py）
+            mod.build(refresh_snapshot=False)
             _check(name, False, "预期 SystemExit，实际构建成功")
         except SystemExit as e:
             _check(name, "BUILD_TAG-REJECT" in str(e), "拒绝信息不含 BUILD_TAG-REJECT: %s" % e)
@@ -105,7 +123,7 @@ def main():
         synth_text = f.read()
     mod.SRC = spath
     mod.OUT = os.path.join(tmpdir, "a4_ok.out.py")
-    tag = mod.build()
+    tag = mod.build(refresh_snapshot=False)
     with open(mod.OUT, "r", encoding="gbk") as f:
         back = f.read()
     _check("A4_tag_injected", 'BUILD_TAG = "%s"' % tag in back, back[:120])
@@ -118,7 +136,10 @@ def main():
         m = _load(builder_py)
         _check("B_%s_src_exists" % builder_py, os.path.exists(m.SRC), m.SRC)
         m.OUT = os.path.join(tmpdir, "real_" + art)
-        t = m.build()
+        if builder_py == "build_p16_g2_selfcontained.py":
+            t = m.build(refresh_snapshot=False)  # 离线回归：不动生产快照
+        else:
+            t = m.build()
         with open(m.OUT, "r", encoding="gbk") as f:
             back = f.read()
         with open(m.SRC, "r", encoding="utf-8") as f:

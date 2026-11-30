@@ -15,6 +15,12 @@ GBK 编码写出到 build/，并做 Python 3.6 语法检查（QMT 内置兼容�
   - 门禁：快照 ACCOUNT_STAMP 必须 == 请求账号；源码 ACCOUNT_ID 赋值必须恰为 1 处；
     产物写后复核账号戳。任一不过即中止，绝不产出「账号错配」的产物。
 
+★ 2026-11-30（issue #13）HOLD_DATES 非空硬门禁：
+  最终源内 HOLD_DATES 必须是非空映射；空映射 / 缺字面量一律 [HOLD-DATES-REJECT]，
+  且失败发生在写产物之前（BUILD_TAG=20261130-141303 空账本产物部署后白名单 0 只、
+  存量持仓变孤儿，空转 57 分钟）。逃生阀 --allow-empty-hold-dates 只在确认账户
+  确实空仓时使用，构建日志留痕。ENS / V13 / g2-exec 构建脚本不受本门禁影响。
+
 用法:
   python build_p16_g2_selfcontained.py                      # 主号 67014907
   python build_p16_g2_selfcontained.py --account 70180771   # 沙箱（夜间闭环用）
@@ -193,6 +199,40 @@ def _check_snapshot_stamp(account, snap_path):
     return d.group(1) if d else ""
 
 
+_HOLD_DATES_START = re.compile(r"^HOLD_DATES\s*=\s*\{", re.M)
+
+
+def _count_hold_dates(src):
+    """返回最终源内 HOLD_DATES 映射的条目数；无字面量返回 None。
+
+    格式由 gen_g2_signal_snapshots.py 固定：`HOLD_DATES = {` 行、每行
+    `"code": "YYYYMMDD",`、行首 `}` 收尾；空映射即 `HOLD_DATES = {\n}`。
+    多处赋值 / 未闭合 / 条目缺冒号一律 SystemExit（部署后行为取决于最后一次赋值，不可审计）。
+    """
+    starts = [m.start() for m in _HOLD_DATES_START.finditer(src)]
+    if not starts:
+        return None
+    if len(starts) > 1:
+        raise SystemExit("[HOLD-DATES-REJECT] HOLD_DATES 赋值出现 %d 处（应恰为 1 处）"
+                         % len(starts))
+    lines = src[starts[0]:].split("\n")
+    rest = lines[0].split("{", 1)[1]
+    if "}" in rest:  # 单行 `HOLD_DATES = {}` / `HOLD_DATES = {"a": "20261130"}`
+        inner = rest.split("}", 1)[0]
+        return len([p for p in inner.split(",") if p.strip()])
+    count = 0
+    for line in lines[1:]:
+        s = line.strip()
+        if s.startswith("}"):
+            return count
+        if not s or s.startswith("#"):
+            continue
+        if ":" not in s:
+            raise SystemExit("[HOLD-DATES-REJECT] HOLD_DATES 条目畸形（缺冒号）: %s" % s[:120])
+        count += 1
+    raise SystemExit("[HOLD-DATES-REJECT] HOLD_DATES 映射未闭合（缺行首 }）")
+
+
 def _check_pool_capital(account, pool, snap_path):
     """门禁：快照 CAPITAL_SNAP 必须等于该池 capital_base，CAPITAL_POOL 必须与请求池一致。
 
@@ -280,7 +320,7 @@ def _rewrite_account(src, account):
 
 
 def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True, pool=None,
-          build_tag=None, out_path=None):
+          build_tag=None, out_path=None, require_hold_dates=True):
     if account not in KNOWN_ACCOUNTS:
         raise SystemExit("[ACCOUNT-REJECT] 未知账号 %r，可选 %s" % (account, list(KNOWN_ACCOUNTS)))
     out = out_path or out_path_for(account)
@@ -312,6 +352,21 @@ def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True, pool=None,
         raise SystemExit("[SNAP-REJECT] 最终源 ACCOUNT_STAMP=%s 赋值不恰为 1 处" % account)
     if len(re.findall(r'^ACCOUNT_ID\s*=\s*"%s"' % account, src, re.M)) != 1:
         raise SystemExit("[ACCOUNT-REJECT] 最终源 ACCOUNT_ID=%s 赋值不恰为 1 处" % account)
+
+    # 0.6 HOLD_DATES 非空硬门禁（2026-11-30，issue #13）：空账本产物部署后
+    #     白名单 0 只、存量持仓变孤儿（BUILD_TAG=20261130-141303 空转 57 分钟）。
+    #     必须早于任何产物写盘（含 py_compile 临时文件）；仅 G2 全内置版生效。
+    if require_hold_dates:
+        n_hold = _count_hold_dates(src)
+        if n_hold is None:
+            raise SystemExit("[HOLD-DATES-REJECT] 最终源缺 HOLD_DATES 映射字面量"
+                             "（快照 %s；模板漂移？）" % snap_path)
+        if n_hold == 0:
+            raise SystemExit("[HOLD-DATES-REJECT] HOLD_DATES 为空映射（account=%s snapshot=%s）"
+                             "——空账本部署后白名单 0 只、存量持仓变孤儿。"
+                             "确认账户确实空仓才可显式加 --allow-empty-hold-dates；中止构建。"
+                             % (account, snap_path))
+        print("[hold-dates] 门禁通过: %d 只持仓账本（account=%s）" % (n_hold, account))
 
     # 1. 语法检查（py3.6 兼容正则已另有覆盖；此处用编译器查基础语法错误）
     _tmp = out + ".syntax_check.tmp"
@@ -449,9 +504,12 @@ def main():
                     help="显式 BUILD_TAG（YYYYMMDD-HHMMSS）；统一入口 build_p16.py 必须传")
     ap.add_argument("--out", default=None,
                     help="产物完整路径（默认 build/ 固定名；统一入口传带 BUILD_TAG 的文件名）")
+    ap.add_argument("--allow-empty-hold-dates", action="store_true",
+                    help="允许 HOLD_DATES 空映射（仅确认账户确实空仓时使用；默认拒绝构建）")
     args = ap.parse_args()
     build(account=args.account, refresh_snapshot=not args.no_refresh_snapshot, pool=args.pool,
-          build_tag=args.build_tag, out_path=args.out)
+          build_tag=args.build_tag, out_path=args.out,
+          require_hold_dates=not args.allow_empty_hold_dates)
     return 0
 
 
