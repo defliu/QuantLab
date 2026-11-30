@@ -63,6 +63,9 @@ $instances = @(
        SbxPlanDir   = (Join-Path $G2DIR "sbx");
        SbxAccount   = "70180771";
        SbxLedger    = (Join-Path (Join-Path $G2DIR "sbx") "sbx_trade_log.csv");
+       # 2026-11-25：自闭环信号版恢复后，沙箱成交由策略 POST /report/g2sbx 回报，
+       # hub 回补建仓日；不传此参数则次日客户端重启后信号持仓变孤儿（无持有期/无风控）。
+       SbxHoldDates = (Join-Path (Join-Path $G2DIR "sbx") "g2_hold_dates.json");
        V13PlanDir   = $V13DIR;
        V13Account   = "67014907";
        V13Ledger    = (Join-Path $PROJ (Join-Path "data" "qmt_trade_log.csv"));
@@ -188,6 +191,7 @@ foreach ($i in $instances) {
         if ($i.ContainsKey("SbxPlanDir") -and $i.SbxPlanDir) {
             $routeArg += ' --sbx-plan-dir "{0}" --sbx-account {1}' -f $i.SbxPlanDir, $i.SbxAccount
             if ($i.ContainsKey("SbxLedger") -and $i.SbxLedger) { $routeArg += ' --sbx-ledger "{0}"' -f $i.SbxLedger }
+            if ($i.ContainsKey("SbxHoldDates") -and $i.SbxHoldDates) { $routeArg += ' --sbx-hold-dates "{0}"' -f $i.SbxHoldDates }
         }
         if ($i.ContainsKey("V13PlanDir") -and $i.V13PlanDir) {
             $routeArg += ' --v13-plan-dir "{0}" --v13-account {1}' -f $i.V13PlanDir, $i.V13Account
