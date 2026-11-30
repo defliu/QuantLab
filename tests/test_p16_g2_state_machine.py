@@ -45,6 +45,11 @@ def harness(tmp_path_factory):
     m.g["BRIDGE_DIR"] = str(bridge)
     m.g["CMD_DIR"] = str(bridge / "cmd")
     m.g["STATE_DIR"] = str(bridge / "state")
+    # 成交回报默认会 POST 127.0.0.1:58610；默认门禁必须零网络，
+    # 否则本机 hub 在线时会把桩成交写进生产沙箱账本。
+    m.g["SIGNAL_ENABLED"] = False
+    m.g["_post_fills"] = lambda fills: "test: signal hub disabled"
+    m.g["_sync_ledger_report"] = lambda *args, **kwargs: None
     return mod, m
 
 

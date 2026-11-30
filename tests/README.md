@@ -66,6 +66,7 @@ python -m venv --system-site-packages $env:TEMP\qlab-b5-venv
 | `test_data_gpsj_reader.py` | `data/test_gpsj_reader.py` | 2（duckdb 缺失时行为测试显式 skip；astock 对拍不纳入） |
 | `test_qmt_order.py` | `broker/qmt_order.py` 桩测试 | 34 |
 
-隔离口径：策略源码在内存中 exec；G2/ENS 桥目录常量改指 `tmp_path`；
+隔离口径：策略源码在内存中 exec；G2/ENS 桥目录常量改指 `tmp_path`；G2 状态机
+显式关闭 hub 成交回报（`SIGNAL_ENABLED=False` 并桩掉 `_post_fills`），默认门禁零网络。
 对账/卖出风控套件在子进程运行，`TMP` / `TEMP` / `TMPDIR` 全部指向 `tmp_path`。
 `qmt_order` 测试只 mock 全局 `passorder`，不 import xtquant、不连 QMT。
