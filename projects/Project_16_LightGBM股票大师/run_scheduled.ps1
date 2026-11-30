@@ -72,30 +72,47 @@ function Notify-Feishu($msg) {
 # 两者均测不过 → Get-GoodPy 返回 null → 09:45 换仓任务直接 exit 1（2026-10-12 实证：
 # monitor_20261012_094502.log 全程仅一行"未找到带 numpy/lightgbm 的 Python"）。
 # 唯一实测可用的解释器是 miniqmt venv（与全部 *_guard.ps1 一致），故列为首选。
-$MINIQMT_PY = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"
+# 2026-11-30（T-20261130-003）：`...\.workbuddy\binaries\python` 整树在 11-28 17:40~11-29 01:00
+# 之间被删，上面这条首选变成死路径 → 16:30 daily / 17:30 retrain 连续两槽
+# `!! 未找到带 numpy, lightgbm 的 Python` RC=1，面板停在 11-27。新首选改为 p16_chain venv
+# （实测 2026-11-30：Python 3.11.15 + numpy 2.4.6 + lightgbm 4.6.0 + pandas 3.0.5 + scipy 1.17.1
+#  + pyarrow 25.0.1 + tushare 1.4.29；retrain 另需 optuna，已同批安装 optuna 5.1.0 + optuna-integration）。
+$PRIMARY_PY = "D:\venvs\p16_chain\Scripts\python.exe"
+$MINIQMT_PY = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"  # 已删，仅留作历史回退
 $FALLBACK_PY = "C:\Users\Administrator\AppData\Roaming\TRAE SOLO CN\ModularData\ai-agent\vm\tools\python\python.exe"
 # T-20261013-002：retrain 模式调用 train_optuna.py，额外依赖 optuna；若探针只测
 # numpy/lightgbm，则缺 optuna 的解释器会被判为"可用"，运行到 train_optuna 才崩溃
 # （2026-10-12 17:00 周更静默断链即此因）。故按模式收紧探针：
 # 所有模式要求 numpy/lightgbm；retrain 额外要求 optuna。
 $REQUIRED_IMPORTS = "numpy, lightgbm"
-if ($Mode -eq 'retrain') { $REQUIRED_IMPORTS = "numpy, lightgbm, optuna" }
+# 2026-11-30（T-20261130-003）：探针从「能 import optuna」升级为「能 import 真正用到的符号」。
+# 实测教训：p16_chain 装好 optuna 5.1.0 后 `import optuna` 通过，但
+# `from optuna.integration import LightGBMPruningCallback` 报 KeyError: 'LGBMModel'
+# （optuna 的 lightgbm 集成依赖 scikit-learn，venv 缺 sklearn 时静默跳过类注册）。
+# 只测 `import optuna` 会让 retrain 跑到 train_optuna 才崩，故按模式用真实符号探针。
+$PY_PROBE = "import numpy, lightgbm; print('OK')"
+if ($Mode -eq 'retrain') {
+    $REQUIRED_IMPORTS = "numpy, lightgbm, optuna, sklearn"
+    $PY_PROBE = "import numpy, lightgbm, optuna; from optuna.integration import LightGBMPruningCallback; print('OK')"
+}
 function Get-GoodPy {
-    param([string]$Imports = "numpy, lightgbm")
+    param([string]$Probe = "import numpy, lightgbm; print('OK')")
     $cands = @()
+    if (Test-Path $PRIMARY_PY) { $cands += $PRIMARY_PY }
     if (Test-Path $MINIQMT_PY) { $cands += $MINIQMT_PY }
     $p = (Get-Command python -ErrorAction SilentlyContinue).Source
     if ($p) { $cands += $p }
     if (Test-Path $FALLBACK_PY) { $cands += $FALLBACK_PY }
+    $cands = @($cands | Select-Object -Unique)
     foreach ($c in $cands) {
         try {
-            $v = & $c -c "import $Imports; print('OK')" 2>$null | Select-Object -Last 1
+            $v = & $c -c $Probe 2>$null | Select-Object -Last 1
             if ($v -eq 'OK') { return $c }
         } catch { }
     }
     return $null
 }
-$py = Get-GoodPy -Imports $REQUIRED_IMPORTS
+$py = Get-GoodPy -Probe $PY_PROBE
 if (-not $py) {
     Log "!! 未找到带 $REQUIRED_IMPORTS 的 Python，定时任务无法运行"
     exit 1

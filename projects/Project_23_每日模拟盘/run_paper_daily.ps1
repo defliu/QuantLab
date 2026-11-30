@@ -26,7 +26,7 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 
 $PROJ = "D:\QuantLab\projects\Project_23_每日模拟盘"
 $LOG_DIR = Join-Path $PROJ "logs"
-$PY = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"
+$PY = "D:/venvs/p16_chain/Scripts/python.exe"
 
 if (-not (Test-Path $LOG_DIR)) { New-Item -ItemType Directory -Path $LOG_DIR -Force | Out-Null }
 $stamp = Get-Date -Format "yyyyMMdd_HHmmss"

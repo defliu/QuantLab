@@ -11,7 +11,7 @@
 #    Test-Path 会命中上一轮「次日副本」残留的同名旧文件 → 被当作本轮产物继续改 trade_date 后传
 #    （实测 10-12 的 000960.SZ 一路复制到 10-20）。现以本轮 deploy 起点 $depStart 判 mtime，
 #    旧文件 → 打 [SKIP-STALE] 并跳过副本（G2 top10/top3、_g2_selection.md、ens top10 四处同闸）。
-$py = "C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe"
+$py = "D:/venvs/p16_chain/Scripts/python.exe"
 $dir = "D:/QuantLab/projects/Project_16_LightGBM股票大师"
 $log = "$dir/data/schedules/g2_candidates_night.log"
 New-Item -ItemType Directory -Force -Path "$dir/data/schedules" | Out-Null

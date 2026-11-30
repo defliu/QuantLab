@@ -39,7 +39,7 @@ $log = Join-Path $proj "data\real\g2_pipeline_daily.log"
 # 停摆 → paper_forward_live.csv 的 ret 停在 09-16 → rollback_check_g2.py 永远
 # 「样本不足（<3 笔），暂不判定」→ G4 观察期回滚闸对 0915 模型空转。
 # 与 run_scheduled.ps1 同口径：miniqmt venv 首选（必须实测带 numpy/lightgbm），再 PATH，再内置。
-$MINIQMT_PY = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"
+$MINIQMT_PY = "D:/venvs/p16_chain/Scripts/python.exe"
 $FALLBACK_PY = "C:\Users\Administrator\AppData\Roaming\TRAE SOLO CN\ModularData\ai-agent\vm\tools\python\python.exe"
 $REQUIRED_IMPORTS = "numpy, lightgbm"
 function Get-GoodPy {

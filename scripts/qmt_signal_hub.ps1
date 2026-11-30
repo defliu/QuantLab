@@ -32,7 +32,7 @@ $log    = Join-Path $sched "qmt_signal_hub.log"
 #   而且它是 wrapper，会再拉起 `D:\Python311\python.exe` 子进程，杀父时子进程消失会让 Stop 判失败。
 #   直连后一个进程搞定，也免得再有人以为这条链要靠 miniQMT。）
 $python = "D:\Python311\python.exe"
-$pythonFallback = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"
+$pythonFallback = "D:/venvs/p16_chain/Scripts/python.exe"
 if (!(Test-Path $python)) { $python = $pythonFallback }
 # pythonw + run_hidden.py：常驻 hub 起在无控制台的进程里，不再占一个黑窗口。
 $pythonw   = Join-Path (Split-Path $python -Parent) "pythonw.exe"

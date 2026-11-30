@@ -38,7 +38,7 @@ $stamp = Get-Date -Format "yyyyMMdd_HHmmss_fff"
 $log = Join-Path $logDir "rebalance_g2_guard_$stamp.log"
 function Log($m) { $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $m"; Write-Host $line; Add-Content -Path $log -Value $line -Encoding UTF8 }
 
-$miniqmtPy = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"
+$miniqmtPy = "D:/venvs/p16_chain/Scripts/python.exe"
 $FALLBACK_PY = "C:\Users\Administrator\AppData\Roaming\TRAE SOLO CN\ModularData\ai-agent\vm\tools\python\python.exe"
 $py = $null
 if (Test-Path $miniqmtPy) { $py = $miniqmtPy }

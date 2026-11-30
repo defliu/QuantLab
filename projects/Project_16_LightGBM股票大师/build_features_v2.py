@@ -346,15 +346,54 @@ def main():
     feats["trade_date"] = df["trade_date"]
     feats["ts_code"] = df["ts_code"]
 
-    panel = feats[feats["trade_date"] >= pd.Timestamp(args.panel_start)].copy()
-    panel = panel.replace([np.inf, -np.inf], np.nan)
-    before = len(panel)
-    # 量价特征必须有值；财务/事件特征允许部分缺失（树模型可处理NaN）
-    panel = panel.dropna(subset=BASE_FEATURES).reset_index(drop=True)
-    print(f"    过滤前: {before:,} -> 过滤后: {len(panel):,}")
-
-    print("[6/6] 保存 ...")
-    panel.to_parquet(OUT_PANEL, index=False)
+    # 2026-11-30 T-20261130-003：分块过滤+流式落盘。整表 feats[mask].copy() 在
+    # 7.8M 行 × ~200 列时触发 numpy OOM（Unable to allocate 1.22 GiB, shape (21,7805563)），
+    # 生产机 31.4GB 内存 / 12.4GB 页面文件在盘中多进程并存时必然复现。
+    # 改为按行位置分块 copy/过滤/写 parquet，再用 ParquetWriter 顺序拼接，数值与行序不变
+    # （2026-11-30 全量实测：4,915,814 行，2019-01-10 → 2026-11-30，与旧面板 11-27 尾部逐值 diff=0）。
+    print("[6/6] 保存（分块）...")
+    _mask = (feats["trade_date"] >= pd.Timestamp(args.panel_start)).to_numpy()
+    _pos = np.flatnonzero(_mask)
+    import pyarrow.parquet as _pq
+    _parts_dir = os.path.join(OUT_DIR, "_v2_build_parts")
+    os.makedirs(_parts_dir, exist_ok=True)
+    for _f in os.listdir(_parts_dir):
+        if _f.endswith(".parquet"):
+            os.remove(os.path.join(_parts_dir, _f))
+    _CH = 600000
+    _parts = []
+    _before = 0
+    _n_rows = 0
+    _min_d = None
+    _max_d = None
+    _codes = set()
+    for _i in range(0, len(_pos), _CH):
+        _blk = feats.iloc[_pos[_i:_i + _CH]].copy()
+        _before += len(_blk)
+        _blk = _blk.replace([np.inf, -np.inf], np.nan)
+        _blk = _blk.dropna(subset=BASE_FEATURES)
+        if len(_blk) == 0:
+            continue
+        _p = os.path.join(_parts_dir, "part_%03d.parquet" % (_i // _CH))
+        _blk.to_parquet(_p, index=False)
+        _parts.append(_p)
+        _n_rows += len(_blk)
+        _d0 = _blk["trade_date"].min(); _d1 = _blk["trade_date"].max()
+        _min_d = _d0 if _min_d is None or _d0 < _min_d else _min_d
+        _max_d = _d1 if _max_d is None or _d1 > _max_d else _max_d
+        _codes.update(_blk["ts_code"].unique().tolist())
+        print(f"    分块 {_i // _CH + 1}: {len(_blk):,} 行")
+        del _blk
+    _writer = None
+    for _p in _parts:
+        _t = _pq.read_table(_p)
+        if _writer is None:
+            _writer = _pq.ParquetWriter(OUT_PANEL, _t.schema)
+        _writer.write_table(_t)
+        del _t
+    if _writer is not None:
+        _writer.close()
+    print(f"    过滤前: {_before:,} -> 过滤后: {_n_rows:,}")
     meta = {
         "feature_cols": ALL_FEATURES,
         "base_features": BASE_FEATURES,
@@ -366,15 +405,15 @@ def main():
         "fwd_days": args.fwd,
         "label_mode": args.label_mode,
         "label_hold_days": (args.hold or args.fwd) if args.label_mode == "open" else None,
-        "n_rows": len(panel),
-        "n_stocks": int(panel["ts_code"].nunique()),
-        "date_range": [str(panel["trade_date"].min()), str(panel["trade_date"].max())],
+        "n_rows": _n_rows,
+        "n_stocks": int(len(_codes)),
+        "date_range": [str(_min_d), str(_max_d)],
     }
     with open(OUT_META, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
     print("    保存到:", OUT_PANEL)
     print("    特征总数:", len(ALL_FEATURES), "（基础", len(BASE_FEATURES), "+ 财务", len(FIN_FEATURES), "+ 事件", len(EVENT_FEATURES), "）")
-    print("    面板日期:", panel["trade_date"].min(), "->", panel["trade_date"].max())
+    print("    面板日期:", _min_d, "->", _max_d)
 
 
 if __name__ == "__main__":

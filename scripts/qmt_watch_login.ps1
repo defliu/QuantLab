@@ -105,7 +105,7 @@ if ($started.Count -eq 0) { exit 0 }
 # 2026-10-28 夜就是被这句误导成「等人工点登录」，实际券商侧 200003 超时、点了也一样超时。
 Start-Sleep -Seconds 90
 $probe = "D:\QuantLab\scripts\qmt_login_probe.py"
-$pyExe = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"
+$pyExe = "D:/venvs/p16_chain/Scripts/python.exe"
 if (!(Test-Path $pyExe)) { $pyExe = "D:\Python311\python.exe" }
 foreach ($dir in $started) {
     $hit = "无日志"

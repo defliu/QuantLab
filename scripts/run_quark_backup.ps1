@@ -21,10 +21,35 @@ param(
 )
 $ErrorActionPreference = "Continue"
 
+# ---- 停机开关（AGENTS §9：编辑被计划任务调用的脚本前先落开关；本脚本自身也认开关）----
+$offSwitch = "D:/QuantLab/data/schedules/quark_backup_off"
+if (Test-Path $offSwitch) {
+    Write-Host "[STOP] 停机开关存在（$offSwitch）——本轮跳过"
+    exit 0
+}
+
 # ---- 路径 ----
-$py = "C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe"
+# 2026-11-30（T-20261130-003）：原硬编码
+#   `C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe`
+# 该 venv 整树在 11-28 17:40~11-29 01:00 之间被删，任务 11-29 起 Result=2。
+# 改为候选链：p16_chain（实测 3.11.15）优先，旧路径留作回退；quark_backup.py 仅标准库。
 $script = "D:/QuantLab/scripts/quark_backup.py"
 $log = "D:/QuantLab/data/quark_backup/scheduler.log"
+$pyCands = @(
+    "D:/venvs/p16_chain/Scripts/python.exe",
+    "C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe"
+)
+$py = $null
+foreach ($c in $pyCands) { if (Test-Path $c) { $py = $c; break } }
+if (-not $py) {
+    $g = Get-Command python -ErrorAction SilentlyContinue
+    if ($g) { $py = $g.Source }
+}
+if (-not $py) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $log) | Out-Null
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] !! 找不到可用 Python（候选：$($pyCands -join ' | ')）" -Encoding UTF8
+    exit 2
+}
 
 # ---- node 必须可见（S4U session 0 环境 PATH 不含 nodejs）----
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {

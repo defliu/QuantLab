@@ -58,7 +58,7 @@ if (Test-Path $dayCnt) { [void]([int]::TryParse((Get-Content $dayCnt -Raw).Trim(
 # 注意 "HHmm" 是**字符串**：只在「同一自然日内、不跨零点」的区间上单写界才安全（spec §10.3）。
 $hhmm = Get-Date -Format "HHmm"
 $isDaySlot = ($hhmm -gt "0845" -and $hhmm -lt "2100")
-$py = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"
+$py = "D:/venvs/p16_chain/Scripts/python.exe"
 if (!(Test-Path $py)) { $py = "D:\Python311\python.exe" }
 
 function Write-Log([string]$msg) {

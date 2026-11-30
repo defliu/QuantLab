@@ -28,7 +28,10 @@ $tag = "de_" + $Mode + "_" + $date
 $log = Join-Path $sched ($tag + ".log")
 $promptFile = Join-Path $sched ($tag + ".prompt.txt")
 $outFile = Join-Path $sched ($tag + ".md")
-$py = "C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe"
+# 2026-11-30（T-20261130-003）：原路径 `...\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe`
+# 整树在 11-28 17:40~11-29 01:00 之间被删 → 12 次 intraday + nightly + reconcile 全被误判「非交易日」。
+# 改用 p16_chain venv（实测 3.11.15 + numpy 2.4.6 + lightgbm 4.6.0 + pandas 3.0.5）。
+$py = "D:/venvs/p16_chain/Scripts/python.exe"
 # 2026-11-10（T-20261110-003）：LLM 执行引擎默认切到 QD CLI headless（qd_cli_run.ps1），
 # 原因：deveco 华为 ID 登录态 11-10 失效（`Sign in with HUAWEI ID...`）导致 4 个 DE 任务
 # 全部 rc=1；QD CLI 本地凭据持久、单次进程无会话依赖、连续 5/5 rc=0。
@@ -62,11 +65,31 @@ function Send-Notify([string]$text) {
 }
 
 # 交易日检查（0=交易日，1=非交易日 -> 跳过）
-& $py "$proj\is_trade_day.py" *>> $log
-if ($LASTEXITCODE -ne 0) {
+# 2026-11-30（T-20261130-003）修正：原实现是
+#   `& $py ... *>> $log ; if ($LASTEXITCODE -ne 0) { 判非交易日 }`
+# 解释器路径被删后 `& $py` 抛 CommandNotFoundException 且**不刷新** $LASTEXITCODE，
+# 残留值把 11-30 全天 12 次 intraday + nightly + reconcile 全判成「非交易日」并推飞书（假阴性）。
+# 现改为三段判定：交易日只由 is_trade_day.py 的**正常返回**（0=交易日 / 1=非交易日）决定；
+# 解释器缺失、探针跑不起来、返回其他码，一律报错退出（exit 2），绝不判成非交易日。
+if (-not (Test-Path $py)) {
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] !! 解释器不存在：$py" -Encoding UTF8
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] !! 本轮 $Mode DE 保障无法判定交易日，报错退出（不判非交易日）" -Encoding UTF8
+    exit 2
+}
+$LASTEXITCODE = -1
+$tdOut = (& $py "$proj\is_trade_day.py" 2>&1 | Out-String)
+$tdRc = $LASTEXITCODE
+if ($tdOut.Trim().Length -gt 0) { Add-Content -Path $log -Value $tdOut.TrimEnd() -Encoding UTF8 }
+# 注意：Python 未捕获异常也返回 1，与「非交易日」同码。故 rc=1 必须同时看到
+# is_trade_day.py 的正常输出（`<date> A股交易日: 否`）才算非交易日；只有 traceback → 报错。
+if ($tdRc -eq 1 -and $tdOut -match 'A股交易日:\s*否') {
     Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] 非交易日($date)，跳过 $Mode DE 保障" -Encoding UTF8
     if ($Mode -ne "intraday") { Send-Notify "【DE保障 $Mode $date】非交易日，跳过（任务已调度未执行）" }
     exit 0
+}
+if ($tdRc -ne 0) {
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] !! 交易日判定失败 rc=$tdRc（$py `"$proj\is_trade_day.py`"），报错退出（不判非交易日）" -Encoding UTF8
+    exit 2
 }
 
 # 时间窗口

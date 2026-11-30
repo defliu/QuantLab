@@ -8,7 +8,7 @@
 # exit 2 = data source stale (>5 calendar days) -- intentional observable alert.
 # Log encoding: python pinned to UTF-8 (PYTHONIOENCODING), cmd.exe appends RAW bytes (no
 # PS 5.1 transcoding -- *>> writes UTF-16LE and corrupts mixed logs), Add-Content is UTF-8.
-$py = "C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe"
+$py = "D:/venvs/p16_chain/Scripts/python.exe"
 $dir = "D:/QuantLab/projects/Project_16_LightGBM股票大师"
 $log = "$dir/data/schedules/v13_paper_parallel.log"
 $env:PYTHONIOENCODING = "utf-8"
