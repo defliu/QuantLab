@@ -272,6 +272,62 @@ def _sync_hold_dates(path, account_id, strategy, fills, today=None):
     return len(added)
 
 
+def sync_hold_dates_snapshot(path, account_id, holds, strategy="Project_16_g2", note=""):
+    """用策略上报的**权威持仓账本**整档覆盖建仓日（2026-11-25 自闭环信号版）。
+
+    为什么不能只靠 _sync_hold_dates 回补：那只加不删。到期/止损卖出后账本仍留着该票，
+    次日构建把旧票当 kept（持有中）→ 目标仓位少配、且该票永不再买。
+    自闭环版每个信号日结束会 POST 全量 {code: 建仓日}，这里整档覆盖即真相。
+
+    安全：账号戳不符 / 结构非法 → 不写；写失败保留原档并返回 -1。
+    返回写入条数（>=0）或 -1。
+    """
+    if not path:
+        return 0
+    if not isinstance(holds, dict):
+        return -1
+    clean = {}
+    for k, v in holds.items():
+        k = str(k or "").strip()
+        v = str(v or "").strip()
+        if len(k) == 9 and k[6] == "." and len(v) == 8 and v.isdigit():
+            clean[k] = v
+    d = os.path.dirname(path)
+    if d and not os.path.isdir(d):
+        try:
+            os.makedirs(d)
+        except Exception as e:
+            log("hold_dates 目录创建失败 %r → 不写" % (e,))
+            return -1
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                old = json.load(f)
+            oacct = str(old.get("account_id", "") or "") if isinstance(old, dict) else ""
+            if oacct and str(account_id) and oacct != str(account_id):
+                log("hold_dates 账号戳不符（档=%s 上报=%s）→ 拒绝整档覆盖" % (oacct, account_id))
+                return -1
+        except Exception:
+            pass
+    payload = {
+        "account_id": str(account_id or ""),
+        "strategy": strategy or "Project_16_g2",
+        "hold_dates": clean,
+        "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "note": note or ("策略上报权威账本 %d 只（整档覆盖）" % len(clean)),
+    }
+    tmp = path + ".tmp_hub"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except Exception as e:
+        log("hold_dates 整档覆盖写失败 %r（原档保留）" % (e,))
+        return -1
+    log("hold_dates 整档覆盖 %d 只: %s" % (len(clean), ",".join(sorted(clean))))
+    return len(clean)
+
+
 def load_plan(plan_path):
     """读外部计划文件；返回 (plan_dict, raw_text) 或 (None, None)。"""
     try:
@@ -455,6 +511,16 @@ def make_handler(state):
             except Exception:
                 pass
 
+        def _drain_body(self):
+            # 回 404 前先把请求体读掉：Windows 下带着未读 body 关连接会触发 RST，
+            # 客户端拿不到 404 响应体（验收用例偶发 ConnectionAbortedError）。
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length > 0:
+                    self.rfile.read(length)
+            except Exception:
+                pass
+
         def do_GET(self):
             raw = self.path.split("?")[0].rstrip("/")
             if raw in ("/health", "/ping"):
@@ -491,9 +557,11 @@ def make_handler(state):
             elif raw.startswith("/report/"):
                 key = raw[len("/report/"):]
             else:
+                self._drain_body()
                 self._send(404, {"ok": False, "reason": "unknown_path"})
                 return
             if key not in state.routes:
+                self._drain_body()
                 self._send(404, {"ok": False, "reason": "unknown_route:%s" % key})
                 return
             try:
@@ -511,7 +579,13 @@ def make_handler(state):
                 self._send(403, {"ok": False, "reason": "account_mismatch",
                                  "expect": route_acct, "got": acct})
                 return
+            holds_full = body.get("hold_dates")
             with _LEDGER_LOCK:
+                n_snap = 0
+                if isinstance(holds_full, dict):
+                    # 策略上报权威账本（自闭环信号版每信号日结束一次）：整档覆盖，先于回补
+                    n_snap = sync_hold_dates_snapshot(hold_dates, acct, holds_full,
+                                                      body.get("strategy") or "Project_16_g2")
                 n = append_ledger(ledger, style, acct,
                                   fills, body.get("signal_id"), body.get("reason") or "exec_shell")
                 if n < 0:
@@ -523,7 +597,12 @@ def make_handler(state):
                 # P1-3（2026-11-03）：BUY 回报顺手回补建仓日（幂等、只补缺；在账本锁内串行化）
                 n_hold = _sync_hold_dates(hold_dates, acct,
                                           body.get("strategy") or _pfx, fills)
-            self._send(200, {"ok": True, "appended": n, "hold_dates_added": max(n_hold, 0)})
+            resp = {"ok": True, "appended": n, "hold_dates_added": max(n_hold, 0)}
+            if hold_dates and "hold_dates" in body:
+                # 只有请求显式携带 hold_dates 且该路由配了目标文件时才回执新字段；
+                # 旧客户端与未接线路由的响应体保持逐字不变。
+                resp["hold_dates_synced"] = max(n_snap, 0)
+            self._send(200, resp)
 
         def log_message(self, fmt, *args):
             # 客户端每 3 秒轮询一次，不逐条刷日志；只在启动与异常时说话
@@ -548,6 +627,8 @@ def main():
     ap.add_argument("--sbx-plan-dir", default="", help="G2 沙箱计划目录（/signal/g2sbx）")
     ap.add_argument("--sbx-account", default="70180771", help="G2 沙箱账号")
     ap.add_argument("--sbx-ledger", default="", help="G2 沙箱账本")
+    ap.add_argument("--sbx-hold-dates", default="",
+                    help="G2 沙箱建仓日 JSON（/report/g2sbx BUY 回补；2026-11-25 自闭环信号版开启）")
     ap.add_argument("--v13-plan-dir", default="", help="V1.3 计划目录（/signal/v13）")
     ap.add_argument("--v13-account", default="67014907", help="V1.3 账号")
     ap.add_argument("--v13-ledger", default="", help="V1.3 账本")
