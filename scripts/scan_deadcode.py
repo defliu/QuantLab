@@ -15,7 +15,9 @@
   python scan_deadcode.py --paths a.py b/  # 指定文件或目录
   python scan_deadcode.py --out report.md  # 同时落报告
 
-退出码：0=无命中；1=有命中（P1/P2 任一）。
+退出码：0=无 P1/P2 命中；1=有 P1/P2 命中（任一）。
+        ast.parse 失败的文件不静默丢弃、也不计入退出码，单独列在「SYNTAX 解析失败」段，
+        便于人工判断（例如 _deploy_bak 下把非 Python 内容存成 .py 的快照）。
 
 接入点：
   1. build.py 构建前置（每次发版必扫）
@@ -239,13 +241,20 @@ def find_p2_text_hits(src):
 
 
 def scan_file(path):
-    """扫描单个文件，返回 (p1_hits, p2_hits)。"""
+    """扫描单个文件，返回 (p1_hits, p2_hits, syntax_errors)。
+
+    元组宽度约定（消费处必须一致，改动请同步 main()）：
+      p1_hits      5 元组 (lineno, col_name, col_offset, check_lineno, check_src)
+      p2_hits      4 元组 (lineno, var, col_offset, segment)
+      syntax_errors 2 元组 (lineno, msg)
+    """
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             src = f.read()
         tree = ast.parse(src)
     except SyntaxError as e:
-        return [("SYNTAX", e.lineno or 0, 0, "解析失败: %s" % e)], []
+        # 语法不通过的文件是扫描对象而非崩溃源：独立通道上报，不混进 P1 的 5 元组
+        return [], [], [(e.lineno or 0, "解析失败: %s" % e)]
     lines = src.splitlines()
     p1 = []
     for (fl, cc, fo, cl) in find_p1_hits(tree, src):
@@ -258,7 +267,7 @@ def scan_file(path):
         if ln not in _p2_ln:
             p2.append((ln, col, off, seg))
             _p2_ln.add(ln)
-    return p1, p2
+    return p1, p2, []
 
 
 def main():
@@ -270,8 +279,9 @@ def main():
     files = walk_py_files(args.paths)
     total_p1 = []
     total_p2 = []
+    total_syntax = []
     for fp in files:
-        p1, p2 = scan_file(fp)
+        p1, p2, syntax = scan_file(fp)
         rel = fp
         for base in (r"D:\QuantLab", P16):
             if fp.startswith(base):
@@ -281,16 +291,26 @@ def main():
             total_p1.append((rel, ln, col, off, cl, src))
         for (ln, col, off, src) in p2:
             total_p2.append((rel, ln, col, off, src))
+        for (ln, msg) in syntax:
+            total_syntax.append((rel, ln, msg))
 
     print("=" * 70)
-    print("死代码静态扫描（T-20260919-002 防线A） · 扫描文件 %d 个" % len(files))
+    print("死代码静态扫描（T-20260919-002 防线A） · 扫描文件 %d 个 · 解析失败 %d 个"
+          % (len(files), len(total_syntax)))
     print("=" * 70)
     lines = ["# 死代码静态扫描报告（T-20260919-002 防线A）", "",
              "- 扫描日期：%s" % __import__("time").strftime("%Y-%m-%d %H:%M:%S"),
-             "- 扫描文件数：%d" % len(files), ""]
-    if not total_p1 and not total_p2:
+             "- 扫描文件数：%d" % len(files),
+             "- 解析失败文件数：%d" % len(total_syntax), ""]
+    if not total_p1 and not total_p2 and not total_syntax:
         lines.append("## 结果：无命中（PASS）")
         print("结果：无命中（PASS）")
+    if total_syntax:
+        lines.append("## SYNTAX 解析失败（不影响退出码，需人工判断是否为快照/非 Python 内容）")
+        print("## SYNTAX 解析失败（%d）" % len(total_syntax))
+        for rel, ln, msg in total_syntax:
+            print("  %s:%d  [SYNTAX] %s" % (rel, ln, msg))
+            lines.append("- `%s:%d` %s" % (rel, ln, msg))
     if total_p1:
         lines.append("## P1 建列后判（高）：先 df[c]=np.nan 建列，后 if 判 not in columns（后者永假）")
         print("## P1 建列后判（高）")
