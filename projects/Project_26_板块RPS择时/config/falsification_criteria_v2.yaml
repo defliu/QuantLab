@@ -1,0 +1,120 @@
+version: 2
+frozen_date: "2026-11-30"
+status: frozen
+
+supersedes:
+  path: "config/falsification_criteria.yaml"
+  version: 1
+  sha256: "A829ABFE3679DD9B9A018778D65274199F47621E363D6DECD5F64827C86637E0"
+  commit: "9c8c7a5"
+  disposition: "v1 原文件保留不改；v1 因信号定义数学退化而不可检验，不作为证伪依据。"
+
+revision:
+  reason: >-
+    v1 的 S1/S2/S3 直接对横截面百分位（RPS）再做统计。31 个行业的平均秩
+    百分位恰好是固定均匀刻度 {0, 100/30, ..., 100}，因此横截面中位数恒等于
+    50、RPS >= 80 的行业数恒为 7（占比 7/31 = 22.58%）、中位数的 5 日变化
+    恒为 0。S1（中位数 > 60）、S2（占比 > 0.25）、S3（5 日变化 > 0）在数学上
+    不可能触发。这是定义缺陷，不是策略被证伪。
+  changed:
+    - "S1：从『RPS 横截面中位数 > 60』改为『top-K RPS 行业的等权原始 N 日收益 > 0』"
+    - "S2：从『RPS >= 80 的行业占比 > 0.25』改为『原始 N 日收益 > 0 的行业占比 > 0.5』"
+    - "S3：从『RPS 中位数的 5 日变化 > 0』改为『S1 强度指标的 5 日变化 > 0』"
+    - "短段终点：从 2026-11-30 改为 2026-09-30；官方行业指数与基准指数均只覆盖到 2026-09-30，2026-10-01~11-30 按数据缺口剔除，不用个股聚合代理进入主结果。"
+  unchanged:
+    - "长段样本 2019-01-01~2025-12-31"
+    - "基准（000300 / 000905）、大盘门控定义（000300 close > MA60）"
+    - "信号观察时点、T+1 执行、持仓规则、现金收益、单边 5bps 成本"
+    - "评估四格、A/B 判据阈值、主检验格、成立/不成立/证据不足判定规则"
+  no_further_revision: >-
+    v2 是最后一次定义修订，不设 v3。若 v2 未达到成立标准，按冻结规则照实
+    结题，不再修改定义重跑。
+  not_post_hoc: >-
+    v2 在任何 v2 回测运行之前冻结。修订原因是 v1 数学退化，不是因为结果
+    好坏；评估阈值与判定规则与 v1 逐项一致，未做任何调参。
+
+research_question: >-
+  Sector-level RPS timing, applied only as an on/off overlay on a fixed
+  benchmark, must improve risk-adjusted return versus buy-and-hold and add
+  value over the 000300 > MA60 market gate.
+
+samples:
+  long:
+    start: "2019-01-01"
+    end: "2025-12-31"
+  short:
+    start: "2026-07-03"
+    end: "2026-09-30"
+    note: >-
+      官方申万一级行业指数与 000300/000905 均覆盖到 2026-09-30；
+      2026-10-01~2026-11-30 无官方指数，标注为数据缺口、不纳入统计。
+
+data_sources:
+  long_sector: "D:/astock/index/sw_l1_daily.parquet（31 个申万一级行业指数 close）"
+  short_sector: "D:/astock/index/sw_l1_daily.parquet（同上；官方指数覆盖到 2026-09-30）"
+  long_benchmark: "D:/astock/index/index_daily/{000300.SH,000905.SH}.parquet 的 close"
+  short_benchmark: "D:/astock/index/index_daily/{000300.SH,000905.SH}.parquet 的 close"
+  short_market_gate: "官方 000300.SH close > MA60"
+  stock_daily: "仅用于交易日历、数据质量核查与交叉校验，不参与主结果收益计算"
+  gap_handling: >-
+    D:/astock/index/ 下行业指数与指数日线停在 2026-09-30，mtime 2026-10-05；
+    2026-10-01~2026-11-30 标注为数据缺口、不纳入统计。个股聚合只在
+    重叠期做交叉校验，不作为任何主结果收益或信号的来源。
+
+signals:
+  primary_window: 20
+  exploratory_windows: [60, 120]
+  top_k: 5
+  S1:
+    name: "强度（strength）"
+    definition: "按 RPS_N 排序取前 K=5 个行业，其原始 N 日收益的等权平均 > 0"
+    economic_meaning: "最强的一批板块自身在上涨，而不是仅仅排名靠前。"
+  S2:
+    name: "广度（breadth）"
+    definition: "原始 N 日收益 > 0 的行业数 / 有效行业数 > 0.5"
+    economic_meaning: "多数行业参与上涨，而不是少数板块拉指数。"
+  S3:
+    name: "动量（momentum）"
+    definition: "S1 强度指标的 5 个交易日变化 > 0"
+    economic_meaning: "领涨板块的绝对强度仍在改善。"
+  gate:
+    definition: "市场收盘价 > 60 个交易日移动平均"
+    source: "官方 000300.SH close"
+
+execution:
+  signal_observation: "close T"
+  execution: "close T+1"
+  position_rule: "position = signal.shift(2)"
+  cash_return: 0.0
+  one_way_cost_bps: 5
+
+primary_test:
+  variant: "S1_AND_gate"
+  window: 20
+  benchmark: "CSI300"
+  sample: "long"
+
+evaluation_cells:
+  - {sample: "long", benchmark: "CSI300"}
+  - {sample: "long", benchmark: "CSI500"}
+  - {sample: "short", benchmark: "CSI300"}
+  - {sample: "short", benchmark: "CSI500"}
+
+criteria:
+  vs_buy_and_hold:
+    min_sharpe_improvement: 0.10
+    min_max_drawdown_reduction_pct: 30
+    min_annual_return_ratio: 0.80
+  vs_gate_only:
+    min_sharpe_improvement: 0.10
+    max_drawdown_must_not_be_worse: true
+    min_annual_return_ratio: 0.90
+
+verdict:
+  established: "all four evaluation cells pass both vs_buy_and_hold and vs_gate_only"
+  not_established: "long x CSI300 primary cell fails either vs_buy_and_hold or vs_gate_only"
+  insufficient: "long x CSI300 passes, but not all four cells pass"
+
+multiple_testing:
+  confirmatory: "S1_AND_gate / window=20 / CSI300 / long"
+  exploratory: "all other variants, windows, benchmarks, and the short sample"
