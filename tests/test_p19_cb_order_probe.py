@@ -12,6 +12,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY_DIR = ROOT / "projects" / "Project_19_可转债双低" / "verify"
 SRC = VERIFY_DIR / "p19_cb_order_probe_src.py"
@@ -30,6 +32,28 @@ def load_module(name: str, path: Path):
 probe_mod = load_module("p19_cb_order_probe_src", SRC)
 builder_mod = load_module("p19_build_cb_order_probe", BUILDER)
 collector_mod = load_module("p19_collect_probe_evidence", COLLECTOR)
+
+
+@pytest.fixture(autouse=True)
+def _freeze_local_test_date(monkeypatch):
+    """Pin the probe's local-date safety gate to TEST_DATE.
+
+    Probe._in_window() intentionally requires both the market clock and the
+    host's local date to equal TEST_DATE, so tests must not depend on the
+    date of the machine running them.  CI runs in UTC, where 2026-12-01
+    09:31 CST is still 2026-11-30, which used to short-circuit every case.
+    Freeze only the no-argument localtime() call used by that gate; calls
+    with an explicit timestamp stay real so epoch / millisecond clock
+    parsing still round-trips through the host timezone.
+    """
+    real_localtime = time.localtime
+
+    def _localtime(secs=None):
+        if secs is None:
+            return time.struct_time((2026, 12, 1, 9, 31, 0, 0, 0, -1))
+        return real_localtime(secs)
+
+    monkeypatch.setattr(probe_mod.time, "localtime", _localtime)
 
 
 class FakeC(object):
