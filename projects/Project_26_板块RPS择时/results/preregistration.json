@@ -1,0 +1,17 @@
+{
+  "path": "projects\\Project_26_板块RPS择时\\config\\falsification_criteria_v2.yaml",
+  "version": 2,
+  "frozen_date": "2026-11-30",
+  "sha256": "04A99D5445CD7843ECBBF420C5238F4257217E5216041C5E1EB6F10B8BEE75CB",
+  "expected_sha256": "04A99D5445CD7843ECBBF420C5238F4257217E5216041C5E1EB6F10B8BEE75CB",
+  "sha256_match": true,
+  "commit": "a4647b206f4f33869d2d137a2b6a305035afd75b",
+  "v1": {
+    "path": "projects\\Project_26_板块RPS择时\\config\\falsification_criteria.yaml",
+    "version": 1,
+    "sha256": "A829ABFE3679DD9B9A018778D65274199F47621E363D6DECD5F64827C86637E0",
+    "commit": "9c8c7a5d3ec77fc7d98578b570baef7a91b518df",
+    "disposition": "原文件保留不改；v1 因定义数学退化不可检验。"
+  },
+  "note": "v2 判据在本轮任何 v2 回测运行之前提交；sha256 不符即中止。"
+}

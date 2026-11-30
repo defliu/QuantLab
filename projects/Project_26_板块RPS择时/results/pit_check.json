@@ -1,0 +1,896 @@
+{
+  "generated_at": "2026-11-30 22:46:22",
+  "passed": true,
+  "tolerance": 0,
+  "definition": "对每个 T，删除 trade_date > T 的全部输入后重算；T 日的 RPS、v2 信号、门控与聚合校验值必须与全量计算逐位相等（缺失值位置也一致）。",
+  "n_checks": 119,
+  "n_failed": 0,
+  "official": {
+    "n_checks": 90,
+    "n_failed": 0,
+    "dates": [
+      "2018-07-02",
+      "2019-02-28",
+      "2020-10-22",
+      "2022-06-16",
+      "2024-02-01",
+      "2025-12-31"
+    ],
+    "checks": [
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2018-07-02",
+        "item": "RPS20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2018-07-02",
+        "item": "RET20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2018-07-02",
+        "item": "RPS60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2018-07-02",
+        "item": "RET60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2018-07-02",
+        "item": "RPS120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2018-07-02",
+        "item": "RET120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2018-07-02",
+        "item": "S1_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2018-07-02",
+        "item": "S2_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2018-07-02",
+        "item": "S3_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2018-07-02",
+        "item": "S1_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2018-07-02",
+        "item": "S2_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2018-07-02",
+        "item": "S3_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2018-07-02",
+        "item": "S1_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2018-07-02",
+        "item": "S2_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2018-07-02",
+        "item": "S3_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2019-02-28",
+        "item": "RPS20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2019-02-28",
+        "item": "RET20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2019-02-28",
+        "item": "RPS60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2019-02-28",
+        "item": "RET60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2019-02-28",
+        "item": "RPS120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2019-02-28",
+        "item": "RET120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2019-02-28",
+        "item": "S1_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2019-02-28",
+        "item": "S2_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2019-02-28",
+        "item": "S3_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2019-02-28",
+        "item": "S1_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2019-02-28",
+        "item": "S2_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2019-02-28",
+        "item": "S3_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2019-02-28",
+        "item": "S1_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2019-02-28",
+        "item": "S2_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2019-02-28",
+        "item": "S3_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2020-10-22",
+        "item": "RPS20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2020-10-22",
+        "item": "RET20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2020-10-22",
+        "item": "RPS60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2020-10-22",
+        "item": "RET60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2020-10-22",
+        "item": "RPS120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2020-10-22",
+        "item": "RET120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2020-10-22",
+        "item": "S1_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2020-10-22",
+        "item": "S2_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2020-10-22",
+        "item": "S3_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2020-10-22",
+        "item": "S1_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2020-10-22",
+        "item": "S2_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2020-10-22",
+        "item": "S3_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2020-10-22",
+        "item": "S1_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2020-10-22",
+        "item": "S2_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2020-10-22",
+        "item": "S3_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2022-06-16",
+        "item": "RPS20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2022-06-16",
+        "item": "RET20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2022-06-16",
+        "item": "RPS60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2022-06-16",
+        "item": "RET60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2022-06-16",
+        "item": "RPS120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2022-06-16",
+        "item": "RET120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2022-06-16",
+        "item": "S1_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2022-06-16",
+        "item": "S2_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2022-06-16",
+        "item": "S3_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2022-06-16",
+        "item": "S1_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2022-06-16",
+        "item": "S2_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2022-06-16",
+        "item": "S3_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2022-06-16",
+        "item": "S1_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2022-06-16",
+        "item": "S2_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2022-06-16",
+        "item": "S3_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2024-02-01",
+        "item": "RPS20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2024-02-01",
+        "item": "RET20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2024-02-01",
+        "item": "RPS60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2024-02-01",
+        "item": "RET60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2024-02-01",
+        "item": "RPS120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2024-02-01",
+        "item": "RET120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2024-02-01",
+        "item": "S1_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2024-02-01",
+        "item": "S2_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2024-02-01",
+        "item": "S3_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2024-02-01",
+        "item": "S1_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2024-02-01",
+        "item": "S2_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2024-02-01",
+        "item": "S3_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2024-02-01",
+        "item": "S1_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2024-02-01",
+        "item": "S2_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2024-02-01",
+        "item": "S3_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2025-12-31",
+        "item": "RPS20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2025-12-31",
+        "item": "RET20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2025-12-31",
+        "item": "RPS60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2025-12-31",
+        "item": "RET60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_rps",
+        "date": "2025-12-31",
+        "item": "RPS120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_raw_return",
+        "date": "2025-12-31",
+        "item": "RET120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2025-12-31",
+        "item": "S1_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2025-12-31",
+        "item": "S2_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2025-12-31",
+        "item": "S3_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2025-12-31",
+        "item": "S1_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2025-12-31",
+        "item": "S2_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2025-12-31",
+        "item": "S3_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2025-12-31",
+        "item": "S1_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2025-12-31",
+        "item": "S2_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_sw_l1_signal",
+        "date": "2025-12-31",
+        "item": "S3_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      }
+    ],
+    "definition": "官方申万一级指数在 T 日截断后重算 N 日收益、RPS 与 v2 信号；T 日 31 个行业的数值与布尔值必须与全量计算逐位一致。"
+  },
+  "gate": {
+    "n_checks": 6,
+    "n_failed": 0,
+    "dates": [
+      "2019-01-02",
+      "2022-07-05",
+      "2025-12-31",
+      "2026-07-03",
+      "2026-08-17",
+      "2026-09-30"
+    ],
+    "checks": [
+      {
+        "source": "official_000300_gate",
+        "date": "2019-01-02",
+        "item": "close>MA60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_000300_gate",
+        "date": "2022-07-05",
+        "item": "close>MA60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_000300_gate",
+        "date": "2025-12-31",
+        "item": "close>MA60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_000300_gate",
+        "date": "2026-07-03",
+        "item": "close>MA60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_000300_gate",
+        "date": "2026-08-17",
+        "item": "close>MA60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "official_000300_gate",
+        "date": "2026-09-30",
+        "item": "close>MA60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      }
+    ],
+    "definition": "官方 000300 收盘价在 T 日截断后重算 MA60 与门控；T 日门控布尔值必须与全量计算一致。"
+  },
+  "alignment": {
+    "n_checks": 15,
+    "n_failed": 0,
+    "hole_date": "2026-08-11",
+    "previous_sector_date": "2026-08-10",
+    "checks": [
+      {
+        "source": "short_gap_boolean_ffill",
+        "date": "2026-08-11",
+        "item": "S1_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_boolean_ffill",
+        "date": "2026-08-11",
+        "item": "S2_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_boolean_ffill",
+        "date": "2026-08-11",
+        "item": "S3_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_numeric_no_interpolation",
+        "date": "2026-08-11",
+        "item": "strength_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_numeric_no_interpolation",
+        "date": "2026-08-11",
+        "item": "breadth_20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_boolean_ffill",
+        "date": "2026-08-11",
+        "item": "S1_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_boolean_ffill",
+        "date": "2026-08-11",
+        "item": "S2_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_boolean_ffill",
+        "date": "2026-08-11",
+        "item": "S3_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_numeric_no_interpolation",
+        "date": "2026-08-11",
+        "item": "strength_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_numeric_no_interpolation",
+        "date": "2026-08-11",
+        "item": "breadth_60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_boolean_ffill",
+        "date": "2026-08-11",
+        "item": "S1_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_boolean_ffill",
+        "date": "2026-08-11",
+        "item": "S2_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_boolean_ffill",
+        "date": "2026-08-11",
+        "item": "S3_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_numeric_no_interpolation",
+        "date": "2026-08-11",
+        "item": "strength_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "short_gap_numeric_no_interpolation",
+        "date": "2026-08-11",
+        "item": "breadth_120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      }
+    ],
+    "definition": "2026-08-11 官方申万指数无行情。对齐到个股日历后，S1/S2/S3 布尔信号必须等于 2026-08-10 的已知值；strength/breadth 数值必须保持缺省，不得插值。"
+  },
+  "aggregated": {
+    "n_checks": 8,
+    "n_failed": 0,
+    "dates": [
+      "2026-08-11",
+      "2026-09-30"
+    ],
+    "checks": [
+      {
+        "source": "stock_aggregation_rps",
+        "date": "2026-08-11",
+        "item": "RPS20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "stock_aggregation_rps",
+        "date": "2026-08-11",
+        "item": "RPS60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "stock_aggregation_rps",
+        "date": "2026-08-11",
+        "item": "RPS120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "stock_aggregation_daily_return",
+        "date": "2026-08-11",
+        "item": "daily_return",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "stock_aggregation_rps",
+        "date": "2026-09-30",
+        "item": "RPS20",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "stock_aggregation_rps",
+        "date": "2026-09-30",
+        "item": "RPS60",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "stock_aggregation_rps",
+        "date": "2026-09-30",
+        "item": "RPS120",
+        "passed": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "source": "stock_aggregation_daily_return",
+        "date": "2026-09-30",
+        "item": "daily_return",
+        "passed": true,
+        "max_abs_diff": 0.0
+      }
+    ],
+    "definition": "个股聚合口径（仅交叉校验）在 T 日截断个股行情、成分与权重后重算行业日收益与 RPS；T 日数值必须与全量计算逐位一致。"
+  },
+  "notes": [
+    "主结果只用官方申万一级指数，天然 PIT；个股聚合只用于重叠期交叉校验。",
+    "2026-08-11 官方申万缺行，短段布尔信号沿用 08-10；数值列不插值。",
+    "门控使用官方 000300 收盘价；T 日截断后 MA60 与门控不变。"
+  ]
+}

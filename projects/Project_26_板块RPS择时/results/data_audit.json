@@ -1,0 +1,467 @@
+{
+  "generated_at": "2026-11-30 22:44:58",
+  "calendar": {
+    "stock_daily_full_range": {
+      "min": "2015-01-05",
+      "max": "2026-11-30",
+      "n_dates": 2893
+    },
+    "long_sample": {
+      "start": "2019-01-01",
+      "end": "2025-12-31",
+      "n_dates": 1699
+    },
+    "short_sample": {
+      "start": "2026-07-03",
+      "end": "2026-09-30",
+      "n_dates": 63
+    },
+    "excluded_gap": {
+      "start": "2026-10-01",
+      "end": "2026-11-30",
+      "n_dates": 38,
+      "official_index_available": false
+    },
+    "notes": [
+      "交易日历以 D:/astock/daily/stock_daily.parquet 的 trade_date 为准。",
+      "2026-09-25 不在个股主库交易日历中，按休市处理，不计为缺失。"
+    ]
+  },
+  "stock_daily": {
+    "path": "D:\\astock\\daily\\stock_daily.parquet",
+    "range": {
+      "min": "2009-01-05",
+      "max": "2026-11-30",
+      "n_dates": 4349
+    },
+    "short_window_quality": {
+      "n_rows": 349024,
+      "n_dates": 63,
+      "pct_chg_nan_rows": 0,
+      "close_nan_rows": 0,
+      "is_st_nan_rows": 17963,
+      "top_abs_pct_chg": [
+        {
+          "trade_date": "2026-07-10",
+          "ts_code": "301583.SZ",
+          "pct_chg": 858.8496,
+          "close": 216.7
+        },
+        {
+          "trade_date": "2026-09-22",
+          "ts_code": "920229.BJ",
+          "pct_chg": 742.374,
+          "close": 132.0
+        },
+        {
+          "trade_date": "2026-09-22",
+          "ts_code": "301686.SZ",
+          "pct_chg": 683.2851,
+          "close": 433.0
+        },
+        {
+          "trade_date": "2026-08-11",
+          "ts_code": "301717.SZ",
+          "pct_chg": 662.2367,
+          "close": 503.0
+        },
+        {
+          "trade_date": "2026-09-29",
+          "ts_code": "301716.SZ",
+          "pct_chg": 653.1616,
+          "close": 578.88
+        },
+        {
+          "trade_date": "2026-07-27",
+          "ts_code": "920176.BJ",
+          "pct_chg": 599.5036,
+          "close": 155.01
+        },
+        {
+          "trade_date": "2026-09-23",
+          "ts_code": "920025.BJ",
+          "pct_chg": 580.7512,
+          "close": 29.0
+        },
+        {
+          "trade_date": "2026-08-18",
+          "ts_code": "688826.SH",
+          "pct_chg": 516.4384,
+          "close": 1152.0
+        },
+        {
+          "trade_date": "2026-07-27",
+          "ts_code": "688825.SH",
+          "pct_chg": 465.8199,
+          "close": 49.0
+        },
+        {
+          "trade_date": "2026-08-19",
+          "ts_code": "688836.SH",
+          "pct_chg": 460.3448,
+          "close": 845.0
+        }
+      ]
+    },
+    "defect_days": {
+      "source_manifest": "projects/Project_22_RPS每日监控/results/defects_manifest.csv",
+      "dates": [
+        "2026-08-03",
+        "2026-08-04",
+        "2026-08-05",
+        "2026-09-14",
+        "2026-09-18"
+      ],
+      "per_date": [
+        {
+          "date": "2026-08-03",
+          "n_rows": 5529,
+          "close_nan": 0,
+          "adj_factor_nan": 0,
+          "pct_chg_nan": 0,
+          "listed_days_nan": 5525
+        },
+        {
+          "date": "2026-08-04",
+          "n_rows": 5529,
+          "close_nan": 0,
+          "adj_factor_nan": 0,
+          "pct_chg_nan": 0,
+          "listed_days_nan": 5525
+        },
+        {
+          "date": "2026-08-05",
+          "n_rows": 5532,
+          "close_nan": 0,
+          "adj_factor_nan": 0,
+          "pct_chg_nan": 0,
+          "listed_days_nan": 5528
+        },
+        {
+          "date": "2026-09-14",
+          "n_rows": 5562,
+          "close_nan": 0,
+          "adj_factor_nan": 0,
+          "pct_chg_nan": 0,
+          "listed_days_nan": 5562
+        },
+        {
+          "date": "2026-09-18",
+          "n_rows": 5553,
+          "close_nan": 0,
+          "adj_factor_nan": 0,
+          "pct_chg_nan": 0,
+          "listed_days_nan": 5553
+        }
+      ],
+      "all_price_fields_usable": true,
+      "verdict": "5 天 close / adj_factor / pct_chg 均可用，仅 listed_days 列损坏；按 P22 口径跳过 listed_days 并留痕，不影响 close / adj_factor 使用。"
+    },
+    "extreme_returns": {
+      "threshold_pct": 30.0,
+      "n_rows_abs_gt_threshold": 55,
+      "share_rows": 0.0001575822866049326,
+      "handling": "个股聚合只用于重叠期交叉校验；聚合前剔除 |单日收益| > 30% 的样本，分子分母同时剔除，并统计条数。"
+    }
+  },
+  "sw_l1": {
+    "path": "D:\\astock\\index\\sw_l1_daily.parquet",
+    "all_codes": 439,
+    "l1_codes_expected": 31,
+    "l1_codes_found": 31,
+    "l1_codes_missing": [],
+    "range": {
+      "min": "2015-01-05",
+      "max": "2026-09-30",
+      "n_dates": 2854,
+      "n_rows": 88474
+    },
+    "per_date_counts": {
+      "min": 31,
+      "max": 31,
+      "median": 31.0,
+      "n_dates_not_equal_max": 0,
+      "dates_not_equal_max_examples": []
+    },
+    "con_codes_null_rows": 31,
+    "con_codes_null_dates": [
+      "2026-09-14"
+    ],
+    "missing_long_days": 0,
+    "missing_short_days": 1,
+    "missing_short_examples": [
+      "2026-08-11"
+    ],
+    "n_dates_in_short": 62,
+    "gap_after_2026_09_30": true
+  },
+  "l1_identification": {
+    "index_basic": {
+      "n_rows": 20920,
+      "sw_rows": 950,
+      "sw_category_counts": {
+        "行业指数": 769,
+        "基金指数": 114,
+        "主题指数": 21,
+        "风格指数": 20,
+        "策略指数": 9,
+        "期货指数": 8,
+        "规模指数": 7,
+        "综合指数": 1,
+        "其他指数": 1
+      },
+      "has_first_level_category": false,
+      "note": "index_basic 没有『一级行业指数』分类值，无法单独区分申万一级/二级/三级；一级代码由固定白名单确定，并用 con_codes 成分并集做可复核验证。"
+    },
+    "whitelist": [
+      {
+        "ts_code": "801010.SI",
+        "name": "申万农林牧渔",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801030.SI",
+        "name": "申万基础化工Ⅰ",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801040.SI",
+        "name": "申万钢铁Ⅰ",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801050.SI",
+        "name": "申万有色金属",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801080.SI",
+        "name": "申万电子",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801110.SI",
+        "name": "申万家用电器",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801120.SI",
+        "name": "申万食品饮料",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801130.SI",
+        "name": "申万纺织服饰",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801140.SI",
+        "name": "申万轻工制造",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801150.SI",
+        "name": "申万医药生物",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801160.SI",
+        "name": "申万公用事业",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801170.SI",
+        "name": "申万交通运输",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801180.SI",
+        "name": "申万房地产",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801200.SI",
+        "name": "申万商贸零售",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801210.SI",
+        "name": "申万社会服务",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801230.SI",
+        "name": "申万综合",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801710.SI",
+        "name": "申万建筑材料Ⅰ",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801720.SI",
+        "name": "申万建筑装饰Ⅰ",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801730.SI",
+        "name": "申万电力设备",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801740.SI",
+        "name": "申万国防军工",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801750.SI",
+        "name": "申万计算机",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801760.SI",
+        "name": "申万传媒Ⅰ",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801770.SI",
+        "name": "申万通信",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801780.SI",
+        "name": "申万银行",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801790.SI",
+        "name": "申万非银金融",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801880.SI",
+        "name": "申万汽车",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801890.SI",
+        "name": "申万机械设备Ⅰ",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801950.SI",
+        "name": "申万煤炭",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801960.SI",
+        "name": "申万石油石化",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801970.SI",
+        "name": "申万环保",
+        "category": "行业指数"
+      },
+      {
+        "ts_code": "801980.SI",
+        "name": "申万美容护理",
+        "category": "行业指数"
+      }
+    ],
+    "n_whitelist": 31,
+    "union_checks": [
+      {
+        "date": "2025-06-30",
+        "available": true,
+        "n_rows": 31,
+        "n_l1_rows": 31,
+        "all_codes_union": 5732,
+        "l1_union": 5732,
+        "unions_equal": true,
+        "non_l1_not_subset_count": 0
+      },
+      {
+        "date": "2026-06-30",
+        "available": true,
+        "n_rows": 31,
+        "n_l1_rows": 31,
+        "all_codes_union": 5864,
+        "l1_union": 5864,
+        "unions_equal": true,
+        "non_l1_not_subset_count": 0
+      },
+      {
+        "date": "2026-09-30",
+        "available": true,
+        "n_rows": 439,
+        "n_l1_rows": 31,
+        "all_codes_union": 5880,
+        "l1_union": 5880,
+        "unions_equal": true,
+        "non_l1_not_subset_count": 0
+      }
+    ],
+    "union_conclusion": "三个验证日上，31 个一级代码的成分并集恰好等于全部申万代码的成分并集，且所有非一级代码的成分均为该并集的子集，0 例外。"
+  },
+  "ci_l1": {
+    "path": "D:\\astock\\index\\ci_l1_daily.parquet",
+    "all_codes": 493,
+    "l1_codes_expected": 30,
+    "l1_codes_found": 30,
+    "l1_codes_missing": [],
+    "range": {
+      "min": "2010-01-04",
+      "max": "2026-09-30",
+      "n_dates": 4066,
+      "n_rows": 120280
+    },
+    "missing_long_days": 0,
+    "note": "中信一级仅用于数据可用性核查，不参与主结果。"
+  },
+  "stock_basic": {
+    "n_rows": 5933,
+    "industry_nunique": 139,
+    "note": "stock_basic.industry 是申万二级/细分行业口径，不能直接当申万一级映射；本项目主口径使用官方行业指数。"
+  },
+  "benchmarks": {
+    "CSI300": {
+      "code": "000300.SH",
+      "range": {
+        "min": "2005-04-08",
+        "max": "2026-09-30",
+        "n_dates": 5221,
+        "n_rows": 5221
+      },
+      "missing_long_days": 0,
+      "missing_short_days": 0,
+      "missing_short_examples": [],
+      "q3_rows": 63,
+      "q3_close_nan": 0,
+      "q3_pct_chg_nan": 0
+    },
+    "CSI500": {
+      "code": "000905.SH",
+      "range": {
+        "min": "2007-01-15",
+        "max": "2026-09-30",
+        "n_dates": 4792,
+        "n_rows": 4792
+      },
+      "missing_long_days": 0,
+      "missing_short_days": 0,
+      "missing_short_examples": [],
+      "q3_rows": 63,
+      "q3_close_nan": 0,
+      "q3_pct_chg_nan": 0
+    }
+  },
+  "gaps": {
+    "index_tables_stop": "2026-09-30",
+    "stock_daily_stop": "2026-11-30",
+    "short_gap_start": "2026-10-01",
+    "short_gap_end": "2026-11-30",
+    "handling": "方案 (a)：2026-10-01~2026-11-30 官方申万一级指数与000300/000905 均断档，该段标注为数据缺口、不纳入统计；短段统一定义为 2026-07-03~2026-09-30。个股聚合只在2025 全年与 2026Q3 做重叠期交叉校验，不进入主结果。"
+  }
+}
