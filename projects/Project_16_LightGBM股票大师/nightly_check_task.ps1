@@ -23,29 +23,43 @@ if (Test-Path $stopSwitch) {
     exit 0
 }
 
-# Python 探测（与 run_scheduled.ps1 Get-GoodPy 同口径：需带 numpy/lightgbm）
-# T-20261012-001：候选顺序修正，与 run_scheduled.ps1 同批修复。原候选只有
-# `Get-Command python`（本机=WindowsApps 商店 stub，exit 9009）与 $FALLBACK_PY
-# （TRAE SOLO 内置，缺 encodings 已损坏），均测不过即 exit 1；唯一可用的
-# miniqmt venv 未列入候选，故必须补为首选。
+# Python 探测（T-20261129-001 重写）
+# 旧口径 `import numpy, lightgbm` 是历史遗留：nightly_check.py 模块级只 import 标准库，
+# lightgbm 从头到尾没被它 import（模型训练/预测由 deploy_predict*.py 另跑）。真正需要的是
+# pandas + pyarrow（A1 主库/ A3 moneyflow / B1 面板 / B6 merged 全走 read_parquet，A1 首选
+# pyarrow row-group statistics），外加 --fix 腿调 refresh_panel_v3.py 需要的 numpy。
+#
+# 2026-11-29 断链根因：首选候选 `C:\Users\Administrator\.workbuddy\...\miniqmt\Scripts\python.exe`
+# 随 WorkBuddy 于 2026-11-28 上午被整体移除（目录已不存在，非解释器损坏）。其余候选本机实测
+# 全部测不过——`Get-Command python` = WindowsApps 商店 stub；$FALLBACK_PY = TRAE SOLO 内置
+# 缺 encodings（No module named 'encodings'）——于是 11-29 01:00 起每轮都打
+# `!! 未找到带 numpy/lightgbm 的 Python` 并 exit 1，检修报告停更（11-28 01:13 exit=0 是最后一轮）。
+#
+# 现口径：以本机常驻研究环境 D:\Python311\python.exe（3.11.15 + numpy 2.4.6 / pandas 3.0.5 /
+# pyarrow 25.0.1）为首选，与 scripts/qmt_signal_hub.ps1 的 $python 同源；旧 miniqmt 路径保留为
+# 次选（将来 WorkBuddy 若恢复无需再改）。候选清单同时进日志，失败时能直接看出试过哪些。
+$PRIMARY_PY = "D:\Python311\python.exe"
 $MINIQMT_PY = "C:\Users\Administrator\.workbuddy\binaries\python\envs\miniqmt\Scripts\python.exe"
 $FALLBACK_PY = "C:\Users\Administrator\AppData\Roaming\TRAE SOLO CN\ModularData\ai-agent\vm\tools\python\python.exe"
+$PROBE = "import numpy, pandas, pyarrow; print('OK')"
 $py = $null
 $cands = @()
+if (Test-Path $PRIMARY_PY) { $cands += $PRIMARY_PY }
 if (Test-Path $MINIQMT_PY) { $cands += $MINIQMT_PY }
 $p = (Get-Command python -ErrorAction SilentlyContinue).Source
 if ($p) { $cands += $p }
 if (Test-Path $FALLBACK_PY) { $cands += $FALLBACK_PY }
 foreach ($c in $cands) {
     try {
-        $v = & $c -c "import numpy, lightgbm; print('OK')" 2>$null | Select-Object -Last 1
+        $v = & $c -c $PROBE 2>$null | Select-Object -Last 1
         if ($v -eq 'OK') { $py = $c; break }
     } catch { }
 }
 if (-not $py) {
-    Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] !! 未找到带 numpy/lightgbm 的 Python" -Encoding UTF8
+    Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] !! 未找到带 numpy/pandas/pyarrow 的 Python（候选: $($cands -join ' | ')）" -Encoding UTF8
     exit 1
 }
+Add-Content -Path $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Python = $py" -Encoding UTF8
 
 $ts = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
 Add-Content -Path $log -Value "[$ts] ==== 夜间检修开始（fix 开启）====" -Encoding UTF8

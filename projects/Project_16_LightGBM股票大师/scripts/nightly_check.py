@@ -671,20 +671,30 @@ def check_f(fix):
             log("F", "F1 磁盘 %s" % name, "PASS" if free_gb > 10 else "WARN", "剩余 %.1f GB" % free_gb)
         except Exception as e:
             log("F", "F1 磁盘 %s" % name, "WARN", repr(e))
-    # F2 QMT_POOL 清理（>14 天的 *_nav*.txt / 旧日志）
-    if fix and os.path.isdir("D:/QMT_POOL"):
-        removed = 0
+    # F2 QMT_POOL 旧文件盘点（2026-11-29 T-20261129-001 改只读）
+    # 原实现会在 --fix 下 os.remove >14 天的 *.txt / *.log / *.json。这违反 AGENTS §5
+    # 「交易数据永久保存」红线：D:/QMT_POOL 顶层既有 g2_trade_log.csv 一类账本旁证文件，
+    # 也可能出现成交/对账导出，按后缀+龄期批量删除属于不可逆动作，且清理类任务必须先
+    # 在代码里显式排除红线路径。现改为只盘点、只报数、绝不删除；真需要腾空间由人工确认后
+    # 单独处理（复制 → 校验 → 原件保留）。
+    if os.path.isdir("D:/QMT_POOL"):
+        stale = []
         now = time.time()
         for f in os.listdir("D:/QMT_POOL"):
             fp = os.path.join("D:/QMT_POOL", f)
             try:
                 if os.path.isfile(fp) and now - os.path.getmtime(fp) > 14 * 86400 and \
                         (f.endswith(".txt") or f.endswith(".log") or f.endswith(".json")):
-                    os.remove(fp)
-                    removed += 1
+                    stale.append(f)
             except Exception:
                 pass
-        log("F", "F2 QMT_POOL清理", "PASS", "清理 %d 个旧文件" % removed)
+        if stale:
+            log("F", "F2 QMT_POOL旧文件", "WARN",
+                "%d 个 >14 天 txt/log/json 待人工确认（未删除，红线只增不删）：%s%s"
+                % (len(stale), ", ".join(sorted(stale)[:5]),
+                   " ..." if len(stale) > 5 else ""))
+        else:
+            log("F", "F2 QMT_POOL旧文件", "PASS", "无 >14 天 txt/log/json（只读盘点）")
     # F3 脚本冒烟（P1-8：补 ENS 链 + 心跳告警链）
     bad = []
     for s in ["refresh_panel_v3.py", "refresh_panel_enh.py", "review_full.py", "rebalance_daily.py",
