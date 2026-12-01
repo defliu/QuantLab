@@ -150,7 +150,10 @@ try:
     PM._load_bridge = _stub_load("BRIDGE")
     PM._load_selfcontained = _stub_load("G2I")
     out = PM.collect_strategies("20261111", m={})
-    check("M2 传 m={} 返回 6 个策略", len(out) == 6, str(len(out)))
+    check("M2 传 m={} 返回 5 个策略（V1.3 legacy 条目已停装）", len(out) == 5, str(len(out)))
+    check("M2 不再调用 _load_v13（V1.3 只由 V13X 代表）",
+          not any(s.get("short") == "V1.3" for s in out),
+          str([s.get("short") for s in out]))
     check("M2 传 m 零现采", _called["sandbox"] == 0 and _called["collect"] == 0, str(_called))
 finally:
     for k, v in _saved.items():
@@ -380,9 +383,12 @@ try:
           not by_short["G2X"].get("stale") and not by_short["V13X"].get("stale")
           and not by_short["G2I"].get("stale"),
           str({k: by_short[k].get("stale") for k in by_short}))
-    check("M8 文件桥/退役 3 条全 stale（白名单硬判）",
-          all(by_short[k].get("stale") for k in ("V1.3", "价值小盘V2", "ENSI")),
+    check("M8 文件桥/退役 2 条全 stale（白名单硬判）",
+          all(by_short[k].get("stale") for k in ("价值小盘V2", "ENSI")),
           str({k: by_short[k].get("stale") for k in by_short}))
+    check("M8 V1.3 只剩 V13X 一条（legacy 已停装，不得再出现）",
+          "V1.3" not in by_short,
+          str(sorted(by_short)))
     check("M8 漏洞已修：ENSI 当日心跳仍被剔（不靠 heartbeat>3d）",
           by_short["ENSI"].get("stale") is True and
           "文件桥时代" in (by_short["ENSI"].get("version_slice") or ""),

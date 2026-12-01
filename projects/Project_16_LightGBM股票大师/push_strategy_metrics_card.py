@@ -82,8 +82,10 @@ G2_LEDGER = os.path.join(POOL, "g2_bridge", "g2_trade_log.csv")
 
 # 现役策略白名单（short）：主号 67014907 的两个内置执行壳 + 沙箱 70180771 的
 # 全内置自闭环壳（G2I，2026-12-01 T-20261201-003 纳入）。
-# 其余 3 条（Project_16 V1.3 / 价值小盘V2 / 融合内产版）都是文件桥时代或已退役
+# 其余 2 条（价值小盘V2 / 融合内产版）都是文件桥时代或已退役
 # （V2 已 10-22 清仓、ENS 10-30 搁置），不再计入合计。
+# ★ 2026-12-02：Project_16 V1.3 的 legacy 条目已不再装配（V1.3 只认 V13X），
+#   白名单里不存在 "V1.3"，卡片上不会再出现第二条 V1.3。
 # 用 short 白名单硬判，不依赖 heartbeat —— 当日账户留档会把文件桥条目的
 # heartbeat 刷成当日（日志 [HOLD] 解析），旧的「心跳>3天」停更判据会漏判，
 # 已经发生 G2 内产版（资金池文件冻结在 10-30、¥93,501）混进合计的事故。
@@ -1211,8 +1213,16 @@ def collect_strategies(date, m=None):
 
     ★ 2026-12-01（T-20261201-003）：沙箱 70180771 全内置壳（G2I）纳入现役，
       改由 _load_selfcontained 从日志归集（QMT_POOL 已停写）；ENSI 仍走
-      _load_bridge（文件桥时代，stale 排除）。仍返回 6 条，由 _build_card
-      的「not stale」过滤决定谁进合计/明细。
+      _load_bridge（文件桥时代，stale 排除）。
+
+    ★ 2026-12-02（T-20261202-001）：不再装配 _load_v13 的 legacy「V1.3」条目。
+      它读旧文件 data/strategy_capital.json（文件桥时代冻结值），与 V13X 的
+      账本口径同一策略却数字不同，卡片上出现两条 V1.3（¥73,972.46 / -26.03%
+      与 ¥70,640 / -29.36%），owner 误以为 V1.3 未被统计。V1.3 现役口径
+      唯一由 _load_exec_shell(..., "V13X", ..., V13_LEDGER) 代表；_load_v13
+      函数体保留（push_daily_summary_card 等历史/工具入口仍在用），此处只是
+      不再进入经营指标装配。返回 5 条，由 _build_card 的「not stale」过滤
+      决定谁进合计/明细。
     """
     if m is None:
         m = _sandbox_metrics(date)
@@ -1221,7 +1231,9 @@ def collect_strategies(date, m=None):
                          G2_LEDGER),
         _load_exec_shell(date, m, "V13X", "V1.3 执行壳", "V13X",
                          V13_LEDGER),
-        _load_v13(date, m=m),
+        # 已移除 _load_v13(date, m=m)：V1.3 已由上面的 V13X 账本口径代表，
+        # 再装配 legacy 条目会让同一策略在卡片上重复且数字互相矛盾
+        # （2026-12-02 T-20261202-001）。函数保留，不删函数体。
         _load_v2(date, mets=m),
         _load_selfcontained(date, m, tag="G2I", name="G2 全内置(沙箱)",
                             short="G2I"),
@@ -1230,7 +1242,8 @@ def collect_strategies(date, m=None):
                      fills_path=ENS_FILLS, short="ENSI", sb_tag="ENSI", m=m),
     ]
     # ★ 现役白名单硬判（2026-11-12 方案2）：非现役执行壳一律 stale=True。
-    #   不删条目（保留历史资金/收益口径可追溯），只排除出合计/明细。
+    #   仍在装配的条目（V2/ENSI）不删，保留历史资金/收益口径可追溯，只排除
+    #   出合计/明细；V1.3 的 legacy 条目已于 2026-12-02 停止装配。
     #   _build_card 与 metrics_text_lines 都用「not stale」过滤，故两卡同步。
     #   兼容：未带 short 的外部构造（如回归桩）走原「心跳>3天」判据，不误伤。
     for s in strategies:
@@ -1300,6 +1313,8 @@ def metrics_text_lines(strategies):
                  "G2I 由沙箱日志 [POOL]/[HOLD]/[FILL] 归集（已实现无日志口径标 —）；"
                  "取不到时留空并注明原因、不回退 0；累计=(资金池-10万)/10万，"
                  "固定池不计累计；浮动成本不含手续费（账本成本×收盘价）。")
+    # ★ 2026-12-02：本函数不含 V1.3 专属分支——V1.3 只有 V13X 一条（现役），
+    #   legacy「Project_16 V1.3」条目已停止装配，不再出现第二条 V1.3。
     return lines
 
 
