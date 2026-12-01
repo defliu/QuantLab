@@ -1,0 +1,16 @@
+module_path: quant_projects/project_19_cb_double_low
+dir_name: Project_19 可转债双低（loose_call 模拟盘前向）
+title: Project_19 可转债双低（loose_call 模拟盘前向）
+scope:
+  - projects/Project_19_可转债双低/
+source_files:
+  - paper/p19_paper.py
+  - paper/data_refresh.py
+  - verify/p19_cb_order_probe_src.py
+  - verify/build_p19_cb_order_probe.py
+children: []
+depends_on:
+  - data_layer
+related_to:
+  - project_16_lightgbm_master
+  - project_verification

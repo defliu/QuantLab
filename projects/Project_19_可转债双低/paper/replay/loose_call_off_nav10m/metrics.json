@@ -1,0 +1,26 @@
+{
+  "args": {
+    "cmd": "replay",
+    "data": "D:\\Workspace\\orca\\QuantLab\\p19-cb-verify\\projects\\Project_19_可转债双低\\paper\\data",
+    "state": "D:\\Workspace\\orca\\QuantLab\\p19-cb-verify\\projects\\Project_19_可转债双低\\paper\\state\\paper_state.json",
+    "ledger": "D:\\Workspace\\orca\\QuantLab\\p19-cb-verify\\projects\\Project_19_可转债双低\\paper\\ledger",
+    "signals": "D:\\Workspace\\orca\\QuantLab\\p19-cb-verify\\projects\\Project_19_可转债双低\\paper\\signals",
+    "nav": 10000000.0,
+    "topn": 20,
+    "cost": 0.0002,
+    "quiet": true,
+    "start": "20190102",
+    "end": "20261130",
+    "out": "projects\\Project_19_可转债双低\\paper\\replay\\loose_call_off_nav10m",
+    "event_sell": "off"
+  },
+  "metrics": {
+    "total": 1.9053194379999998,
+    "cagr": 0.14539779514462214,
+    "maxdd": -0.20003711271482072,
+    "calmar": 0.7268540980788194,
+    "sharpe": 1.0509319507723305,
+    "years": 7.85655737704918,
+    "n_days": 1918
+  }
+}

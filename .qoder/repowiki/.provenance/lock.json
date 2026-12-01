@@ -1,1203 +1,1228 @@
 {
-  "count": 238,
+  "count": 243,
   "files": {
+    "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/技术栈.md": {
+      "mtime": 1796067054,
+      "sha256": "cdc4107a0235f64589603c6ce9fcbaeee39fbb8c95736baa5c3854ea382008c2",
+      "size": 1489
+    },
+    "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/架构设计.md": {
+      "mtime": 1796067054,
+      "sha256": "11f629450e359e5876bc5f4517993a5a63cf011cfa7502a275a44034691b5466",
+      "size": 3494
+    },
+    "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/概述.md": {
+      "mtime": 1796067077,
+      "sha256": "5cf202d9bc28aa35e230f8cbc69818712bc0bd0b2d21fbbf45d8f5b04665557b",
+      "size": 3342
+    },
+    "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/特殊配置与命令.md": {
+      "mtime": 1796090346,
+      "sha256": "9f6c5c4ca8c66dddf00566f3354c698baeea5f8375175794db90c78caacc1827",
+      "size": 5216
+    },
+    "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/编码规范.md": {
+      "mtime": 1796067054,
+      "sha256": "8f9513b85dbb41c22d20530469d7b390d8aa13d046ea0ce8d8f5556f89cc3734",
+      "size": 2037
+    },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_21 日内做T（做T增强）/技术栈.md": {
-      "mtime": 1790674979,
+      "mtime": 1796066702,
       "sha256": "82e67c98b5e367b27afbb7d95c09efe4b801024ea3d77e4b58bc62d43be978c3",
       "size": 4181
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_21 日内做T（做T增强）/架构设计.md": {
-      "mtime": 1790647812,
+      "mtime": 1796066702,
       "sha256": "7bd65528d285221ebd9532fabd9ccedbf9f05e258ceb472a582b14b8ac5bc912",
       "size": 5793
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_21 日内做T（做T增强）/概述.md": {
-      "mtime": 1790736222,
+      "mtime": 1796066702,
       "sha256": "784b418cfa403d933f5dfbd7bb80d66e3d56baa5465ff5bd9acbd814e652b03c",
       "size": 8948
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_21 日内做T（做T增强）/特殊配置与命令.md": {
-      "mtime": 1790675002,
+      "mtime": 1796066702,
       "sha256": "7ad2c89e50c670fc1cb8fe7b53fc6574a3fa5b886baf14a9e19e6d2120d25b0a",
       "size": 6983
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_21 日内做T（做T增强）/编码规范.md": {
-      "mtime": 1790674980,
+      "mtime": 1796066702,
       "sha256": "f55de416b8309d5358cbdb462c5d5fa3e2054fa54072d0fa87f76f6580459773",
       "size": 6259
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_22 RPS每日监控（强势股排序观察工具）/技术栈.md": {
-      "mtime": 1791128186,
+      "mtime": 1796066702,
       "sha256": "23ad67329c0fb08486ec71ff7830407232147cb26af653119c995fa10203840f",
       "size": 1854
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_22 RPS每日监控（强势股排序观察工具）/架构设计.md": {
-      "mtime": 1791128207,
+      "mtime": 1796066702,
       "sha256": "6c3ef913d40a40fc73757d218cf8b674b1d22957599db7ff78d5f93ff508eeec",
       "size": 4755
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_22 RPS每日监控（强势股排序观察工具）/概述.md": {
-      "mtime": 1791127813,
+      "mtime": 1796066702,
       "sha256": "e573c7567d08fb3dfc8e5609c27ae04ba0ba870cd4a2a702cce816e0f4bbeab4",
       "size": 4464
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_22 RPS每日监控（强势股排序观察工具）/特殊配置与命令.md": {
-      "mtime": 1791128248,
+      "mtime": 1796066702,
       "sha256": "fb77af3165925dcc52208f6cd5aedac6024757d76af3a4a5fefa16322084c632",
       "size": 6424
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_22 RPS每日监控（强势股排序观察工具）/编码规范.md": {
-      "mtime": 1791127840,
+      "mtime": 1796066702,
       "sha256": "5756132f6c96e0ce98204eef82bee6384d04d1207b1795c9c3fe27fc2199cf7c",
       "size": 2913
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_24 麻雀战法（隔日尾盘套利，已证伪归档）/技术栈.md": {
-      "mtime": 1794146839,
+      "mtime": 1796066702,
       "sha256": "2b5a0ad0e8797c82c72f95688f90dbfc33f037bf630c27252f17c7fbbab7e8bc",
       "size": 1080
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_24 麻雀战法（隔日尾盘套利，已证伪归档）/架构设计.md": {
-      "mtime": 1794146839,
+      "mtime": 1796066702,
       "sha256": "f8eedd4887b65ee096ee476053b780b7cc703e024c07e197ab913e96679d6b0d",
       "size": 2257
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_24 麻雀战法（隔日尾盘套利，已证伪归档）/概述.md": {
-      "mtime": 1794146839,
+      "mtime": 1796066702,
       "sha256": "28021360dba03b07161e35f064a37b49901b2c8a7bdec1014bd9c4b57db986d2",
       "size": 5138
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_24 麻雀战法（隔日尾盘套利，已证伪归档）/特殊配置与命令.md": {
-      "mtime": 1794146840,
+      "mtime": 1796066702,
       "sha256": "46229ca55b4e3eb4c4c973252e6469a004851fa3c9ca4d6a22e12d4d35afd91b",
       "size": 2174
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_24 麻雀战法（隔日尾盘套利，已证伪归档）/编码规范.md": {
-      "mtime": 1794146840,
+      "mtime": 1796066702,
       "sha256": "1a36fe15541e5a91c30941b3bde9bca27f0ebbd366e222a3c9802368d1ef9c95",
       "size": 1750
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股 MCP 服务进程 (Ashare + tdx)/技术栈.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "071d1dc8cfd3f27ac53990e8d0e3ed8cea254c673b74619890fa1eca9dd01dc9",
       "size": 260
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股 MCP 服务进程 (Ashare + tdx)/架构设计.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "b1ef091ff70178763ac3b18355f2b07f5d6e9f688900a38d3a87f246cc560508",
       "size": 1333
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股 MCP 服务进程 (Ashare + tdx)/概述.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "f3644ed24a912418b8028efd6fe50d5482f9c9925107cbfa6f56ecee8d61acb0",
       "size": 151
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股 MCP 服务进程 (Ashare + tdx)/特殊配置与命令.md": {
-      "mtime": 1793092894,
+      "mtime": 1796066702,
       "sha256": "e950f099a167e68fb84facb116d69e08d627f34c6e9304b8a5594a052cf05724",
       "size": 2943
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股 MCP 服务进程 (Ashare + tdx)/编码规范.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "008c66ff89608ac294c4c8a590a41e8e79f6cb88cd1c35f4883263dc3af3c18a",
       "size": 804
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股回测引擎（DailyBacktestEngine）/技术栈.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "7b2d0f225b1f5e03f5e8ce227a54eda0baa50eaeb99082e374d4830ac99bb445",
       "size": 255
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股回测引擎（DailyBacktestEngine）/架构设计.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "ad2601a012b1c1d8a41706ee5cb59767c94f5ecdc62d076da89e2e7789bef964",
       "size": 1759
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股回测引擎（DailyBacktestEngine）/概述.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "4606b2dd97617f4066195d2efdee0cafb8549499313a15b1a5e187d8bc9fc885",
       "size": 162
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股回测引擎（DailyBacktestEngine）/特殊配置与命令.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "fb767d86c953a1a1290f878932e05c018d02de8b672778329c98a6a9f504bb05",
       "size": 238
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A 股回测引擎（DailyBacktestEngine）/编码规范.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "9d7b60b8e3429e3f8f14da9ff6e7c49e31b7d8837d3ff5aba63c784d38455d41",
       "size": 1074
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股数据读取层（Parquet_DuckDB_CSV 多源统一）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "a0adeac7ef9e2474570186cd36a98f2d61392326197b5cb199877e7a0458e37d",
       "size": 240
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股数据读取层（Parquet_DuckDB_CSV 多源统一）/架构设计.md": {
-      "mtime": 1791214874,
+      "mtime": 1796066702,
       "sha256": "0410d48617ff400ecb96fd9fdf7343821bb7ae1abd73c01e30f08c01dac9137c",
       "size": 1937
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股数据读取层（Parquet_DuckDB_CSV 多源统一）/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "19180636a18442baafc5e362421d812522baabacf529dc1e03826ef78f9a2b2f",
       "size": 181
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股数据读取层（Parquet_DuckDB_CSV 多源统一）/特殊配置与命令.md": {
-      "mtime": 1791470024,
+      "mtime": 1796066702,
       "sha256": "a7aeeaea007bfb8ecd862459c383cfef178b79f7f1ecf03940a64dd91af7dd81",
       "size": 5430
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股数据读取层（Parquet_DuckDB_CSV 多源统一）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "bfefc495f5a01b2d8b3000655f9b1330e1e1a79722f7befe2342d827a18cea0b",
       "size": 976
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ATR低波动策略（QMT实盘工程）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "ec748c0b15baaefab1b7b7abca9ff340a11fd132d87f5a92fc1ef36cfad050fa",
       "size": 209
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ATR低波动策略（QMT实盘工程）/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "5f8148bfc14f6d35557384efbebe1b163ae272ef674408f0d3e1e3d10449cbd0",
       "size": 1561
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ATR低波动策略（QMT实盘工程）/概述.md": {
-      "mtime": 1791964660,
+      "mtime": 1796057847,
       "sha256": "ecc1c41ff3894e220d405e575a13e6c894c2f03ff00c3c970f036a3fc559e6d7",
       "size": 3404
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ATR低波动策略（QMT实盘工程）/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "fbb10f334a5be7071ca32a857d64db55f0fbfb73031ace981e67d38650bcaf5b",
       "size": 580
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ATR低波动策略（QMT实盘工程）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "b371977d45ce1265f58caa67cedb38a0014404c734e11b79d44f9b9cbc5addac",
       "size": 984
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/A股买卖点形态信号扫描与增强验证研究项目/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "625b9938a348dab21cdaeafae0aae90f26a0be94cd2917c5e04735ad84d939dc",
       "size": 168
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/A股买卖点形态信号扫描与增强验证研究项目/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "52b1928e21cc50f352b2184ade71f318b91edbde15c312ee7601415973bd4758",
       "size": 1503
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/A股买卖点形态信号扫描与增强验证研究项目/概述.md": {
-      "mtime": 1791214849,
+      "mtime": 1796057847,
       "sha256": "2db2dbcc5c970e81648ff3f53a532e8fde01d202934c0d5595bb668102f46cfb",
       "size": 1873
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/A股买卖点形态信号扫描与增强验证研究项目/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "d57dc227888b4df1730de0b1623f1a403177e0c282bd49cdfe52aa84e1620362",
       "size": 275
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/A股买卖点形态信号扫描与增强验证研究项目/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "dd44de085ce142b5d4e98173a8c4c1ed95782cd69202a469647c8a9fad44a701",
       "size": 741
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ETF轮动策略（均线择时+动量选股）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "f533a5491ed3d31c1c90ac48b090bc2b49c2e7e16200d6f1005dd25e35cbb74b",
       "size": 226
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ETF轮动策略（均线择时+动量选股）/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "6e3538ea0cd594c27a4139e55ebf83b97ee58f13343db0da849c4cb795330f33",
       "size": 1257
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ETF轮动策略（均线择时+动量选股）/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "bb47c0b5648efc38c289640978cde46201e7e19b0c73fd44732db08fd1ae8a7a",
       "size": 144
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ETF轮动策略（均线择时+动量选股）/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "2bd3c3d4e3bd3950119045f30021e3775abf9456b59a74f3d6dd2c07716f61d6",
       "size": 302
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ETF轮动策略（均线择时+动量选股）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "a2346479419b147ae6448279e13f804fd62854d7587755e20591fbede8febe5a",
       "size": 657
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ML多因子策略回测（Project_04，已淘汰）/技术栈.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "2ee3b0065394693036143ae609a40b4c0e60d97edf3e9e5ca25ede9fa928ef8b",
       "size": 108
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ML多因子策略回测（Project_04，已淘汰）/架构设计.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "ec987bfa122f0a84551c9593a9c6f56c6a421c8211564c6111514a21d8d826e7",
       "size": 651
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ML多因子策略回测（Project_04，已淘汰）/概述.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "263a3e23dd986f3a77b97249ef43db6ee8cd9bc0a47a1df32583844c596c5b40",
       "size": 152
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ML多因子策略回测（Project_04，已淘汰）/特殊配置与命令.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "b2b43b4dc5f05710876f822a281b32484116f14348088f9806279fdce73008f9",
       "size": 109
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/ML多因子策略回测（Project_04，已淘汰）/编码规范.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "2944985c68a03e18f19c088b9cf689183b60a4db50b321d14dcf6b1ba83c6d81",
       "size": 272
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/PEAD盈余漂移策略回测与敏感性分析/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "4629e74ec1f7afe56ebcc1be85e22a97ce4fa6b792dd3fafcd3b39445abcf814",
       "size": 165
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/PEAD盈余漂移策略回测与敏感性分析/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "771a79f2c8fa44c175de02a15470b1dc43cf7a0f4714fa41dd83854181bc15b6",
       "size": 1330
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/PEAD盈余漂移策略回测与敏感性分析/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "7d8e04d6721414ca88c7c4250416a448c1d342988db4903bb4abd38b269ef059",
       "size": 141
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/PEAD盈余漂移策略回测与敏感性分析/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "eee350a7f4f1be2fa463221512bd2672b70160a2d3cfe5531b56324f190e9c74",
       "size": 297
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/PEAD盈余漂移策略回测与敏感性分析/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "24d24eb7af82418dd09eb7ce526aa77439e7df591f6cbfee859f43004f7e3f2a",
       "size": 997
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_12 RPS 主升浪策略（已证伪归档）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "9ec0d23f703a60e2c1a07b12ddb20adf09a743728c41b15b58062bbc6dd07f25",
       "size": 200
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_12 RPS 主升浪策略（已证伪归档）/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "e362b0d410e7d7111b618aa1b89adbb9dd70cb4bdcb9f572f73a818eacf51174",
       "size": 1103
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_12 RPS 主升浪策略（已证伪归档）/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "3d6e8ac51b28749b34ce79b9caaf544f012fd5664491ad7a0151e75af0344c9b",
       "size": 151
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_12 RPS 主升浪策略（已证伪归档）/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "7cbbe6a4bd8f47774de99273d383b942ebd01d36dd118f2c8be0e0d6a104b6a2",
       "size": 332
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_12 RPS 主升浪策略（已证伪归档）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "0456d547e3b7f397317352db124942be0c4680a41b27ad6bcd8cefa387cf943f",
       "size": 1043
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_13 黄氏529主升浪精选策略/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "af41552a75ad269254ea42858f11e6143610a2c645a31ad9ab98f7ee6cba86c6",
       "size": 333
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_13 黄氏529主升浪精选策略/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "4e514d106aa68676e309d3390695e079338b1e7925d8c77017713efbe7c512f6",
       "size": 1432
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_13 黄氏529主升浪精选策略/概述.md": {
-      "mtime": 1791961268,
+      "mtime": 1796066702,
       "sha256": "ecf22df3dee78e788e97dc7c169094bc044666742f8276858146c63df4af16ac",
       "size": 2194
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_13 黄氏529主升浪精选策略/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "9f282d72348a443b14dc7683ff8fd49cec1a8693044cf62f3582b17d0d81acbe",
       "size": 604
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_13 黄氏529主升浪精选策略/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "fb816b3fe570d56757cce3f39c93ea851e3a97a9e1e052688e7d400a07dd53ab",
       "size": 1065
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "ea6487544f2c87393ce86d05f53a8d27bd139ee44dd85c885240ecbee91420a3",
       "size": 261
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/架构设计.md": {
-      "mtime": 1793523121,
+      "mtime": 1796066702,
       "sha256": "f98d6e35d59e45203ec3ee6757e8267d7edc6bc47d7f369a04d030f2f6ec5cd3",
       "size": 73021
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/概述.md": {
-      "mtime": 1794504505,
+      "mtime": 1796066702,
       "sha256": "1ae93305514e1626685a66dc45674f954aaefb86b91e1bd2064593ce44a99b2b",
       "size": 32800
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md": {
-      "mtime": 1795751954,
+      "mtime": 1796066702,
       "sha256": "95adf8f8c9a485f238e324ef217dce6be89f373a8ea51f0d9a9be61d96d0a013",
       "size": 352023
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/编码规范.md": {
-      "mtime": 1790605381,
+      "mtime": 1796066702,
       "sha256": "f1edc416b37deaad2274caad8262e43b94069e52feea629529cc69443b8fc664",
       "size": 2212
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_17 情绪周期择时研究（Phase 0–V3）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "61e1643c29de9150eb18921e345af889f76a7c338035331071abed748264fdf8",
       "size": 214
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_17 情绪周期择时研究（Phase 0–V3）/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "bf97eb555abb8c536dee5da54d02b9357bdb80db30a064ba3c917b44fc69d225",
       "size": 894
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_17 情绪周期择时研究（Phase 0–V3）/概述.md": {
-      "mtime": 1787934254,
+      "mtime": 1796057847,
       "sha256": "fca8201aa052277a7b5b4d7eb3c3efde238819e51d8c893edf4ca7444fbb33d1",
       "size": 1374
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_17 情绪周期择时研究（Phase 0–V3）/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "1661b7d3f89e3757d9f3991164023bc366579affae2298795808cfd50c96eb47",
       "size": 303
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_17 情绪周期择时研究（Phase 0–V3）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "867e66c23f3f9e52082994d626ec91e9a182add76628a3d75ebdeb9e938e7efd",
       "size": 718
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Trae 主升浪选股策略回测工程/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "ebf52a06f051307132a757dcd8811498b4854ccc4e012c4b7c152cbbc79fef11",
       "size": 223
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Trae 主升浪选股策略回测工程/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "204a868a894c61d9d3002a86caa9fe0deb57324f7169f54c7080879859c5cb83",
       "size": 1212
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Trae 主升浪选股策略回测工程/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "7f996f64fe72b92ceb20c77e093645070533c7952577672f7b59de4e2b09a849",
       "size": 168
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Trae 主升浪选股策略回测工程/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "dcb49bff33e08d6814c2238f9d439e9b0788721688ba80dcdb31fec36e906997",
       "size": 413
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Trae 主升浪选股策略回测工程/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "ce35551b8310847fa2a7d0f0798c533e5a81a05698ff0f769c982da35a618d9a",
       "size": 631
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/价值小盘V2策略项目（QMT实盘 & 回测）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "de6e05cb13672ecb0d603fdd55725b6befb86a3339ce26f7e02b7b1ea0557a0b",
       "size": 322
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/价值小盘V2策略项目（QMT实盘 & 回测）/架构设计.md": {
-      "mtime": 1792025842,
+      "mtime": 1796066702,
       "sha256": "d204ccada20f3d798e352f304f48b0f737c987c152fcb713665eefcb783ef8c0",
       "size": 7897
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/价值小盘V2策略项目（QMT实盘 & 回测）/概述.md": {
-      "mtime": 1791993114,
+      "mtime": 1796066702,
       "sha256": "c9df830b18cba155eed527f52c5dd60d03d869cb1185c29a9a12af62a1fc2f90",
       "size": 1619
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/价值小盘V2策略项目（QMT实盘 & 回测）/特殊配置与命令.md": {
-      "mtime": 1793205823,
+      "mtime": 1796066702,
       "sha256": "50e53f6dad92832d8e5bb4fbaf4142ce6648e4231069e2bd894c230b1ab6da10",
       "size": 8820
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/价值小盘V2策略项目（QMT实盘 & 回测）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "e388eb4870860749c1d3aa932636ee766ab407d5b330eb14faded7e4882e67a6",
       "size": 1057
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/低换手率+短期反转策略回测脚本/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "d4c1df799ecf101da612adda673e5ca82077f1bd95e014dd6b700f8325a74868",
       "size": 136
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/低换手率+短期反转策略回测脚本/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "81960899d82307abf56c14b9f3fa1ef39f018e1a63828ad32400f6aa98e8e219",
       "size": 832
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/低换手率+短期反转策略回测脚本/概述.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "fa827fad84d008918789d47a40dfdd71617743774459487447ab4b42c8fcd9ff",
       "size": 160
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/低换手率+短期反转策略回测脚本/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "a49338e2d8322e8ff7d5edcec1b00bd951c7eaeb874dec572b59d6434ec12ed6",
       "size": 160
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/低换手率+短期反转策略回测脚本/编码规范.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "c7d854486a023c8a27a245744c0a913182e44c6def250a3f71dc8f9cada8cefb",
       "size": 707
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/双均线趋势策略回测（SMA10_30 + 动量过滤）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "a8029d85119885dbebbf7c9e49e73ebc990af7a9f53e3754416dc3290fde248d",
       "size": 145
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/双均线趋势策略回测（SMA10_30 + 动量过滤）/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "a70ef47e1e2cbd45bc17b0d0736f92152e45efe1b21a52de253816abfad6066a",
       "size": 1158
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/双均线趋势策略回测（SMA10_30 + 动量过滤）/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "8de9652c307768d5299abb1ca64c2c1fc3a829f3807f2d5097c13705888c0c7c",
       "size": 120
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/双均线趋势策略回测（SMA10_30 + 动量过滤）/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "477bf0581b0acd4c7aa104979eb85086ee54c7e92cefcfb5e57853ba2c183fa5",
       "size": 167
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/双均线趋势策略回测（SMA10_30 + 动量过滤）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "704e3d4e34b4cd29d43d92a68a86b945aad68ec511810d55fdb28e3b1a0bcd6d",
       "size": 552
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/回测框架验证套件（projects_verification_）/技术栈.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "688968b3b09d36916d891f8144f011003c536fa9a8d105b9ce98aaf9fd50ed97",
       "size": 128
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/回测框架验证套件（projects_verification_）/架构设计.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "acc676adadee5846786b23cea8d6aeb0a9c53d684133a713b3d7efa4b2572741",
       "size": 996
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/回测框架验证套件（projects_verification_）/概述.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "1c96df3bb00dbf9f8e7576acce30c581a7d10878290cf9c8e4598c4d38215f4c",
       "size": 155
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/回测框架验证套件（projects_verification_）/特殊配置与命令.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "16fe046235f2fbbe0e7a4bb5e84f3ce525b58bbe097b8fad6cb4f20f991c0ab1",
       "size": 186
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/回测框架验证套件（projects_verification_）/编码规范.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "12f9bf66d21c1d8a4fe3c89152aaf2c325a7e4bc5e98b0494e4fb447e1241628",
       "size": 337
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/多因子IC小盘Alpha策略研究（Project_01）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "e9cecd90a3598149903227121c281d4a94864de5c90d38f073f2753ee9a151d4",
       "size": 310
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/多因子IC小盘Alpha策略研究（Project_01）/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "4aee16104fef3e2fe18863b9aea67804f5d49a9d90ab6c5f551c14ac810005a9",
       "size": 1770
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/多因子IC小盘Alpha策略研究（Project_01）/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "255f45415b3078a81d0ba44453d2bb852270ae807cced1d56bdb92e2efebfdd4",
       "size": 162
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/多因子IC小盘Alpha策略研究（Project_01）/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "da9f0daec15584c9bab7d3b82d4d78b37b88193ab0b1dd4e22e20a6549c7705d",
       "size": 426
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/多因子IC小盘Alpha策略研究（Project_01）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "c4cb68b043a7378dc4d7295ce35d0aa968df665f59d93fb52437fcfba77e3446",
       "size": 810
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "04c3ec6f4c9686bd7ffea52f41a2a420fad9cbb86416584123fa4abf4778318d",
       "size": 245
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/指数增强策略回测（Project_08）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "08bc4bd9216191abe5515ece57be274b0e2900997f55a3c90d4f4023227527b1",
       "size": 157
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/指数增强策略回测（Project_08）/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "d32191322ec2419d9e6cfc80a824913db19fb7e1e3999398d58ef8f0bf4edd67",
       "size": 1012
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/指数增强策略回测（Project_08）/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "d98db6540769b1044ebd99fed3a6beace0a0a6450a23a7c9f9b82938d29b313f",
       "size": 159
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/指数增强策略回测（Project_08）/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "d2f0f20f2f507d7f35fd08de4515ee6323268cde5db43a0e0816c56eb19222ea",
       "size": 371
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/指数增强策略回测（Project_08）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "f3d669e3523a175ed442e132b704148fbef0594b2caabe420bcee42296ba68a2",
       "size": 711
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "29031d456f47d27e7c76b1210516040e4af75c6911959b59411efb96bcbbb3d9",
       "size": 1491
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/概述.md": {
-      "mtime": 1794561591,
+      "mtime": 1796066702,
       "sha256": "dca8db74e568a4b5c1bfa70d66b55d00476b352f6d8709a17931f50d163aab48",
       "size": 3450
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "6fcf49b04f7faa849bdc9a2a6219767ea8b1526ca03628f495f7afca348bfaa0",
       "size": 233
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/知乎公开策略审计（Project_16）/技术栈.md": {
-      "mtime": 1794545579,
+      "mtime": 1796066702,
       "sha256": "e7bc6d5bf4c88072cb0c6c685a19aaef120784f2e248692ad5b4054c1e237487",
       "size": 1094
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/知乎公开策略审计（Project_16）/架构设计.md": {
-      "mtime": 1794545579,
+      "mtime": 1796066702,
       "sha256": "90963385091ad41ce97e794b1cc67d3a43793e9b9b7566ab9d6952631b9788a5",
       "size": 2445
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/知乎公开策略审计（Project_16）/概述.md": {
-      "mtime": 1794545579,
+      "mtime": 1796066702,
       "sha256": "b53e53ab9fb77bb77e65c8b0951fb84e31ffd6728dd695b61d1c1ba35757dfbf",
       "size": 937
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/知乎公开策略审计（Project_16）/特殊配置与命令.md": {
-      "mtime": 1794545579,
+      "mtime": 1796066702,
       "sha256": "8550895923bedffeea4d6570d462e4287afba355db888b530457e7bfe9e3c03a",
       "size": 1293
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/知乎公开策略审计（Project_16）/编码规范.md": {
-      "mtime": 1794545579,
+      "mtime": 1796066702,
       "sha256": "a2ef41efb5987daf1828ac82b7e1a6adef550b8dcfcc4557ba53afb95123b63e",
       "size": 1949
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/红利低波 + 质量小市值组合策略/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "0efa52851f3b6b2feca91ad866b244456b9d817b99add0f68a5d1e7441d3e532",
       "size": 163
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/红利低波 + 质量小市值组合策略/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "ef9f3ce3234debcb8e4c960fd7ed7b9af1c839f0517ab3f58baac9c4a089ed8a",
       "size": 1318
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/红利低波 + 质量小市值组合策略/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "a4bf80ef8f229bb06f42ca269b90fff140165efc93d0b9afeebdc8ec872d9b8b",
       "size": 187
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/红利低波 + 质量小市值组合策略/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "81e788948cde9c1727db5e995ffe27abe0ab56d4b220db1b9f0317e6af2cb083",
       "size": 407
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/红利低波 + 质量小市值组合策略/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "7046684069ad7209c240984d5ecd7d660928303ca655342bf77153bb05161a83",
       "size": 866
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/红利低波质量策略回测/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "c63bcb108e478eb27e593ab9452515eff670fdac29c8b66335dcc1039d085e02",
       "size": 155
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/红利低波质量策略回测/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "73fb5d5e7cdb69fbbd293516732d8b5d7d0edab514b5c1d28e88306418a5eb98",
       "size": 807
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/红利低波质量策略回测/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "9f79c6507bd8466e6116a48afa722a405efd9130c0b4225731da830cb7c5e88d",
       "size": 186
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/红利低波质量策略回测/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "c8444fe664f4e8721355945f6bfb7631e85bb47cb80d53f2d86ade3e7139a16f",
       "size": 284
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/红利低波质量策略回测/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "608332698e037446ad4906c21e67bf29dc35852d61e4339c19421b4c6bc98d17",
       "size": 679
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/编码规范.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "1c7331d7f235d6ae58a08f96cb48d4e0bb1fa24add4f12af69ee8dcaaac716ff",
       "size": 524
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/质量增强小市值策略回测脚本/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "9f3d23d478476a322bccddd593938624f41d0c97e56ec62d04120f043c1229a3",
       "size": 126
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/质量增强小市值策略回测脚本/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "b8f2d1f7aedfab547723fd4fb7def2b2386e186bae281f987405a3c87a353b06",
       "size": 1048
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/质量增强小市值策略回测脚本/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "292f07b1f44d39f186ae5adcffe901636952904c8e0d8661d8f4db5f9088a57b",
       "size": 164
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/质量增强小市值策略回测脚本/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "e279b8489ee2c8ee9d1358a10ef3dadec54aa10dc9d7a101a42b10f733f6f6ea",
       "size": 317
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/质量增强小市值策略回测脚本/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "f76064f30143b7ff992f28596978bb5f4d40f99890a8de3ceb294eb29cbf6767",
       "size": 716
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/选股因子闭环研究（6维度评分卡迭代）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "babd01c29788d84dcab69b627061bdc6a7c47f75e0c56c7de73a350353ecf353",
       "size": 202
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/选股因子闭环研究（6维度评分卡迭代）/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "bd8d9eb70a2b5e351b6c38945d9f0e4d8f398e083021e335e6206f973ff8f1f3",
       "size": 1295
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/选股因子闭环研究（6维度评分卡迭代）/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "d79b49e85d055dc15538f8cb729a960729d7402b2810900a7b9dc4572460d4b9",
       "size": 146
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/选股因子闭环研究（6维度评分卡迭代）/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "b2a6fa39b5b7df209504460a5ce16b910eb7d1c400161ed7e84e807128d8d37f",
       "size": 242
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/选股因子闭环研究（6维度评分卡迭代）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "e88ef7a13c9ddfdb5dbecc1899c285096efe3a7dd8805aa7865992b462f9a119",
       "size": 995
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/LightGBM 模型资产库（models_）/技术栈.md": {
-      "mtime": 1788705744,
+      "mtime": 1796057847,
       "sha256": "73442483d80224e569d7c00220ff94dd76ef6157ee883e7f4364cb065ed2e276",
       "size": 216
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/LightGBM 模型资产库（models_）/架构设计.md": {
-      "mtime": 1788705744,
+      "mtime": 1796057847,
       "sha256": "898918839ff371a245556e7337069074579dbe5a505653308afbc4f5b68ed200",
       "size": 1209
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/LightGBM 模型资产库（models_）/概述.md": {
-      "mtime": 1788705744,
+      "mtime": 1796057847,
       "sha256": "036a3fc8f7dbbf7cc5c166d2afbeb232dca6c957152f71bb947c2ccbcc934c31",
       "size": 217
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/LightGBM 模型资产库（models_）/特殊配置与命令.md": {
-      "mtime": 1788705744,
+      "mtime": 1796057847,
       "sha256": "eb46169a1b4995142d574a16ab2af56d72c34cae67056a714ab97921f380a249",
       "size": 234
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/LightGBM 模型资产库（models_）/编码规范.md": {
-      "mtime": 1788705744,
+      "mtime": 1796057847,
       "sha256": "e8cb76f4c59e54d627b1aed3185846b6103ddf3e266c5c688257b4d59a6dbc57",
       "size": 529
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/QMT Broker 适配器与策略生成器/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "1d3005ca35b6cdb640eac793b9475a6d3341634a09efaf587966584d2869b645",
       "size": 205
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/QMT Broker 适配器与策略生成器/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "b13f0d6ba5a2fd90d7e6aa9eb2aef853a2b47cdcfac165eb2dddc4053d955d12",
       "size": 1270
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/QMT Broker 适配器与策略生成器/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "9d9d85bf7a58cc90ec84db983dd4da96f04b810da63b0a84022acb91d84bb2a7",
       "size": 141
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/QMT Broker 适配器与策略生成器/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "d9c190e914334e3be663284ff73c047d803ec097b5ed2435abba1eceb2fa1ee7",
       "size": 291
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/QMT Broker 适配器与策略生成器/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "ca9c80c27a7c2e3b80023f8216c2a5a86ddb8fed0339c150b84572538b40f78d",
       "size": 928
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/QuantLab 策略库（目标权重_事件驱动即插即用策略集合）/技术栈.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "79df1cbbdf9dd9cd0400431115ced3aed1570e7e306932c7492f7d785217bf6a",
       "size": 175
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/QuantLab 策略库（目标权重_事件驱动即插即用策略集合）/架构设计.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "9583c9a5977476746f8deb6d8c2882080eee1089d1d0832a3666fbd86cfa0b7f",
       "size": 1555
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/QuantLab 策略库（目标权重_事件驱动即插即用策略集合）/概述.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "ab993f5ae76fc7a187ef7acb252f87fe9624e9b5c3e22d2bb06eb3e5e0d27e23",
       "size": 179
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/QuantLab 策略库（目标权重_事件驱动即插即用策略集合）/特殊配置与命令.md": {
-      "mtime": 1787905807,
+      "mtime": 1796057847,
       "sha256": "c0b6a8361c54853bc1d3f7599b3e51b2a376e6cbb4831e2483c48c57dd11a275",
       "size": 207
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/QuantLab 策略库（目标权重_事件驱动即插即用策略集合）/编码规范.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "eddea57f220dfa0216a8cf56b2d5ab38d772694d0dded51b34f26c55274c389e",
       "size": 866
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/configuration_system.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "3fd775bd8600a5856b14945c6fa41d1791439cdb086f47b5bf568bc1ed154db6",
       "size": 5744
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/dependency_management.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "8bc67cdd8569b198d3203a4738734138ff170f133f807d44d7d0dd64e426eaf1",
       "size": 6123
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/error_handling.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "889e8c20d1d54141e92b8724aafc0d2bcf79e863de7b95b370329e9472f434e8",
       "size": 5761
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/logging_system.md": {
-      "mtime": 1787905807,
+      "mtime": 1796066702,
       "sha256": "4d7660ce3e3209aa1c4bdb7ad90d03d55e88c37a94c9abd4ee3aaa4ef2b9ded8",
       "size": 5804
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/会话与项目持久化记忆存储/技术栈.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "3b457efe9a9bb4de1ffa0131e8e09c01ea960e67a7abfe56aa8cc4998b377d5e",
       "size": 118
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/会话与项目持久化记忆存储/架构设计.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "d1f8365e1e0b5a04bdaab1707883c5ec0ff1bd26eba04f0d1c6499f97c0917f9",
       "size": 1208
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/会话与项目持久化记忆存储/概述.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "d2fecf7e820d27959b6d6103eb8180a583c9621b644e7aeb52383398fdd7efbb",
       "size": 174
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/会话与项目持久化记忆存储/特殊配置与命令.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "9cfe05da03df25f43741ed3aeab4ec22e65f6af2994a943dd9f89b451314cca0",
       "size": 143
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/会话与项目持久化记忆存储/编码规范.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "45edc13cecc48abc458b7e0a8bc289709754b48f427610334a1cd069e642461d",
       "size": 886
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/候选策略研究（research_study_）/技术栈.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "d9bbf2fee8caf7092aff1971a4a7a8b46305649c1e56ab471a7a22ea024fedba",
       "size": 118
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/候选策略研究（research_study_）/架构设计.md": {
-      "mtime": 1788705876,
+      "mtime": 1796057847,
       "sha256": "c41a960208028eb6277ebf77f101ffcd271b96c8355686740e00aeef0f5c6a66",
       "size": 1051
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/候选策略研究（research_study_）/概述.md": {
-      "mtime": 1790591799,
+      "mtime": 1796057847,
       "sha256": "8e9b516eda1d0b2bb6e21fae9e05d2c85c179f98ffceceef9e04e276252bd089",
       "size": 943
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/候选策略研究（research_study_）/特殊配置与命令.md": {
-      "mtime": 1791214878,
+      "mtime": 1796057847,
       "sha256": "8e9178728447d3db1b3bced5d459e883d3a8875916229107b7cc6504628f9525",
       "size": 2108
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/候选策略研究（research_study_）/编码规范.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "f0d1fe23f460eea5c5d6e8e70696ee4920514f4ff8df91ce0334d57b4e03f3a4",
       "size": 473
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/因子库与因子引擎（A股量化因子集合）/技术栈.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "8995e7637dcb0ee80bfec4100e10e5fa725e5aa0ab12df34989f8512685dcfee",
       "size": 238
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/因子库与因子引擎（A股量化因子集合）/架构设计.md": {
-      "mtime": 1790591885,
+      "mtime": 1796066702,
       "sha256": "448b64c0efcd91cc06e59828bd00723d7f6247e022bf5a95eaa19dc8574b7661",
       "size": 1986
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/因子库与因子引擎（A股量化因子集合）/概述.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "83781da259ea4f1dd97f1a845583946f1eb6f70d9c415a5263f4192ab52138de",
       "size": 171
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/因子库与因子引擎（A股量化因子集合）/特殊配置与命令.md": {
-      "mtime": 1788706722,
+      "mtime": 1796066702,
       "sha256": "49e76be4533a725ef3e870ce1c540d5cb06f77e05840a9411c475c11a6472c6e",
       "size": 1413
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/因子库与因子引擎（A股量化因子集合）/编码规范.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "a95be93c55705bc9e49dbc48a871761b088696b9f9b9d951fd04abb5bb81c0c4",
       "size": 907
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/因子研究与策略审计脚本集/技术栈.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "4cfd66fec8a3fb63c54081dccb73f879ce9da228d64d18d45b268563f0e0c42f",
       "size": 333
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/因子研究与策略审计脚本集/架构设计.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "8032ae5a605e87f7b5db277109eed25a90430c8126c406aba1e5c1ede49a8422",
       "size": 1531
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/因子研究与策略审计脚本集/概述.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "4263917e00783a671c1e4e2f7ad9acb556f384af8fdf63b1399c4d79e10c7cbb",
       "size": 162
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/因子研究与策略审计脚本集/特殊配置与命令.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "2e3722c083b3c1de6191fe9b95da8ec32b36b6419947fcc80188aec8a666b8dc",
       "size": 413
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/因子研究与策略审计脚本集/编码规范.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "bf57b2285a8a8bc1f7c122056e02567bc2ecaf991312597db7b20455ae14a064",
       "size": 1145
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/技术栈.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "31658f899c265bd8e828a035d19db3f2007738602c46942279c261a1ef62043d",
       "size": 242
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/架构设计.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "b3c4160254cafcf6c62a62072cc50a3a3f9b252f8cce0c90bc83cb0bb4daa675",
       "size": 815
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/概述.md": {
-      "mtime": 1794750787,
+      "mtime": 1796066702,
       "sha256": "05992aeab3535b077a820fde9aa59fc357bcc2c6315f0dc71d99fd0a0d87167d",
       "size": 22588
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/特殊配置与命令.md": {
-      "mtime": 1793749896,
+      "mtime": 1796066702,
       "sha256": "7fa309382912ca94648af4946ff51e7785faae7d8abac433927d59e14b8e65fd",
       "size": 5065
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/编码规范.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "f92f40917727c4ebe2a51f61e9c8f398c24a45fb1c884c6888a17e7fb0377a94",
       "size": 882
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/量化策略配置集（回测、实盘与资金分配）/技术栈.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "a90a0bfad87ae9cc3ebeabacba96c94b514bb58f739dd4d81bbd9e3e7ff20038",
       "size": 171
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/量化策略配置集（回测、实盘与资金分配）/架构设计.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "ff5557e33fb18e9fc89104012755b5052223fa7276d5e78a8f901205e8f0f863",
       "size": 1578
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/量化策略配置集（回测、实盘与资金分配）/概述.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "c391cb62b165bc3d09c7bbb3f17fcd36ed2f1f4add9c1e11f70aeb4565b4c1ce",
       "size": 164
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/量化策略配置集（回测、实盘与资金分配）/特殊配置与命令.md": {
-      "mtime": 1787905806,
+      "mtime": 1796057847,
       "sha256": "08238f10d95c58a2800119fcc94ea8de6b740e9db4a7ece6ea6bb23bb3dce269",
       "size": 195
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/量化策略配置集（回测、实盘与资金分配）/编码规范.md": {
-      "mtime": 1787905806,
+      "mtime": 1796066702,
       "sha256": "7e34111639aafd97fa49bd2e8f299c188fde64932bb5a7ed5c2d83ba4df761d0",
       "size": 912
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/需求与设计规格（specs_）/技术栈.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "ff42d099b995a393f3a70a591db5b4146f92a1ce5bb28efd0a6d6bb9209ff742",
       "size": 122
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/需求与设计规格（specs_）/架构设计.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "82f017dc8e536d0e1079cfa518dfeb6848463bdd1d5136be4916400d934e59f4",
       "size": 1095
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/需求与设计规格（specs_）/概述.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "304ef8a34e6c9f6d2b3e881f4c5bc352aee84ded89a4622771a7ab3ed6bf4657",
       "size": 143
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/需求与设计规格（specs_）/特殊配置与命令.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "31263864d7d751d9990e7cc4435ae0123c8ec72d7c5d6ea213e99b49fd47f0b2",
       "size": 177
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/需求与设计规格（specs_）/编码规范.md": {
-      "mtime": 1788705745,
+      "mtime": 1796057847,
       "sha256": "0f61bfa1399dc90d5db701dbc9ae242c69a7bc4bfc77a2621eeb4db33a4cede2",
       "size": 325
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/风控叠加层（risk_ 每日风险守卫）/技术栈.md": {
-      "mtime": 1788705744,
+      "mtime": 1796057847,
       "sha256": "cf9318c2fa95829ef792795f870c78c0f06e3ae7049d769491f3df92b0943aef",
       "size": 225
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/风控叠加层（risk_ 每日风险守卫）/架构设计.md": {
-      "mtime": 1788705744,
+      "mtime": 1796057847,
       "sha256": "bd09cc2779f9e4282bdc29b5935ec9058dcca35671028b8674dd9dc966d44f72",
       "size": 1692
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/风控叠加层（risk_ 每日风险守卫）/概述.md": {
-      "mtime": 1788705744,
+      "mtime": 1796057847,
       "sha256": "54c7f19fb61a41a5ebf8e23e3310da07f2083638f5c8fc06565caa61383022cb",
       "size": 232
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/风控叠加层（risk_ 每日风险守卫）/特殊配置与命令.md": {
-      "mtime": 1788705744,
+      "mtime": 1796057847,
       "sha256": "682ec9962933a9e3c6c34d6a2f1226c27ae29e434c83c0fd6a8444bf66d2ee63",
       "size": 236
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/风控叠加层（risk_ 每日风险守卫）/编码规范.md": {
-      "mtime": 1788705744,
+      "mtime": 1796057847,
       "sha256": "5893eca39766308fea6c6fc51375958edc360dc82b43740e3bf361c2158fcf09",
       "size": 613
     },
     "knowledge/zh/闲时因子挖掘管线（research_factor_mining）/技术栈.md": {
-      "mtime": 1789530798,
+      "mtime": 1796066702,
       "sha256": "8f9eb387cb2d3e77750248e6d20823b370a9f585681a4d6826e39b9a4b572090",
       "size": 1079
     },
     "knowledge/zh/闲时因子挖掘管线（research_factor_mining）/架构设计.md": {
-      "mtime": 1789530784,
+      "mtime": 1796066702,
       "sha256": "3e826be47f29dc346b4691690f7894dead8f3204b763aa5b82aa7b0106cc7ea0",
       "size": 2087
     },
     "knowledge/zh/闲时因子挖掘管线（research_factor_mining）/概述.md": {
-      "mtime": 1793474368,
+      "mtime": 1796066702,
       "sha256": "4d7d6da218b006135d07c0899f7e456daa86ad1f988d736395d4ab4d970e7617",
       "size": 6694
     },
     "knowledge/zh/闲时因子挖掘管线（research_factor_mining）/特殊配置与命令.md": {
-      "mtime": 1793474350,
+      "mtime": 1796066702,
       "sha256": "99707e94b8894233d527c1914bcb69f197da7b895b250481419443734aac5c76",
       "size": 7790
     },
     "knowledge/zh/闲时因子挖掘管线（research_factor_mining）/编码规范.md": {
-      "mtime": 1789530805,
+      "mtime": 1796066702,
       "sha256": "d30fa20df8335543113d3921e4b0c331ad4e50f4eb87f075112e8b0bf08fbb61",
       "size": 888
     },
     "knowledge/zh/飞书互通桥（feishu_bridge）/技术栈.md": {
-      "mtime": 1791523936,
+      "mtime": 1796066702,
       "sha256": "e60279dab3f15462492d38f2b461b444dbb6bdcb42f837f83208a7f352c2602a",
       "size": 1049
     },
     "knowledge/zh/飞书互通桥（feishu_bridge）/架构设计.md": {
-      "mtime": 1791523936,
+      "mtime": 1796066702,
       "sha256": "b013f1eade8ce21be498b041808f3815816f846e69544a00adc195d6ad39c622",
       "size": 2413
     },
     "knowledge/zh/飞书互通桥（feishu_bridge）/概述.md": {
-      "mtime": 1791524106,
+      "mtime": 1796066702,
       "sha256": "2b88a9d88d5873edf43c96033a6e0eab096853aebfd84406e011d7aaa00a39f8",
       "size": 1644
     },
     "knowledge/zh/飞书互通桥（feishu_bridge）/特殊配置与命令.md": {
-      "mtime": 1791524174,
+      "mtime": 1796066702,
       "sha256": "049cdf569023570f9530e2f7c45560cfd6b5417d327735fad77ef551e423a871",
       "size": 2567
     },
     "knowledge/zh/飞书互通桥（feishu_bridge）/编码规范.md": {
-      "mtime": 1791523943,
+      "mtime": 1796066702,
       "sha256": "db8cf0b904ef960fe75898442e87922a59b9b1d84247359ba304f19cb6845eaa",
       "size": 1806
     },
     "zh/content/API参考/因子与回测API.md": {
-      "mtime": 1788706078,
+      "mtime": 1796066702,
       "sha256": "4a525b96fd11bbf65e60f4eb856822a81174b88232d5bdb27ebd1b62ae0d9301",
       "size": 7170
     },
     "zh/content/API参考/数据层API.md": {
-      "mtime": 1788706045,
+      "mtime": 1796066702,
       "sha256": "aae50248806fee068021a32311fda4a87cbadcdfd29b93e372e53e961b830bcd",
       "size": 6385
     },
     "zh/content/API参考/配置与券商接口API.md": {
-      "mtime": 1791995409,
+      "mtime": 1796066702,
       "sha256": "58fa165f39e6ed31bac9f0b7d30f0f13bfb877beedeb569ea61cdcb635917d12",
       "size": 8028
     },
     "zh/content/回测引擎/引擎核心架构.md": {
-      "mtime": 1794561591,
+      "mtime": 1796066702,
       "sha256": "1beb0ea59edd3f2bc675b2fc284687e53d83c657f053c7f52012083e0ce1f7f0",
       "size": 14744
     },
     "zh/content/因子研究系统/因子研究工作流.md": {
-      "mtime": 1788706199,
+      "mtime": 1796066702,
       "sha256": "3e0aebfd3cb72dba350f5dcfb0267a2d0816b1babe45447c9682a81ecf7bd532",
       "size": 5309
     },
     "zh/content/因子研究系统/网格寻优与防过拟合方法论.md": {
-      "mtime": 1790338190,
+      "mtime": 1796066702,
       "sha256": "5fe02902512a9860b5357a8b0f6e2afc48992ceb60d29f22e7710d7c043f509a",
       "size": 9049
     },
     "zh/content/实盘交易系统/QMT架构集成.md": {
-      "mtime": 1794561591,
+      "mtime": 1796066702,
       "sha256": "9915c9fb4cdc215422694b237f2f024d9e7735a54ef35f71acf52f13cdbbf279",
       "size": 42124
     },
     "zh/content/快速开始.md": {
-      "mtime": 1791877221,
+      "mtime": 1796066702,
       "sha256": "01f07b50e86f2a1c74aa24d3a40e4e1b1bcbe43a723b7cac8543568deaeb5fb3",
       "size": 6245
     },
     "zh/content/数据源与基础设施/数据源优先级与降级链.md": {
-      "mtime": 1795785263,
+      "mtime": 1796066702,
       "sha256": "132a3707177dca93165a482b016afa9d44c64907e142de6bab04e6d1eaf252ba",
       "size": 15945
     },
     "zh/content/最佳实践与案例/踩坑案例集.md": {
-      "mtime": 1793636195,
+      "mtime": 1796066702,
       "sha256": "a77c3285c0dc58d34588770c84781ff8ec0375070ca06e293b9667ab6cea41ec",
       "size": 13653
     },
     "zh/content/术语表.md": {
-      "mtime": 1791877113,
-      "sha256": "ba574eabb8b95f29bcff8bd8b938c37338cb75591a72e9cf28253c44e589a9e8",
-      "size": 8020
+      "mtime": 1796057847,
+      "sha256": "e68f31b12f2f8244cc0c0b0deecf47806b742f24cf0c4b344b9503322e2fc96f",
+      "size": 8119
     },
     "zh/content/知识库导航.md": {
-      "mtime": 1794883341,
-      "sha256": "a6e213b92d392eb1d521cb7d8f0dada26d32c5e7819f1a3c1d5f214fe1ddd642",
-      "size": 12426
+      "mtime": 1796067089,
+      "sha256": "5dd2ef19925230dfddd3d7da21af94ba9d15464ad7300d8a67c5f47d8ba5d29b",
+      "size": 12491
     },
     "zh/content/策略系统/主要策略详解.md": {
-      "mtime": 1794561591,
+      "mtime": 1796066702,
       "sha256": "8b81de9ec0f525f347e2604fe952bf4110182170d75ced6f94f663d622156833",
       "size": 33202
     },
     "zh/content/部署与运维/环境搭建与部署配置.md": {
-      "mtime": 1796025668,
+      "mtime": 1796066702,
       "sha256": "2329419f97f7ba61902104b0cce27b3ab275455a1e848f6d465481867bd082ac",
       "size": 88348
     },
     "zh/content/项目概述/系统架构设计/因子框架设计/FactorBase基类体系.md": {
-      "mtime": 1787907362,
+      "mtime": 1796066702,
       "sha256": "172f6a49a289e1d78285fb04216ad03e33cc46b46f2f9c38f1121fd88bed8756",
       "size": 12226
     },
     "zh/content/项目概述/系统架构设计/因子框架设计/FactorEngine引擎系统.md": {
-      "mtime": 1787907362,
+      "mtime": 1796066702,
       "sha256": "2c77b52317bca8923aa49b4125d88bde56c292a284c1b3620c7e2ae1f26c0872",
       "size": 15279
     },
     "zh/content/项目概述/系统架构设计/因子框架设计/内置因子库详解.md": {
-      "mtime": 1787907362,
+      "mtime": 1796066702,
       "sha256": "50d7d26687b8f3cf7a878e79c6da60e39b3ef134dfdecec63faf9e3bcd638e35",
       "size": 15533
     },
     "zh/content/项目概述/系统架构设计/因子框架设计/因子框架设计.md": {
-      "mtime": 1787907362,
+      "mtime": 1796066702,
       "sha256": "f0f171544ff2818bddef663b59fbf097a129d66ddbf9f0bbe9cd865255ca01d9",
       "size": 20655
     },
     "zh/content/项目概述/系统架构设计/数据层架构/Astock Parquet数据源实现.md": {
-      "mtime": 1792682421,
+      "mtime": 1796066702,
       "sha256": "f205c308671e5c6a4c5fc8cf5e996ee8e3f0b3e38d7d13aaccebd2a1937d1ed6",
       "size": 35565
     },
     "zh/content/项目概述/系统架构设计/数据层架构/DataFeed抽象接口设计.md": {
-      "mtime": 1787907362,
+      "mtime": 1796066702,
       "sha256": "c67c32ffc32a9b19715fde9a68a8ca32fc1b613d577329342a45857b27f7c604",
       "size": 17494
     },
     "zh/content/项目概述/系统架构设计/数据层架构/DuckDB数据源实现.md": {
-      "mtime": 1787907362,
+      "mtime": 1796066702,
       "sha256": "1014914fa17be18cb968070823e3ecddf280c6ee575d81996c59fea057ca2705",
       "size": 12895
     },
     "zh/content/项目概述/系统架构设计/数据层架构/备用数据源Gpsj支持.md": {
-      "mtime": 1794561591,
+      "mtime": 1796066702,
       "sha256": "ed405c7d813e2bde7e770db168faf25c5bbc0caffc41af8c9b774950972a6920",
       "size": 18455
     },
     "zh/content/项目概述/系统架构设计/数据层架构/数据层架构.md": {
-      "mtime": 1787907362,
+      "mtime": 1796066702,
       "sha256": "3e02513fed55e1278031a17165e8c2f7083fcd592835b307e7226ebeb01bd61b",
       "size": 17195
     },
     "zh/content/项目概述/系统架构设计/数据层架构/财务数据PIT安全处理.md": {
-      "mtime": 1787907362,
+      "mtime": 1796066702,
       "sha256": "196c921f7ae530c1639326e56a1bd0999c8c8e77f43de0eb2d26599ed49e22c3",
       "size": 17494
     },
     "zh/content/项目概述/系统架构设计/系统架构设计.md": {
-      "mtime": 1787907362,
+      "mtime": 1796066702,
       "sha256": "8c54095de33dc23bba0895fb05528549c0b8bbd5796a2f3b22cf505cf2beef63",
       "size": 22832
     },
     "zh/content/项目概述/项目概述.md": {
-      "mtime": 1794561591,
+      "mtime": 1796066702,
       "sha256": "6ff05e23025cd821f5cafc579b1f338d3fc209e140af5217f4b4b222c39d2dbd",
       "size": 14136
     },
     "zh/content/项目管理/控制台看板与研究流程.md": {
-      "mtime": 1794561590,
+      "mtime": 1796066702,
       "sha256": "11bc6c836449c8e97d07393feac5dac7780add25424124328e5b6abe5f7f389f",
       "size": 17209
     },
     "zh/content/风控与资金管理/风控体系与资金分配.md": {
-      "mtime": 1794669409,
+      "mtime": 1796066702,
       "sha256": "6c9b3491be7f53467ac47136473e4d1f0aa9bc517e48d8b06b18bbcff680dd86",
       "size": 26871
     },
     "zh/content/验证与测试/验证框架设计.md": {
-      "mtime": 1794561591,
+      "mtime": 1796066702,
       "sha256": "681898bf91e065f5abf1f8be82d25d75131ba298bd213bb58e9a9216415580de",
       "size": 11531
     }
   },
   "last_append": {
-    "at": "2026-11-30T16:01:08",
+    "at": "2026-12-01T09:59:06",
     "drift_forced": false,
-    "file": "zh/content/部署与运维/环境搭建与部署配置.md"
+    "file": "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/特殊配置与命令.md"
   },
   "root": "repowiki",
   "schema": 1,
-  "sealed_at": "2026-11-08T22:07:43"
+  "sealed_at": "2026-12-01T03:46:23"
 }

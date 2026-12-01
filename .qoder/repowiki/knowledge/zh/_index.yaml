@@ -128,6 +128,7 @@ modules:
             - quant_projects/project_atr_lowvol
             - quant_projects/project_verification
             - quant_projects/project_21_intraday_t
+            - quant_projects/project_19_cb_double_low
         depends_on: []
         related_to: []
     quant_projects/project_01_mfic_alpha:
@@ -346,6 +347,18 @@ modules:
             - data_layer
         related_to:
             - quant_projects/project_21_intraday_t
+    quant_projects/project_19_cb_double_low:
+        dir_name: Project_19 可转债双低（loose_call 模拟盘前向）
+        title: Project_19 可转债双低（loose_call 模拟盘前向）
+        scope:
+            - projects/Project_19_可转债双低/
+        source_files: []
+        children: []
+        depends_on:
+            - data_layer
+        related_to:
+            - quant_projects/project_16_lightgbm_master
+            - quant_projects/project_verification
     quant_projects/project_24_sparrow_overnight:
         dir_name: Project_24 麻雀战法（隔日尾盘套利，已证伪归档）
         title: Project_24 麻雀战法（隔日尾盘套利，已证伪归档）

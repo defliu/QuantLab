@@ -1,0 +1,3 @@
+# 可再生的回放中间产物：只保留 metrics / nav / trades
+paper/replay/*/signals/
+paper/replay/*/state.json

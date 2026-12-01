@@ -1,0 +1,115 @@
+{
+  "generated_at": "2026-12-01 02:06:38",
+  "requested_start": "20260701",
+  "requested_end": "20261130",
+  "stock_start": "20190101",
+  "warnings": [],
+  "cb_basic_rows": 1182,
+  "cb_daily_merged_from_snapshot": 819651,
+  "cb_daily_rows": 819651,
+  "cb_daily_max": "20261130",
+  "cb_daily_failed_dates": [],
+  "stock_rows": 1818364,
+  "stock_max": "20261130",
+  "stock_codes": 1027,
+  "em_fetch_ok": false,
+  "em_path": "D:\\Workspace\\orca\\QuantLab\\p19-cb-verify\\projects\\Project_19_可转债双低\\data\\em_cb_list_20261201.parquet",
+  "event_rows": 777,
+  "event_max": "20261119",
+  "event_sources": {
+    "tushare_cb_call": 762,
+    "eastmoney_cb_list": 15
+  },
+  "recent_events_2026": [
+    {
+      "ts_code": "127025.SZ",
+      "notice_date": "20260923",
+      "event_type": "maturity_call",
+      "source": "tushare_cb_call"
+    },
+    {
+      "ts_code": "128138.SZ",
+      "notice_date": "20261013",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "123076.SZ",
+      "notice_date": "20261015",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "110077.SH",
+      "notice_date": "20261020",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "113610.SH",
+      "notice_date": "20261028",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "123080.SZ",
+      "notice_date": "20261028",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "123088.SZ",
+      "notice_date": "20261103",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "127027.SZ",
+      "notice_date": "20261105",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "113043.SH",
+      "notice_date": "20261111",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "128142.SZ",
+      "notice_date": "20261112",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "113615.SH",
+      "notice_date": "20261117",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "113616.SH",
+      "notice_date": "20261117",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "123090.SZ",
+      "notice_date": "20261117",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "123091.SZ",
+      "notice_date": "20261118",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "123092.SZ",
+      "notice_date": "20261119",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    }
+  ]
+}
