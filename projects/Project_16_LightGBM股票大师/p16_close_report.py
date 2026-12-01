@@ -88,7 +88,16 @@ def _today_build_tag():
 
 
 def _tag_vs_build_line(running, build_tag):
-    """TAG 段第三列文案。返回 (文案, 是否 stale)；只提示，不改 problems。"""
+    """TAG 段第三列文案。返回 (文案, 是否 stale)；只提示，不改 problems。
+
+    ★ 2026-12-01 二轮修正：只比「运行 TAG == 当日构建 TAG」会把**当天更晚部署**的
+      沙箱壳误标 STALE（如 SBX 09:40 部署的 `20261201-094043` vs 夜间链 07:33
+      构建的 `20261201-073314`，完全正常）。改按 TAG 的日期部分（`-` 前 8 位）比较：
+        - 日期相同（TAG 不同）→ 同日构建，正常，不标 STALE；
+        - 运行日期晚于构建日期 → 运行更新，正常；
+        - 运行日期**早于**构建日期 → `[STALE]`（如 20261117 vs 20261201）。
+      日期部分解析不出来时退回「全等比较」并标 `[STALE]`，宁可提示不可静默放过。
+    """
     if not build_tag:
         return "vs 当日构建 未知", False
     run = (running or "").strip()
@@ -96,7 +105,19 @@ def _tag_vs_build_line(running, build_tag):
         return "vs 当日构建 %s（运行 TAG 未取到）" % build_tag, False
     if run == build_tag:
         return "vs 当日构建 %s ✔" % build_tag, False
+    run_day, build_day = _tag_date_part(run), _tag_date_part(build_tag)
+    if run_day and build_day:
+        if run_day > build_day:
+            return "运行 %s 晚于当日构建 %s（运行更新）" % (run, build_tag), False
+        if run_day == build_day:
+            return "同日构建 %s（运行 %s）" % (build_tag, run), False
     return "[STALE] 运行 %s / 当日构建 %s" % (run, build_tag), True
+
+
+def _tag_date_part(tag):
+    """从 `YYYYmmdd-HHMMSS` 取日期部分；格式不符返回空串（调用方据此退回全等比较）。"""
+    head = (tag or "").strip().split("-", 1)[0]
+    return head if len(head) == 8 and head.isdigit() else ""
 
 
 def _split_reject(evts, plan_mtime):

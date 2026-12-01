@@ -154,6 +154,42 @@ def test_card_source_has_no_hardcoded_zero_realized():
     assert '"realized": 0.0' not in src
 
 
+_LIVE_TRADE_LOG = Path(r"D:\QuantLab\projects\Project_16_LightGBM股票大师\data\qmt_trade_log.csv")
+_V13_REALIZED_BASELINE = -29359.54
+
+
+def _readonly_ledger_rows(path):
+    """只读版 load_trade_log_rows：不做 account_id 备份写盘（红线：不碰交易账本）。"""
+    import csv as _csv
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        return list(_csv.DictReader(f))
+
+
+def test_realized_v13_against_live_main_repo_ledger(PM, monkeypatch):
+    r"""对着**主仓实时账本**复算 V1.3 已实现，必须命中 -29,359.54（±1 元）。
+
+    ★ 二轮评审：worktree 里的 `data/qmt_trade_log.csv` 是 git 跟踪的旧快照
+      （144 数据行），主仓那份才是实时账本（194 数据行）。在 worktree 直接跑
+      `_realized_v13()` 会得到 -16,295.08 而不是基准 -29,359.54，且不会报错——
+      所以这里显式把账本指到主仓，并断言数值，**不许静默通过**。
+    CI 无 `D:\QuantLab`，此时 skip；本机路径存在时必须真实断言。
+    """
+    if not _LIVE_TRADE_LOG.exists():
+        pytest.skip("主仓实时账本不存在（非本机环境）：%s" % _LIVE_TRADE_LOG)
+    import strategy_capital as SC
+    monkeypatch.setattr(SC.C, "TRADE_LOG", str(_LIVE_TRADE_LOG))
+    monkeypatch.setattr(SC.C, "load_trade_log_rows",
+                        lambda: _readonly_ledger_rows(str(_LIVE_TRADE_LOG)))
+    got, err = PM._realized_v13()
+    assert err == "", "已实现不可得（%s），不得静默通过" % err
+    assert got is not None, "已实现返回 None，不得静默通过"
+    assert abs(got - _V13_REALIZED_BASELINE) <= 1.0, (
+        "V1.3 已实现实测 %r，与基准 %r 偏差 > 1 元；"
+        "账本=%s（worktree 旧账本会得到 -16295.08）" % (got, _V13_REALIZED_BASELINE, _LIVE_TRADE_LOG))
+
+
 # ------------------------------------------------------- 缺陷二：计划前等待 vs 失败
 
 _PRE = ("REJECT", "fetch: fetch_error:HTTP Error 404: Not Found", "2026-12-01 09:35:00")
@@ -239,6 +275,36 @@ def test_tag_vs_build_marks_stale(CL):
 def test_tag_vs_build_same_tag(CL):
     txt, stale = CL._tag_vs_build_line("20261201-073314", "20261201-073314")
     assert stale is False and "[STALE]" not in txt
+
+
+def test_tag_vs_build_same_day_later_build_is_not_stale(CL):
+    """当天更晚部署（沙箱壳 SBX 09:40）不是 stale——二轮评审纠的误报。"""
+    txt, stale = CL._tag_vs_build_line("20261201-094043", "20261201-073314")
+    assert stale is False
+    assert "[STALE]" not in txt
+    assert "同日构建" in txt
+    assert "20261201-094043" in txt and "20261201-073314" in txt
+
+
+def test_tag_vs_build_same_day_earlier_time_is_not_stale(CL):
+    """同日但更早时刻（如盘中重建）也只算同日构建，不标 STALE。"""
+    txt, stale = CL._tag_vs_build_line("20261201-011500", "20261201-073314")
+    assert stale is False and "[STALE]" not in txt and "同日构建" in txt
+
+
+def test_tag_vs_build_running_date_earlier_is_stale(CL):
+    """运行 TAG 日期早于当日构建日期才标 STALE（主号 20261117）。"""
+    txt, stale = CL._tag_vs_build_line("20261117-162810", "20261201-073314")
+    assert stale is True and "[STALE]" in txt
+    assert "20261117-162810" in txt and "20261201-073314" in txt
+
+
+def test_tag_vs_build_malformed_tag_does_not_raise(CL):
+    """TAG 格式异常不抛错；解析不出日期时退回全等比较并提示 STALE。"""
+    txt, stale = CL._tag_vs_build_line("weird", "20261201-073314")
+    assert stale is True and "[STALE]" in txt
+    txt, stale = CL._tag_vs_build_line("20261117-162810", "not-a-tag")
+    assert stale is True and "[STALE]" in txt
 
 
 def test_tag_vs_build_unknown_build(CL):
