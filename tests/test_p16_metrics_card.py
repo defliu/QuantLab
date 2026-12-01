@@ -258,3 +258,45 @@ def test_fixed_pool_float_enters_aggregate():
     assert "+0.91%" in text
     # 固定池按 0 计才会得到 -0.23%，必须是前者
     assert "-0.23%" not in text
+
+
+def test_collect_strategies_has_single_v13_active_entry(monkeypatch):
+    """V1.3 只允许以 V13X 现役身份出现一次（2026-12-02 重复条目修复）。
+
+    卡片曾同时出现「V1.3 执行壳」（V13X 账本口径）与「Project_16 V1.3」
+    （_load_v13 读旧 strategy_capital.json），同一策略两个数字。现在
+    collect_strategies 不再装配 _load_v13；这里用桩证明它确实没被调用，
+    且 V13X 条目仍是现役、不被标 stale。
+    """
+    def _boom(*a, **k):
+        raise AssertionError("collect_strategies 不得再调用 _load_v13（V1.3 只由 V13X 代表）")
+
+    monkeypatch.setattr(PM, "_load_v13", _boom)
+    monkeypatch.setattr(PM, "_load_exec_shell", lambda date, m, tag, name, short,
+                        ledger, note="": _strat(short, name, 100000.0, hold=2))
+    monkeypatch.setattr(PM, "_load_v2", lambda date, mets=None: _strat(
+        "价值小盘V2", "价值小盘V2", None))
+    monkeypatch.setattr(PM, "_load_selfcontained", lambda date, m, **k: _strat(
+        "G2I", "G2 全内置(沙箱)", 100000.0, basis="fixed"))
+    monkeypatch.setattr(PM, "_load_bridge", lambda *a, **k: _strat(
+        "ENSI", "融合内产版", 93501.0))
+
+    out = PM.collect_strategies(DATE, m={})
+    shorts = [s.get("short") for s in out]
+    assert "V1.3" not in shorts
+    assert shorts.count("V13X") == 1
+    assert "V1.3" not in PM._build_card(out, DATE)["header"]["subtitle"]["content"]
+
+    v13x = [s for s in out if s.get("short") == "V13X"]
+    assert len(v13x) == 1 and not v13x[0].get("stale")
+
+    # 明细里 V1.3 相关现役条目有且仅有一条，且进现役合计
+    text = _card_text(PM._build_card(out, DATE))
+    dep_text = text.split("未计入合计（停更/未部署）")[0]
+    assert dep_text.count("V1.3 执行壳") == 1
+    assert "Project_16 V1.3" not in text
+    assert "已部署 **3** 个策略" in text
+
+    lines = "\n".join(PM.metrics_text_lines(out))
+    assert "Project_16 V1.3" not in lines
+    assert "已部署 3 个策略" in lines
