@@ -1,0 +1,64 @@
+# P19 QMT 可转债验证单 - FormulaOutput 精简证据（原文整行摘录，未改写）
+# 客户端: D:\QMT交易端模拟 (账号 70180771) / 槽位: STRATEGY_P16_G2_EXEC_SBX.py
+# BUILD_TAG: 20261201-094043 / 原始日志: D:\QMT交易端模拟\userdata\log\XtClient_FormulaOutput_20261201.log
+# 原始提取: 6,666,199 bytes / 62120 行 / SHA256 AC7030B0E0DEC9E7C11896C8952B7F6E535DDE25C4FCC81D1C5BF45F98A4AB97
+# 摘录规则: 保留全部非 QUERY 事件行；QUERY 每个 (status,sysid) 首末行 + 每 2000 条抽样 + 事件前最后 2 条。
+# 完整原文归档: D:\QMT_POOL\p19_cb_evidence_20261201\qmt_cb_order_probe_20261201.full.txt
+------------------------------------------------------------------------
+采集口径: 只保留该 BUILD_TAG 首条 INIT 之后、模型命中且含 [P19CB] 的批次；原文未改写
+2026-12-01 09:41:30,601 [INFO] [0x00001a80] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_00030012, output = [P19CB] INIT BUILD_TAG=20261201-094043 account=70180771 test_date=20261201 primary=127082.SZ volume=10 remark=P19CB_20261201
+[P19CB] INIT BUILD_TAG=20261201-094043 account=70180771 test_date=20261201 primary=127082.SZ volume=10 remark=P19CB_20261201
+[P19CB] INIT fallback=123157.SZ,123176.SZ,118058.SH,111024.SH price_H price_ratio=0.81
+[P19CB] DIAG type=<class '_PyContextInfo.__PyContext'> barpos=0 period='1m'
+[P19CB] DIAG attrs=barpos,current_bar,get_bar_timetag,get_contract_expire_date,get_date_location,get_full_tick,get_open_date,get_tick_timetag,get_trading_dates,is_last_bar,is_new_bar,run_time,time_tick_size,z8sglma_last_barpos
+[P19CB] CLOCK_SRC=get_tick_timetag clock=20261201-094130 notes=get_current_time=absent
+[P19CB] DIAG clock_src=get_tick_timetag clock=20261201-094130
+[P19CB] DIAG tick_n=18 keys=amount,askPrice,askVol,bidPrice,bidVol,high,lastClose,lastPrice,lastSettlementPrice,low,open,openInt,pvolume,settlementPrice,stockStatus,time,timetag,volume
+[P19CB] DIAG tick time=1796089290000 timetag='20261201 09:41:30' stime=None lastPrice=122.83500000000001 lastClose=122.5 stockStatus=3
+2026-12-01 09:41:40,041 [INFO] [0x00001a80] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_00030012, output = [P19CB] WINDOW_OPEN clock=20261201-094139 src=get_tick_timetag
+[P19CB] WINDOW_OPEN clock=20261201-094139 src=get_tick_timetag
+[P19CB] PICK code=127082.SZ pre_close=122.500 price=99.23 last=122.911 status=3 ratio=0.81
+[P19CB] PREEXIST_SCAN total=2
+[P19CB] OP19CB] ORDER code=127082.SZ price=99.23 vol=10 ret=0
+2026-12-01 09:41:40,165 [INFO] [0x00001a80] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_00030012, output = [P19CB] QUERY code=127082 oid=4456932499371468213 sysid=- status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded= traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+2026-12-01 09:42:02,573 [INFO] [0x00001a80] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_00030012, output = [P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=50(REPORTED) traded=0/10 remark=P19CB02
+[P19CB] CANCEL_PRECHECK oid=3256 can=True
+[P19CB] CANCEL_SENT oid=3256 ret=True (deliue (delivered only; wait for terminal)
+2026-12-01 09:42:05,571 [INFO] [0x00001a80] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_00030012, output = [P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=54(PART_CANCELED) traded=0/10 remark=P19CB02
+[P19CB] QUERY code=127082 oid=4456932499371468213 sysid=3256 status=54(PART_CANCELED) traded=0/10 remark=P19CB02
+[P19CB] DEAL n=0 qty=0 amount=0.00
+[P19CB] FINAL reason=cancel_confirmed code=12 code=127082.SZ oid=4456932499371468213 sysid=3256 status=54(PART_CANCELED) traded=0 passorder_ret=0 can_cancel=True cancel_ret=True
+[P19CB] DONE
+
+# END compact; QUERY total=61050, kept=35

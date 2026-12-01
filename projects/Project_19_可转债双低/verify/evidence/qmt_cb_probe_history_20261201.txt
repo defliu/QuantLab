@@ -1,0 +1,21 @@
+# P19 CB probe history on 2026-12-01
+# Source: D:\QMT交易端模拟\userdata\log\XtClient_FormulaOutput_20261201.log (read-only extract)
+# 025629: 09:30:30 first order (sys1186) -> FINAL no_order_found (remark filter bug)
+# 093325: 09:36:18 second order (sys3068) -> FINAL no_order_found (same bug)
+# 093838: cancel-only script cancelled sys1186/sys3068
+# 094043: clean full chain on sys3256
+2026-12-01 02:57:14,371 [INFO] [0x00008560] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_0003008, output = [P19CB] INIT BUILD_TAG=20261201-025629 account=70180771 test_date=20261201 primary=127082.SZ volume=10 remark=P19CB_20261201
+2026-12-01 07:33:56,433 [INFO] [0x0000329c] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_0003008, output = [P19CB] INIT BUILD_TAG=20261201-025629 account=70180771 test_date=20261201 primary=127082.SZ volume=10 remark=P19CB_20261201
+2026-12-01 08:52:30,716 [INFO] [0x000087ac] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_00030012, output = [P19CB] INIT BUILD_TAG=20261201-025629 account=70180771 test_date=20261201 primary=127082.SZ volume=10 remark=P19CB_20261201
+[P19CB] PICK code=127082.SZ pre_close=122.500 price=99.23 last=122.107 status=3 ratio=0.81
+[P19CB] ORDER code=127082.SZ price=99.2ice=99.23 vol=10 ret=0
+[P19CB] FINAL reason=no_order_found code=127082.SZ oid=- sysid=- status=None(?) traded=0 passorder_ret=0 can_cancel=None cancel_ret=None
+[P19CB] DONE
+2026-12-01 09:36:07,801 [INFO] [0x00003b90] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_0003008, output = [P19CB] INIT BUILD_TAG=20261201-093325 account=70180771 test_date=20261201 primary=127082.SZ volume=10 remark=P19CB_20261201
+[P19CB] PICK code=127082.SZ pre_close=122.500 price=99.23 last=122.810 status=3 ratio=0.81
+[P19CB] ORDER code=127082.SZ price=99.23ce=99.23 vol=10 ret=0
+[P19CB] FINAL reason=no_order_found code=127082.SZ oid=- sysid=- status=None(?) traded=0 passorder_ret=0 can_cancel=None cancel_ret=None
+[P19CB] DONE
+[P19CB] PICK code=127082.SZ pre_close=122.500 price=99.23 last=122.911 status=3 ratio=0.81
+[P19CB] FINAL reason=cancel_confirmed code=12 code=127082.SZ oid=4456932499371468213 sysid=3256 status=54(PART_CANCELED) traded=0 passorder_ret=0 can_cancel=True cancel_ret=True
+[P19CB] DONE

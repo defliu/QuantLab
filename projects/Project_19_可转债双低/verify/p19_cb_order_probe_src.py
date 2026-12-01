@@ -28,7 +28,7 @@ PRIMARY_CODE = "127082.SZ"
 FALLBACK_CODES = ["123157.SZ", "123176.SZ", "118058.SH", "111024.SH"]
 VOLUME = 10
 REMARK = "P19CB_20261201"
-USER_ORDER_ID = "P19CB01"
+USER_ORDER_ID = "P19CB02"
 PRICE_RATIO = 0.81
 
 # 2026-11-30 收盘价兜底（tick 不可用时使用）；买价 = round(pre * 0.81, 2)
@@ -102,7 +102,9 @@ def _traded_of(order):
 
 def _volume_of(order):
     try:
-        return int(_attr(order, ["m_nVolume", "m_nOrderVolume"], 0) or 0)
+        return int(_attr(order, [
+            "m_nVolumeTotalOriginal", "m_nVolume", "m_nOrderVolume",
+        ], 0) or 0)
     except (TypeError, ValueError):
         return 0
 
@@ -137,7 +139,10 @@ def _is_ours(order, code):
     user_id = str(_attr(order, ["m_strUserOrderId", "m_strUserOrderID"], "") or "").strip()
     # 沙箱 QMT 的 m_strRemark 可能在 strategyName 前后附加内容；
     # 生产 G2I 同样用包含匹配，避免因展示字段差异漏认自己的委托。
-    return REMARK in remark or user_id == USER_ORDER_ID
+    # 2026-12-01 沙箱实测：passorder 的 userOrderId 落在 m_strRemark
+    # （本单为 P19CB01/P19CB02），m_strUserOrderId 为空；两处都要认。
+    return (REMARK in remark or USER_ORDER_ID in remark
+            or user_id == USER_ORDER_ID)
 
 
 def _parse_clock(value):
@@ -439,7 +444,7 @@ class Probe(object):
 
     def _orders(self, C):
         try:
-            return list(get_trade_detail_data(ACCOUNT_ID, "STOCK", "order") or [])
+            return list(get_trade_detail_data(ACCOUNT_ID, "stock", "order") or [])
         except Exception as exc:
             _log("QUERY_ERR err=%s" % exc)
             return []
@@ -461,6 +466,9 @@ class Probe(object):
                 _traded_of(order), _volume_of(order), _remark_of(order)))
 
     def _check_preexisting(self, C):
+        if not getattr(self, "_scan_logged", False):
+            self._scan_logged = True
+            _log("PREEXIST_SCAN total=%d" % len(self._orders(C)))
         orders = self._ours(C)
         if not orders:
             return False
@@ -531,7 +539,7 @@ class Probe(object):
     def _finish(self, C, reason):
         deals = []
         try:
-            deals = list(get_trade_detail_data(ACCOUNT_ID, "STOCK", "deal") or [])
+            deals = list(get_trade_detail_data(ACCOUNT_ID, "stock", "deal") or [])
         except Exception as exc:
             _log("DEAL_QUERY_ERR err=%s" % exc)
         ours = [deal for deal in deals if _is_ours(deal, self.code)]

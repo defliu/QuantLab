@@ -413,6 +413,26 @@ def test_remark_with_host_decoration_matches(monkeypatch):
     assert desk.passorder_calls == []
 
 
+def test_remark_is_bare_user_order_id_matches(monkeypatch):
+    """2026-12-01 沙箱实测：m_strRemark 只含 userOrderId，m_strUserOrderId 为空。"""
+    desk = Desk()
+    desk.install(monkeypatch)
+    clock = {"t": 1000.0}
+    probe = make_probe(clock)
+    desk.orders = [FakeOrder(status=50, remark=probe_mod.USER_ORDER_ID,
+                             user_id="")]
+    probe.step(FakeC())
+    assert probe.oid == "12"
+    assert desk.passorder_calls == []
+
+
+def test_volume_falls_back_to_total_original():
+    class OrderTotalOriginal(object):
+        m_nVolumeTotalOriginal = 10
+
+    assert probe_mod._volume_of(OrderTotalOriginal()) == 10
+
+
 def test_order_ref_only_order_can_still_be_cancelled(monkeypatch):
     desk = Desk()
     desk.install(monkeypatch)

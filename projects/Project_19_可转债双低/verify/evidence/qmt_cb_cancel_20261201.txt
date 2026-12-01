@@ -1,0 +1,20 @@
+# P19 cancel-only evidence 2026-12-01 (BUILD_TAG=20261201-093838)
+# Source: D:\QMT交易端模拟\userdata\log\XtClient_FormulaOutput_20261201.log
+# Purpose: cancel sys 1186/3068 placed by earlier probe runs; no new order.
+
+2026-12-01 09:39:25,013 [INFO] [0x000086e4] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_00030012, output = [P19CBX] INIT BUILD_TAG=20261201-093838 account=70180771 targets=1186,3068
+[P19CBX] CLOCK_SRC=get_tick_timetag clock=1796089164000
+[P19CBX] Q_global_lower n=2
+[P19CBX] Q_global_lower[0] code='1 code='127082' remark='P19CB01' user='' oid='' oid2='4456932499371465271' sysid='1186' status=50 vol='' traded=0 raw=<__main__.COrderDetail object at 0x0000026FD373E630>
+[P19CBX] Q_global_lower[1] code='127082' remark='P19CB01' user='' oid='' oid2='4456932499371467888' sysid='3068' status=50 vol='' traded=0 raw=<__main__.COrderDetail object at 0x0000026FD373E670>
+[P19CBX] Q_global_upper n=2
+[P19CBX] Q_global_upper[0] code='127082' remark='P19CB01' user='' oid='' oid2='4456932499371465271' sysid='1186' status=50 vol='' traded=0 raw=<__main__.COrderDetail object at 0x0000026FD373E830>
+[P19CBX] Q_global_upper[1] code='127082' remark='P19CB01' user='' oid='' oid2='4456932499371467888' sysid='3068' status=50 vol='' traded=0 raw=<__main__.COrderDetail object at 0x0000026FD373E8B0>
+[P19CBX] Q_ctx ABSENT
+[P19CBX] CANCEL_PRECHECK sysid=1186 type=stock can=True
+[P19CBX] CANCEL_SENT sysid=1186 type=stock ret=True
+[P19CBX] CANCEL_PRECHECK sysid=3068 type=stock can=True
+[P19CBX] CANCEL_SENT sysid=3068 type=stock ret=True
+[P19CBX] CANCEL_STAGE started timeout=90s
+2026-12-01 09:39:34,448 [INFO] [0x000086e4] reqid = 0D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py_00030012, output = [P19CBX] POLL t=9.4s found=1186:global_lower/54/0 3068:global_lower/54/0
+[P19CBX] DONE reason=all_terminal status=1186:54 3068:54
