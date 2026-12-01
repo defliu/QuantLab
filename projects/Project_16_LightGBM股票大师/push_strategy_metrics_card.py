@@ -32,7 +32,11 @@
 用法：
   python push_strategy_metrics_card.py               # 现读数据 → 推卡片
   python push_strategy_metrics_card.py --no-send     # 只打印卡片 JSON（不发送）
+  python push_strategy_metrics_card.py --out card.json  # 发送前另存卡片 JSON
   python push_strategy_metrics_card.py --date 20261014
+
+★ 2026-12-01（T-20261201-003）：恢复独立推送（16:55 工作日，Quant_P16_Metrics_Card），
+  与 16:50 盘后复盘卡分离；沙箱 70180771 全内置壳 G2I 纳入现役合计。
 """
 import argparse
 import io
@@ -76,13 +80,15 @@ V13_LEDGER = os.path.join(PROJECT, "data", "qmt_trade_log.csv")
 # docs/reports/P16复盘卡片口径修正_20261201.md。
 G2_LEDGER = os.path.join(POOL, "g2_bridge", "g2_trade_log.csv")
 
-# 现役策略白名单（short）：只有主号 67014907 上两个内置执行壳在跑。
-# 其余 4 条（Project_16 V1.3 / 价值小盘V2 / G2 内产版 / 融合内产版）都是
-# 文件桥时代或已退役（V2 已 10-22 清仓、ENS 10-30 搁置），不再计入合计。
+# 现役策略白名单（short）：主号 67014907 的两个内置执行壳 + 沙箱 70180771 的
+# 全内置自闭环壳（G2I，2026-12-01 T-20261201-003 纳入）。
+# 其余 3 条（Project_16 V1.3 / 价值小盘V2 / 融合内产版）都是文件桥时代或已退役
+# （V2 已 10-22 清仓、ENS 10-30 搁置），不再计入合计。
 # 用 short 白名单硬判，不依赖 heartbeat —— 当日账户留档会把文件桥条目的
 # heartbeat 刷成当日（日志 [HOLD] 解析），旧的「心跳>3天」停更判据会漏判，
 # 已经发生 G2 内产版（资金池文件冻结在 10-30、¥93,501）混进合计的事故。
-ACTIVE_SHELL_SHORTS = ("G2X", "V13X")
+# G2I 现在走 _load_selfcontained（日志归集），不再读 QMT_POOL 旧文件。
+ACTIVE_SHELL_SHORTS = ("G2X", "V13X", "G2I")
 
 V2_STATE = os.path.join(POOL, "v2_holdings_state.json")
 V2_LOG = os.path.join(POOL, "strategy_log_v2.txt")
@@ -826,6 +832,112 @@ def _load_bridge(cap_path, heart_dir, heart_prefix, recon_dir, recon_prefix,
     }
 
 
+def _load_selfcontained(date, m, tag="G2I", name="G2 全内置(沙箱)",
+                        short="G2I", channel="沙箱 70180771 · 全内置自闭环"):
+    """沙箱全内置壳（STRATEGY_P16_G2_SELFCONTAINED）：从 FormulaOutput 日志归集。
+
+    ★ 2026-12-01（T-20261201-003）：G2I 已改为 QMT 内自闭环，不再回写
+      `D:/QMT_POOL/g2_sbx_selfcontained/`（该目录实测不存在），`_load_bridge`
+      依赖的 capital / recon / fills 文件全停更。唯一活数据源是 qmt_account_metrics
+      对沙箱日志的归集（remark 归属 + [POOL]/[HOLD]/[FILL] 行）。
+
+    口径（缺就留 None / 「数据缺口」，绝不臆造 0）：
+      资金池   ← 日志 [POOL] 自报（固定 10 万池）；缺失标 data_gap
+      持仓     ← 日志 [HOLD]（唯一旁路源；第二实例无 xtquant 直连）
+      当日成交 ← 日志 [FILL]（vol=N px=X，status=FILLED）
+      浮动     ← Σ vol×(astock 收盘 − cost) 派生；缺价只统计有价的，并留痕
+      已实现   ← 日志无 realized/pnl 口径 ⇒ 恒 None（卡片显示「—」）
+    """
+    log = (m or {}).get("log") or {}
+    holds = log.get("holds") or {}
+    log_fills = log.get("fills") or {}
+    pools = log.get("pools") or {}
+    strat = ((m or {}).get("strategies") or {}).get(tag) or {}
+
+    pool = pools.get(tag) or {}
+    capital = pool.get("capital")
+    capital_src = "FormulaOutput [POOL]"
+    data_gap = None
+    if capital is None:
+        # 归集层已把 [POOL] 写进 strategies[tag].capital（capital_src=log_pool），
+        # 兜底再读一次；两处都没有才是真缺口。
+        if strat.get("capital_src") == "log_pool" and strat.get("capital") is not None:
+            capital = strat.get("capital")
+            pool = {"key": strat.get("pool_key"), "snap": strat.get("pool_snap"),
+                    "ts": strat.get("pool_ts")}
+        else:
+            data_gap = "沙箱日志无 [POOL] 资金池自报"
+            capital_src = "FormulaOutput [POOL] 缺失"
+
+    hold_obj = holds.get(tag) or {}
+    items = [i for i in (hold_obj.get("items") or []) if int(i.get("vol") or 0) > 0]
+    hold = hold_obj.get("n")
+    if hold is None:
+        hold = len(items) if items else (strat.get("hold") if strat else None)
+    if not items and strat.get("hold_src") == "log_hold":
+        hold = strat.get("hold")
+
+    px = _latest_close([i["code"] for i in items]) if items else {}
+    mv = 0.0
+    cost_total = 0.0
+    priced = 0
+    miss = []
+    px_asof = ""
+    for it in items:
+        _cost = float(it.get("cost") or 0) * int(it.get("vol") or 0)
+        cost_total += _cost
+        p = px.get(it["code"])
+        if p is None:
+            miss.append(it["code"])
+            mv += _cost  # 缺价按成本计，不制造假盈亏
+        else:
+            mv += int(it["vol"]) * p[0]
+            px_asof = p[1]
+            priced += 1
+    float_pnl = round(mv - cost_total, 2) if (items and priced) else None
+
+    fills = [{"action": f.get("action"), "code": f.get("code"),
+              "vol": f.get("vol"), "price": f.get("price"), "status": "FILLED"}
+             for f in (log_fills.get(tag) or []) if int(f.get("vol") or 0) > 0]
+    if not fills and strat.get("fills"):
+        # 归集层 strategies[tag].fills 是 remark 归属的成交（xtquant 可读时更全）
+        fills = [{"action": f.get("action"), "code": f.get("code"),
+                  "vol": f.get("vol"), "price": f.get("price"),
+                  "status": f.get("status") or "FILLED"}
+                 for f in strat["fills"] if int(f.get("vol") or 0) > 0]
+    n_buy, n_sell = _count(fills)
+
+    derived = "浮动由 HOLD×astock 收盘派生（已实现日志无口径）"
+    if miss:
+        derived += " · 缺价 %d 只(按成本计)" % len(miss)
+    vs = "全内置自闭环 · 日志归集"
+    if pool.get("key"):
+        vs += " · 池 %s" % pool["key"]
+    if pool.get("snap") is not None and capital is not None:
+        vs += " · snap %s" % _money(pool.get("snap"))
+    if data_gap:
+        vs += " · 数据缺口：%s" % data_gap
+
+    return {
+        "name": name, "short": short, "channel": channel,
+        "capital": capital,
+        "capital_basis": "fixed",
+        "realized": None,
+        "float": float_pnl,
+        "derived": derived,
+        "mv": round(mv, 2) if items else None,
+        "cost": round(cost_total, 2) if items else None,
+        "hold": int(hold) if hold is not None else 0,
+        "buy": n_buy, "sell": n_sell, "fills": fills,
+        "heartbeat": hold_obj.get("ts") or "",
+        "build": _sb_build(m, tag) or strat.get("build") or "",
+        "version_slice": vs,
+        "asof": hold_obj.get("ts") or pool.get("ts") or "",
+        "data_src": capital_src + " + [HOLD]/[FILL]",
+        "data_gap": data_gap,
+    }
+
+
 # ---------------- 数值格式化 ----------------
 
 def _fmt(x, nd=2):
@@ -888,6 +1000,21 @@ def _cum_pct(capital):
         return None
 
 
+def _equity(s):
+    """策略权益口径：资金池 + 未滚入资金池的浮动。
+
+    ★ 2026-12-01（T-20261201-003）：G2X/V13X 的资金池本身已是「本金+浮动」，
+      权益=资金池；G2I 是固定 10 万池（不随盈亏滚动），浮动必须单独加上，
+      否则其 +3,433 不进综合累计，合计收益会被读成「G2I 没赚钱」。
+    """
+    cap = s.get("capital")
+    if cap is None:
+        return None
+    if s.get("capital_basis") == "fixed" and s.get("float") is not None:
+        return float(cap) + float(s["float"])
+    return float(cap)
+
+
 def _color(cum):
     # A 股配色惯例（2026-10-14 全局统一）：红涨绿跌 —— 上涨/盈利=红，下跌/亏损=绿
     if cum is None:
@@ -912,7 +1039,11 @@ def _trade_txt(s):
 def _block(s):
     cum = _cum_pct(s.get("capital"))
     color = _color(cum)
-    cum_txt = ("%+.2f%%" % cum) if cum is not None else "—"
+    # 固定池（沙箱全内置壳）资金池不随盈亏滚动，累计收益无口径 ⇒ 不报 0.00%
+    if s.get("capital_basis") == "fixed":
+        cum_txt = "—（固定基数）"
+    else:
+        cum_txt = ("%+.2f%%" % cum) if cum is not None else "—"
     lines = [
         {"tag": "markdown",
          "content": "**%s**　<font color='grey'>%s</font>" % (s["name"], s["channel"])},
@@ -949,6 +1080,11 @@ def _block(s):
         parts.append("心跳 %s" % _hhmm(s.get("heartbeat")))
     if s.get("build"):
         parts.append("build %s" % s["build"])
+    # 数据源与 asof（T-20261201-003）：停更/缺口条目必须能一眼看出数据从哪来
+    if s.get("data_src"):
+        parts.append("数据源 %s" % s["data_src"])
+    if s.get("asof"):
+        parts.append("asof %s" % _hhmm(s["asof"]))
     if parts:
         lines.append({"tag": "markdown", "text_size": "notation",
                       "content": "<font color='grey'>%s</font>" % " · ".join(parts)})
@@ -988,7 +1124,10 @@ def _build_card(strategies, date):
     dep = [s for s in shown if s.get("capital") is not None]
     tot_cap = sum(float(s["capital"]) for s in dep)
     tot_base = CAP_BASE * len(dep)
-    tot_cum = ((tot_cap / tot_base - 1) * 100) if tot_base else None
+    # ★ 2026-12-01（T-20261201-003）：综合累计按**权益**口径，固定池（G2I）
+    #   的浮动单独加回，否则 10 万固定池按 0 收益计入、+3,433 被吞掉。
+    tot_eq = sum(_equity(s) for s in dep)
+    tot_cum = ((tot_eq / tot_base - 1) * 100) if tot_base else None
     tot_color = _color(tot_cum)
     tot_pct = ("%+.2f%%" % tot_cum) if tot_cum is not None else "—"
 
@@ -1006,10 +1145,28 @@ def _build_card(strategies, date):
     if tbl:
         elements.append({"tag": "markdown", "content": "**今日成交明细**"})
         elements.append({"tag": "markdown", "content": tbl})
+    # 停更 / 未部署条目：如实列出（含最后可得资金与停更原因），但不进合计
+    ex = [s for s in strategies if s not in dep]
+    if ex:
+        rows = []
+        for s in ex:
+            rows.append("- %s：资金池 %s ｜ 累计 %s ｜ %s" % (
+                s.get("name") or s.get("short") or "?",
+                _money(s.get("capital")) if s.get("capital") is not None else "—（数据缺口）",
+                ("%+.2f%%" % _cum_pct(s.get("capital")))
+                if s.get("capital") is not None else "—",
+                s.get("version_slice") or "未计入合计"))
+        elements.append({"tag": "markdown", "content": "**未计入合计（停更/未部署）**"})
+        elements.append({"tag": "markdown", "text_size": "notation",
+                         "content": "<font color='grey'>%s</font>" % "\n".join(rows)})
     elements.append({"tag": "markdown", "text_size": "notation",
                      "content": "<font color='grey'>未部署：%s</font>" % " · ".join(NOT_DEPLOYED)})
     elements.append({"tag": "markdown", "text_size": "notation", "text_align": "center",
-                     "content": "<font color='grey'>数据现读 %s · 累计收益=(资金池-10万)/10万 · 仅供内部复盘</font>" % ts})
+                     "content": "<font color='grey'>数据现读 %s · 合计 %d 条现役"
+                                "（G2X/V13X 账本反推 · G2I 沙箱日志 [POOL]/[HOLD]/[FILL] 归集）"
+                                " · 累计收益=(Σ资金池+固定池浮动-本金)/本金（G2I 固定池，"
+                                "已实现无日志口径未计入）"
+                                " · 仅供内部复盘</font>" % (ts, len(dep))})
 
     return {
         "schema": "2.0",
@@ -1034,11 +1191,12 @@ def _build_card(strategies, date):
 def collect_strategies(date, m=None):
     """组装各策略经营指标（单一事实源，供卡片与盘后复盘共用）。
 
-    ★ 2026-11-11（T-20261111-003 A 方案）：原「各策略经营指标」独立卡随
-    `Quant_P16_DE_Report_Pregenerate`（DE 死腿）停用后消失。诚哥要的不是
-    「再推一张卡」而是把资金池/收益/已实现·浮动数据并进 16:50 盘后复盘卡。
-    故把 main() 里这段 loader 装配抽成函数，让 p16_close_report.py 复用同一
-    loader / 同一口径，不另起一套读文件逻辑（避免「卡片一个数、复盘另一个数」）。
+    ★ 2026-11-11（T-20261111-003 A 方案）：把 main() 里这段 loader 装配抽成函数，
+    单一事实源（避免「卡片一个数、复盘另一个数」）。
+
+    ★ 2026-12-01（T-20261201-003）：经营指标已从 16:50 盘后复盘拆回**独立卡**
+    （16:55 单独推）。p16_close_report 不再调用本函数（只保留函数作历史/工具用）；
+    本函数仍是独立卡的唯一装配入口。
 
     m：沙箱外账户指标 dict。None（默认）时现采（QAM.collect，含 xtquant 只读
     + 写当日留档）——与独立卡 main() 完全一致；p16_close_report 会显式传
@@ -1050,8 +1208,11 @@ def collect_strategies(date, m=None):
       ② 只让 ACTIVE_SHELL_SHORTS（G2X/V13X 两个现役执行壳）进入合计；
          文件桥时代/已退役 4 条统一打 stale=True 排除。判据改为 short
          白名单硬判，替代会被留档刷新 heartbeat 骗过的「心跳>3天」旧判据。
-      仍返回全部 6 条（保留历史可追溯），由 _build_card / metrics_text_lines
-      的「not stale」过滤决定谁进合计/明细 —— 两卡共用同一份结果。
+
+    ★ 2026-12-01（T-20261201-003）：沙箱 70180771 全内置壳（G2I）纳入现役，
+      改由 _load_selfcontained 从日志归集（QMT_POOL 已停写）；ENSI 仍走
+      _load_bridge（文件桥时代，stale 排除）。仍返回 6 条，由 _build_card
+      的「not stale」过滤决定谁进合计/明细。
     """
     if m is None:
         m = _sandbox_metrics(date)
@@ -1062,9 +1223,8 @@ def collect_strategies(date, m=None):
                          V13_LEDGER),
         _load_v13(date, m=m),
         _load_v2(date, mets=m),
-        _load_bridge(G2_CAP, G2_HEART_DIR, "heart_", G2_RECON_DIR, "reconcile_g2_",
-                     date, "G2 内产版", "QMT内置 · 70180771",
-                     fills_path=G2_FILLS, short="G2I", sb_tag="G2I", m=m),
+        _load_selfcontained(date, m, tag="G2I", name="G2 全内置(沙箱)",
+                            short="G2I"),
         _load_bridge(ENS_CAP, ENS_HEART_DIR, "heart_", ENS_RECON_DIR, "reconcile_g2_ens_",
                      date, "融合内产版", "QMT内置 · 70180771",
                      fills_path=ENS_FILLS, short="ENSI", sb_tag="ENSI", m=m),
@@ -1094,16 +1254,12 @@ def collect_strategies(date, m=None):
 
 
 def metrics_text_lines(strategies):
-    """把经营指标渲染成盘后复盘的纯文本行（不推卡、不建 Card 2.0）。
+    """把经营指标渲染成纯文本行（历史载体，现由独立 Card 2.0 承担）。
 
-    ★ 2026-11-11（T-20261111-003 A 方案）：16:50 盘后复盘是纯 markdown 正文
-    （push_alert_card.py --body-file），不是 Card 2.0，故这里用纯文本行输出
-    「资金池 / 累计 / 已实现·浮动 / 各策略账本净持仓」——与独立卡 _build_card
-    同源（同一 strategies + 同一 _money/_cum_pct/_signed_with_pct 口径），只换
-    载体。只列活跃（未停更、capital 非空）策略；停更旧条目不计入合计。
-
-    入参 strategies 由 collect_strategies() 产出；本函数不读文件、不采集、不推送，
-    纯格式化，便于回归测试钉住口径。返回 list[str]。
+    ★ 2026-11-11（T-20261111-003 A 方案）：供 16:50 盘后复盘正文使用。
+    ★ 2026-12-01（T-20261201-003）：经营指标已拆回独立卡（16:55），
+      p16_close_report 不再调用本函数；保留纯格式化实现，供工具/回归使用。
+    与独立卡 _build_card 同源（同一 strategies + 同一 _money/_cum_pct 口径）。
     """
     # ★ 2026-12-01：已实现取不到（capital=None）的现役条目仍要渲染并注明原因，
     #   只是不进合计——让读者看见「缺什么、为什么缺」，而不是整条消失。
@@ -1112,17 +1268,22 @@ def metrics_text_lines(strategies):
     dep = [s for s in shown if s.get("capital") is not None]
     tot_cap = sum(float(s["capital"]) for s in dep)
     tot_base = CAP_BASE * len(dep)
-    tot_cum = ((tot_cap / tot_base - 1) * 100) if tot_base else None
+    tot_eq = sum(_equity(s) for s in dep)
+    tot_cum = ((tot_eq / tot_base - 1) * 100) if tot_base else None
 
     lines = ["  已部署 %d 个策略 ｜ 合计资金池 %s ｜ 综合累计 %s" % (
         len(dep), _money(tot_cap),
         ("%+.2f%%" % tot_cum) if tot_cum is not None else "—")]
     for s in shown:
         cum = _cum_pct(s.get("capital"))
+        if s.get("capital_basis") == "fixed":
+            cum_txt = "—（固定基数）"
+        else:
+            cum_txt = ("%+.2f%%" % cum) if cum is not None else "—"
         head = "  %s：资金池 %s ｜ 累计 %s ｜ 持仓 %d 只 ｜ 成交 %s" % (
             s.get("name") or s.get("short") or "?",
             _money2(s.get("capital")),
-            ("%+.2f%%" % cum) if cum is not None else "—",
+            cum_txt,
             int(s.get("hold") or 0), _trade_txt(s))
         lines.append(head)
         # 已实现 / 浮动（缺失如实标 —，不臆造 0）
@@ -1131,13 +1292,14 @@ def metrics_text_lines(strategies):
             _pnl_txt(s, "float"),
             _money(s.get("mv")) if s.get("mv") is not None else "—",
             s.get("build") or "—"))
-    lines.append("  ⚠ 口径：只统计现役两个内置执行壳（G2X/V13X），文件桥时代/已退役"
-                 "条目不计入合计（2026-11-12 方案2）；V1.3 持仓/浮动已接真实账本 "
-                 "qmt_trade_log.csv，与【各策略账本净持仓】节同源；资金池=本金10万+已实现"
-                 "+浮动（2026-12-01 修正，此前漏算已实现）；V1.3 已实现调 "
-                 "strategy_capital.calc_realized()（FIFO+实盘费率，排除超买标的），"
-                 "G2 已实现由 g2_trade_log.csv 同口径 FIFO；取不到时留空并注明原因、不回退 0；"
-                 "累计=(资金池-10万)/10万；浮动成本不含手续费（账本成本×收盘价）。")
+    lines.append("  ⚠ 口径：现役三壳 G2X/V13X/G2I（含沙箱 70180771 全内置固定池 10 万），"
+                 "文件桥时代/已退役条目不计入合计；V1.3 持仓/浮动已接真实账本 "
+                 "qmt_trade_log.csv；资金池=本金10万+已实现+浮动（2026-12-01 修正，"
+                 "此前漏算已实现）；V1.3 已实现调 strategy_capital.calc_realized()"
+                 "（FIFO+实盘费率，排除超买标的），G2 已实现由 g2_trade_log.csv 同口径 FIFO，"
+                 "G2I 由沙箱日志 [POOL]/[HOLD]/[FILL] 归集（已实现无日志口径标 —）；"
+                 "取不到时留空并注明原因、不回退 0；累计=(资金池-10万)/10万，"
+                 "固定池不计累计；浮动成本不含手续费（账本成本×收盘价）。")
     return lines
 
 
@@ -1145,6 +1307,8 @@ def main():
     ap = argparse.ArgumentParser(description="各策略经营指标卡片推送")
     ap.add_argument("--date", default=time.strftime("%Y%m%d"))
     ap.add_argument("--no-send", action="store_true")
+    ap.add_argument("--out", default="",
+                    help="卡片 JSON 落盘路径（默认 data/schedules/strategy_metrics_card_<date>.json）")
     ap.add_argument("--no-sandbox", action="store_true",
                     help="跳过沙箱外采集，只用旧文件源（排查用）")
     args = ap.parse_args()
@@ -1171,6 +1335,18 @@ def main():
             print("[SLICE] %-18s %s" % (s["name"], s["version_slice"]))
 
     card = _build_card(strategies, args.date)
+    # 落盘卡片 JSON：推送回执之外留证据（T-20261201-003 验收要求）
+    out_path = args.out or os.path.join(
+        PROJECT, "data", "schedules", "strategy_metrics_card_%s.json" % args.date)
+    try:
+        _od = os.path.dirname(os.path.abspath(out_path))
+        if _od and not os.path.isdir(_od):
+            os.makedirs(_od)
+        with io.open(out_path, "w", encoding="utf-8") as f:
+            f.write(json.dumps(card, ensure_ascii=False, indent=2))
+        print("[CARD] 已落盘 %s" % out_path)
+    except Exception as e:
+        print("[CARD] 落盘失败 %r" % (e,))
     if args.no_send:
         print(json.dumps(card, ensure_ascii=False, indent=2))
         return

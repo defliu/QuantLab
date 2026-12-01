@@ -176,14 +176,30 @@ _LOG_TAG_NORM = {
 }
 _RE_TS = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
 # [HOLD] 行：n=<N> CODE=vol@cost ...（T-20261017-003 新增，自闭环后持仓唯一旁路源）
-_RE_HOLD = re.compile(r"\[HOLD\]\s+\S+\s+\S+\s+n=(\d+)\s*(.*)$")
+# ★ 2026-12-01（T-20261201-003）：沙箱全内置壳（STRATEGY_P16_G2_SELFCONTAINED）
+#   实测打出 `... 14:59:08 n:59:08 n=3 ...` / `... 14:59:08 n=59:08 n=3 ...`——
+#   时间戳后多了一段 `n:MM:SS`/`n=MM:SS` 残片（策略侧 format 用了 %M:%S）。
+#   旧正则只认紧跟 `n=<N>`，这类行整条漏掉，G2I 持仓退化成 0。这里把残片当可选段。
+#   同时去掉 `$` 锚：解析用 search，`$` 在多行 content 里只会命中最后一行。
+_RE_HOLD = re.compile(
+    r"\[HOLD\]\s+\S+\s+\S+\s+(?:n[=:]\d{1,2}:\d{2}\s+)?n=(\d+)\s*(.*)")
 # ★ 2026-11-02：执行壳持仓自报（_dump_positions）——`POS <code> vol= can= cost=`，
 #   零持仓是 `POS n=0 -`。xtquant 已死，这是唯一可信持仓源。
 _RE_POS = re.compile(
     r"POS\s+(\d{6}\.[A-Z]{2})\s+vol=(\d+)\s+can=(\d+)\s+cost=([0-9.]+)")
-_RE_POS_EMPTY = re.compile(r"POS\s+n=0")
+_RE_POS_EMPTY = re.compile(r"POS\s+n=0(?!\d)")
 # 成交行：`FILL <code> <side> <vol>@<px> remark=...`（remark 归属修复后才会出现）
 _RE_FILL = re.compile(r"FILL\s+(\d{6}\.[A-Z]{2})\s+(BUY|SELL)\s+(\d+)@([0-9.]+)")
+# 沙箱全内置壳成交行（2026-12-01 实测）：
+#   `[P16G2I][FILL] 20261201 P16_20261201_0001 000863.SZ SELL vol=200 px=3.4100 ... status=FILLED`
+#   与主号执行壳的 `vol@px` 格式不同，必须单独匹配，否则 G2I 当日成交恒 0 笔。
+_RE_FILL_SC = re.compile(
+    r"\[FILL\]\s+\d{8}\s+\S+\s+(\d{6}\.[A-Z]{2})\s+(BUY|SELL)\s+"
+    r"vol=(\d+)\s+px=([0-9.]+)")
+# 资金池自报（沙箱全内置壳；QMT_POOL 不再回写，这是唯一活口径）：
+#   `[P16G2I][POOL] key=p16_g2_selfcontained_sbx capital=100000 snap=100000 account=70180771`
+_RE_POOL = re.compile(
+    r"\[POOL\][^\n]*?key=(\S+)\s+capital=([0-9.]+)\s+snap=([0-9.]+)\s+account=(\d+)")
 _RE_HOLD_ITEM = re.compile(r"([0-9]{6}\.[A-Z]{2})=(\d+)@([0-9.]+)")
 
 
@@ -432,7 +448,7 @@ def parse_formula_log(date, log_dir=None):
                         "XtClient_FormulaOutput_%s.log" % date)
     out = {"path": path, "exists": os.path.exists(path),
            "builds": {}, "hearts": {}, "forbidden_io": 0,
-           "holds": {}, "fills": {}}
+           "holds": {}, "fills": {}, "pools": {}}
     if not out["exists"]:
         return out
     contents = []  # (ts, content, file_tag)
@@ -493,29 +509,49 @@ def parse_formula_log(date, log_dir=None):
             out["hearts"][tag] = {"ts": ts, "hold": hold, "cash": cash,
                                   "raw": content[:200]}
         # ---- 执行壳 POS 自报（2026-11-02）：累计成本与票数 ----
+        # ★ 2026-12-01：同一账号的两壳共用日志、每次 _dump_positions 打全量快照，
+        #   旧实现逐行 append ⇒ 每轮重复累加（G2X/V13X 报 11 只、真值 5 只）。
+        #   改为按 code 去重（dict），剔除 vol=0 行；`POS n=0` 仍是清空信号。
         if tag and ("POS " in content or "POS	" in content):
-            _acc = out["holds"].setdefault(tag, {"ts": ts, "n": 0, "items": []})
+            _acc = out["holds"].setdefault(
+                tag, {"ts": ts, "n": 0, "items": [], "_by_code": {}})
+            _by_code = _acc.setdefault("_by_code", {})
             if _RE_POS_EMPTY.search(content):
+                _by_code.clear()
                 _acc["items"] = []
                 _acc["n"] = 0
                 _acc["ts"] = ts
             else:
                 mp = _RE_POS.search(content)
                 if mp:
-                    if _acc["ts"] != ts:
-                        _acc["ts"] = ts
-                    _acc["items"].append({"code": mp.group(1), "vol": int(mp.group(2)),
-                                          "can": int(mp.group(3)),
-                                          "cost": float(mp.group(4))})
-                    _acc["n"] = len(_acc["items"])
+                    _vol = int(mp.group(2))
+                    if _vol > 0:
+                        _by_code[mp.group(1)] = {"code": mp.group(1), "vol": _vol,
+                                                  "can": int(mp.group(3)),
+                                                  "cost": float(mp.group(4))}
+                    else:
+                        _by_code.pop(mp.group(1), None)
+                    _acc["ts"] = ts
+                    _acc["items"] = list(_by_code.values())
+                    _acc["n"] = len(_by_code)
         # ---- 执行壳成交（FILL 行）----
-        if tag and "FILL " in content:
-            mf = _RE_FILL.search(content)
+        # 先试沙箱全内置壳 `vol=N px=X`，再试主号执行壳 `N@px`。
+        if tag and "FILL" in content:
+            mf = _RE_FILL_SC.search(content) or _RE_FILL.search(content)
             if mf:
                 out["fills"].setdefault(tag, []).append({
                     "ts": ts, "code": mf.group(1), "action": mf.group(2),
                     "vol": int(mf.group(3)), "price": float(mf.group(4)),
                 })
+        # ---- 资金池自报（沙箱全内置壳，QMT_POOL 已停写）----
+        if tag and "[POOL]" in content:
+            mp2 = _RE_POOL.search(content)
+            if mp2:
+                out["pools"][tag] = {
+                    "ts": ts, "key": mp2.group(1),
+                    "capital": float(mp2.group(2)), "snap": float(mp2.group(3)),
+                    "account": mp2.group(4),
+                }
         mhd = _RE_HOLD.search(content)
         if mhd and tag:
             items = []
@@ -524,6 +560,9 @@ def parse_formula_log(date, log_dir=None):
                               "cost": float(m.group(3))})
             out.setdefault("holds", {})[tag] = {"ts": ts, "n": int(mhd.group(1)),
                                                 "items": items}
+    # 内部去重暂存 `_by_code` 不外泄（holds 会被写进当日留档 JSON）
+    for _h in out["holds"].values():
+        _h.pop("_by_code", None)
     return out
 
 
@@ -536,7 +575,8 @@ def parse_all_logs(date):
     builds/hearts 以策略标签为键直接合并（两实例策略标签不重叠，无冲突）。
     """
     merged = {"path": "", "exists": False, "builds": {}, "hearts": {},
-              "forbidden_io": 0, "by_instance": {}, "holds": {}, "fills": {}}
+              "forbidden_io": 0, "by_instance": {}, "holds": {}, "fills": {},
+              "pools": {}}
     paths = []
     for inst in INSTANCES:
         one = parse_formula_log(date, inst["log_dir"])
@@ -556,6 +596,9 @@ def parse_all_logs(date):
         holds = one.get("holds") or {}
         if holds:
             merged["holds"].update(holds)
+        pools = one.get("pools") or {}
+        if pools:
+            merged["pools"].update(pools)
         for _t, _fl in (one.get("fills") or {}).items():
             merged["fills"].setdefault(_t, []).extend(_fl)
     merged["path"] = " | ".join(paths)
@@ -611,7 +654,14 @@ def slice_versions(metrics):
             "pnl_since_baseline": None,
             "return_since_baseline": None,
         }
-        if capital is not None and start:
+        # ★ 2026-12-01（T-20261201-003）：沙箱全内置壳（G2I）是固定 10 万池、
+        #   与 10-19 文件桥基线（95399.82）不是同一条资金线，做差会算出
+        #   「+4,600.18（+4.82%）」这种假收益。G2I 只报固定池，不做基线对比。
+        if cur.get("capital_basis") == "fixed_pool":
+            s["capital_basis"] = "fixed_pool"
+            s["pnl_since_baseline"] = None
+            s["return_since_baseline"] = None
+        elif capital is not None and start:
             try:
                 pnl = float(capital) - float(start)
                 s["pnl_since_baseline"] = round(pnl, 2)
@@ -751,6 +801,17 @@ def _merge_strategies(accounts, log):
                     s["capital"] = json.load(f).get("capital")
             except Exception:
                 s["capital"] = None
+        # ★ 2026-12-01（T-20261201-003）：沙箱全内置壳（G2I）自闭环后不再回写
+        #   QMT_POOL，旧 capital 文件冻结在 10-30。资金池以日志 [POOL] 自报为准
+        #   （固定 10 万池），文件缺失/停更一律不臆造，缺就留 None 由卡片标缺口。
+        _pool = (log.get("pools") or {}).get(t)
+        if _pool and _pool.get("capital") is not None:
+            s["capital"] = _pool["capital"]
+            s["capital_basis"] = "fixed_pool"
+            s["capital_src"] = "log_pool"
+            s["pool_key"] = _pool.get("key")
+            s["pool_snap"] = _pool.get("snap")
+            s["pool_ts"] = _pool.get("ts")
         if s["positions"]:
             s["hold"] = len(s["positions"])
             s["cost"] = round(sum(float(p.get("cost") or 0) for p in s["positions"]), 2)
