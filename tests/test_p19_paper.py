@@ -24,6 +24,12 @@ if str(PAPER_DIR) not in sys.path:
 
 import p19_paper as paper  # noqa: E402
 
+PROJECT_DIR = PAPER_DIR.parent
+if str(PROJECT_DIR) not in sys.path:
+    sys.path.insert(0, str(PROJECT_DIR))
+
+import paper.data_refresh as refresh  # noqa: E402
+
 
 STOCK_CODE = "600000.SH"
 DEFAULT_BASIC = {
@@ -369,3 +375,44 @@ def test_delisted_position_settles_to_cash(tmp_path):
     assert len(row) == 1
     assert row.iloc[0]["reason"] == "delist_settle"
     assert float(row.iloc[0]["fee"]) == 0.0
+
+
+def test_calendar_end_leaves_room_for_year_end_signal():
+    # 2026-12-01 实测缺陷：日历写死 20261231 时，20261231 信号拿不到 exec_date，
+    # 引擎只记 signal_no_next_day 就静默跳过整个换仓周期。
+    assert refresh.calendar_end_for("20261201") == "20271231"
+    assert refresh.calendar_end_for("20261231") == "20271231"
+    assert refresh.calendar_end_for("20270315") == "20281231"
+
+
+def test_refresh_fails_fast_when_calendar_stops_at_end():
+    # 复现 2026-12-01 的写死缺陷：日历恰好停在数据日必须直接报错，不能静默放行。
+    with pytest.raises(RuntimeError, match="exec_date"):
+        refresh.check_calendar_covers_next_day(["20261230", "20261231"], "20261231")
+
+    # 数据日不在日历里也要报错
+    with pytest.raises(RuntimeError, match="not an SSE trading day"):
+        refresh.check_calendar_covers_next_day(["20261230", "20261231"], "20270104")
+
+    # 正常日历（含次年首个交易日）放行
+    refresh.check_calendar_covers_next_day(["20261231", "20270104"], "20261231")
+
+
+def test_year_end_signal_gets_next_year_exec_date(tmp_path):
+    # 年末最后一个交易日必须是月末信号日；exec_date 落在次年首个交易日。
+    dates = ["20261230", "20261231", "20270104", "20270105"]
+    prices = {code: 90.0 for code in flat_codes()}
+    data = make_data(dates, prices)
+    engine = make_engine(tmp_path, data)
+
+    result = engine.run_day("20261231")
+    assert result["status"] == "ok"
+    pending = engine.state["pending"]
+    assert pending is not None, "年末信号日必须生成 pending，不能静默跳过"
+    assert pending["signal_date"] == "20261231"
+    assert pending["exec_date"] == "20270104"
+    assert len(pending["targets"]) == 20
+    assert "signal n=20 exec=20270104" in result["entry"]["note"]
+
+    engine.run_day("20270104")
+    assert len(read_trades(tmp_path)) == 20
