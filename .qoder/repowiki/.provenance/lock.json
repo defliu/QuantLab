@@ -17,9 +17,9 @@
       "size": 3342
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/特殊配置与命令.md": {
-      "mtime": 1796067054,
-      "sha256": "193a95197f7f7c68e84916f76340ba4023da13372e6ddd4c5cebe98d9bed2f07",
-      "size": 3292
+      "mtime": 1796090346,
+      "sha256": "9f6c5c4ca8c66dddf00566f3354c698baeea5f8375175794db90c78caacc1827",
+      "size": 5216
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/编码规范.md": {
       "mtime": 1796067054,
@@ -1216,6 +1216,11 @@
       "sha256": "681898bf91e065f5abf1f8be82d25d75131ba298bd213bb58e9a9216415580de",
       "size": 11531
     }
+  },
+  "last_append": {
+    "at": "2026-12-01T09:59:06",
+    "drift_forced": false,
+    "file": "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/特殊配置与命令.md"
   },
   "root": "repowiki",
   "schema": 1,
