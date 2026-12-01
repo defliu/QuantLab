@@ -15,8 +15,11 @@
                          + state/heart_<date>.json + data/reconcile_g2/*
      - 融合大QMT文件桥 : D:/QMT_POOL/p16_ensemble_bridge/ens_strategy_capital.json
                          + state/heart_<date>.json + data/reconcile_g2_ens/*
-  资金池/已实现/浮动：账户现金为共享资金无法按策略拆分，仍由旧文件提供（策略停写后为
-  最后落盘值，asof 可见；沙箱外不臆造资金口径）。
+  资金池/已实现/浮动：现役两个内置执行壳（G2X/V13X）按各自账本口径计算——
+    资金池 = 本金 100000 + 已实现（FIFO + 实盘费率）+ 持仓浮盈（账本成本 × 最新收盘价）。
+    V1.3 的已实现直接调用 strategy_capital.calc_realized()（项目唯一权威口径）；
+    G2 账本列序不同，用同一套费率函数做 FIFO。取不到时留空并注明原因，**不回退 0**。
+    账户现金为共享资金无法按策略拆分，其余旧文件桥条目仍由旧文件提供（停写后为最后落盘值）。
 
 各策略当日成交（买/卖笔数 + 成交明细表）：
   - 沙箱外：qmt_account_metrics deals（remark 归属），已验证与原文件源同口径。
@@ -70,6 +73,12 @@ V13_CMD_DIR = os.path.join(POOL, "p16_v13_risk", "cmd")
 #   恒显示 V1.3「持仓 0 只 / 资金池恰 ¥100,000 / 浮动 0」，而同一张盘后
 #   复盘卡下半节【各策略账本净持仓】读本文件显示 V1.3 实有 5 只，自相矛盾。
 V13_LEDGER = os.path.join(PROJECT, "data", "qmt_trade_log.csv")
+
+# G2 执行壳真实成交账本（列序：time,account_id,code,side,vol,price,order_id,remark,reason，
+# 与 V13 账本的 time,code,side,vol,price,score,order_id,account_id 不同）。
+# 2026-12-01：卡片此前把 G2 已实现硬编码 0.0，权益低估真实已实现，见
+# docs/reports/P16复盘卡片口径修正_20261201.md。
+G2_LEDGER = os.path.join(POOL, "g2_bridge", "g2_trade_log.csv")
 
 # 现役策略白名单（short）：主号 67014907 的两个内置执行壳 + 沙箱 70180771 的
 # 全内置自闭环壳（G2I，2026-12-01 T-20261201-003 纳入）。
@@ -364,6 +373,103 @@ def _ledger_fills(csv_path, date):
     return out
 
 
+def _read_ledger_rows(path):
+    """账本 CSV → DictReader 行列表。返回 (rows, 原因)；不可读时 rows 为 None。
+
+    ★ 2026-12-01：卡片原先把执行壳「已实现」硬编码 0.0，资金池只算浮动，
+      V1.3 因此虚高 2.9 万。算不出来时必须留空并说明原因，**绝不回退 0**。
+    """
+    import csv as _csv
+    if not path:
+        return None, "账本路径为空"
+    if not os.path.exists(path):
+        return None, "账本不存在"
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            return list(_csv.DictReader(f)), ""
+    except Exception as e:
+        return None, "账本读取失败: %s" % str(e)[:80]
+
+
+def _fifo_realized(rows, exclude_codes, buy_fee, sell_fee):
+    """按 FIFO + 实盘费率算已实现盈亏（镜像 strategy_capital.calc_realized 口径）。
+
+    买入按含费成本入账（成交额 + 买入费），卖出按净回笼（成交额 − 卖出费）；
+    price=0 的 SELL 只消耗成本层、不计该笔盈亏；exclude_codes 整条跳过。
+    V1.3 走 `strategy_capital.calc_realized()`，本函数只服务列序不同的 G2 账本。
+    """
+    from collections import defaultdict, deque
+    q = defaultdict(deque)          # code -> deque[[vol, 含费成本/股]]
+    realized = 0.0
+    excl = set(exclude_codes or ())
+    for r in sorted(rows or [], key=lambda x: (x.get("time") or "")):
+        code = (r.get("code") or "").strip()
+        side = (r.get("side") or "").strip().upper()
+        if not code or code in excl:
+            continue
+        try:
+            vol = int(float(r.get("vol") or 0))
+            price = float(r.get("price") or 0)
+        except (TypeError, ValueError):
+            continue
+        if vol <= 0:
+            continue
+        if side == "BUY":
+            amt = price * vol
+            q[code].append([vol, (amt + buy_fee(amt, code)) / vol])
+        elif side == "SELL":
+            sell_vol = vol
+            while sell_vol > 0 and q[code]:
+                lot = q[code][0]
+                take = min(lot[0], sell_vol)
+                if price > 0:
+                    sell_amt = price * take
+                    realized += (sell_amt - sell_fee(sell_amt, code)) - lot[1] * take
+                sell_vol -= take
+                lot[0] -= take
+                if lot[0] <= 0:
+                    q[code].popleft()
+    return realized
+
+
+def _realized_v13():
+    """V1.3 已实现：直接调项目唯一权威口径 strategy_capital.calc_realized()。"""
+    try:
+        import strategy_capital as SC
+    except Exception as e:
+        return None, "strategy_capital 导入失败: %s" % str(e)[:60]
+    try:
+        return round(float(SC.calc_realized()), 2), ""
+    except Exception as e:
+        return None, "calc_realized 计算失败: %s" % str(e)[:60]
+
+
+def _realized_g2():
+    """G2 已实现：读 G2 账本（列序与 V13 不同），用同一套实盘费率做 FIFO。"""
+    try:
+        import strategy_capital as SC
+        buy_fee, sell_fee = SC._buy_fee, SC._sell_fee
+        excl = getattr(SC, "EXCLUDE_CODES", None) or {"300684.SZ"}
+    except Exception as e:
+        return None, "实盘费率口径不可用: %s" % str(e)[:60]
+    rows, err = _read_ledger_rows(G2_LEDGER)
+    if rows is None:
+        return None, err
+    try:
+        return round(_fifo_realized(rows, excl, buy_fee, sell_fee), 2), ""
+    except Exception as e:
+        return None, "G2 FIFO 计算失败: %s" % str(e)[:60]
+
+
+def _realized_for(short):
+    """按执行壳 short 分派已实现口径。返回 (金额, 不可得原因)。"""
+    if short == "V13X":
+        return _realized_v13()
+    if short == "G2X":
+        return _realized_g2()
+    return None, "未知执行壳 %s，未接已实现口径" % short
+
+
 def _ledger_positions(csv_path):
     """从账本 CSV（g2_trade_log）按 BUY-SELL 净额推导持仓；FIFO 成本。"""
     import csv as _csv
@@ -407,13 +513,18 @@ def _ledger_positions(csv_path):
     return out
 
 
-def _load_exec_shell(date, m, tag, name, short, ledger_csv, note=""):
+def _load_exec_shell(date, m, tag, name, short, ledger_csv, note="", realized_loader=None):
     """主号执行壳（G2_EXEC / V13_EXEC）：运行版本 + 持仓 + 当日成交。
 
     ★ 持仓口径：执行壳的 POS 自报是**整个账号**的（G2/V13 共用 67014907），
       不能按模型直接切分 ⇒ 这里用**各自账本**推导持仓（G2=g2_trade_log.csv；
       V13=qmt_trade_log.csv，2026-11-12 方案2 接上，此前传 None 恒报 0 只），
       POS 只用来佐证「账号级真相」并计数校验，不参与资金池/浮动计算。
+
+    ★ 2026-12-01（资金池口径修正）：资金池 = 本金 + **已实现** + 浮动。
+      旧实现 `capital = CAP_BASE + float_pnl` 漏算已实现，V1.3 虚高 2.9 万。
+      已实现由 realized_loader（默认按 short 分派）提供；取不到时 capital 置
+      None 并写明原因，**绝不回退 0.0**——静默当 0 正是本次事故的根因。
     """
     log = (m or {}).get("log") or {}
     builds = log.get("builds") or {}
@@ -436,7 +547,17 @@ def _load_exec_shell(date, m, tag, name, short, ledger_csv, note=""):
             mv += v["vol"] * p[0]
             px_asof = p[1]
     float_pnl = (mv - cost_total) if pos else 0.0
-    capital = CAP_BASE + float_pnl
+    loader = realized_loader or _realized_for
+    try:
+        realized, realized_note = loader(short)
+    except Exception as e:
+        realized, realized_note = None, "已实现取数异常: %s" % str(e)[:60]
+    if realized is None:
+        capital = None
+        realized_note = realized_note or "已实现不可得"
+    else:
+        capital = round(CAP_BASE + float(realized) + float_pnl, 2)
+        realized_note = ""
     fills = [{"action": f.get("action"), "code": f.get("code"), "vol": f.get("vol"),
               "price": f.get("price"), "status": "FILLED"} for f in (log_fills.get(tag) or [])]
     # ★ 账本成交兜底（remark 未落 m_strRemark 时日志里只有 FILL?，见 _ledger_fills 注释）
@@ -460,17 +581,20 @@ def _load_exec_shell(date, m, tag, name, short, ledger_csv, note=""):
         vs += " · 价格asof %s" % px_asof
     if note:
         vs += " · " + note
-    return {
+    out = {
         "name": name, "short": short,
         "channel": "主号 67014907 · 内置执行壳",
-        "capital": capital, "realized": 0.0, "float": float_pnl,
+        "capital": capital, "realized": realized, "float": float_pnl,
         "hold": len(pos), "mv": mv if pos else None,
         "buy": n_buy, "sell": n_sell, "fills": fills,
         "heartbeat": (holds.get(tag) or {}).get("ts") or "",
         "build": builds.get(tag) or "",
         "version_slice": vs,
-        "derived": "持仓/浮动由账本反推（账号POS仅作佐证）",
+        "derived": "已实现(账本FIFO+实盘费率) + 浮动(账本成本×收盘价)",
     }
+    if realized_note:
+        out["realized_note"] = realized_note
+    return out
 
 
 def _load_v13(date, m=None):
@@ -830,6 +954,14 @@ def _money(x):
         return "—"
 
 
+def _money2(x):
+    """精确到分（策略级资金池用；合计行仍用 _money 保持历史口径）。"""
+    try:
+        return "¥{:,.2f}".format(float(x))
+    except (TypeError, ValueError):
+        return "—"
+
+
 def _signed(x, nd=0):
     try:
         return ("{:+,." + str(nd) + "f}").format(float(x))
@@ -850,6 +982,15 @@ def _signed_with_pct(x, nd=0):
     if x is None:
         return "—"
     return "%s（%s）" % (_signed(x, nd), _signed_pct(x))
+
+
+def _pnl_txt(s, key):
+    """已实现/浮动渲染：有值给「金额（比例）」；缺失给「—（原因）」，不写 0。"""
+    val = s.get(key)
+    if val is not None:
+        return _signed_with_pct(val, 2)
+    reason = s.get("%s_note" % key) or "不可得"
+    return "—（%s）" % reason
 
 
 def _cum_pct(capital):
@@ -908,14 +1049,15 @@ def _block(s):
          "content": "**%s**　<font color='grey'>%s</font>" % (s["name"], s["channel"])},
         {"tag": "markdown",
          "content": "资金池 **%s**　累计 <font color='%s'>%s</font>　持仓 %d只　成交 %s"
-                    % (_money(s.get("capital")), color, cum_txt,
+                    % (_money2(s.get("capital")), color, cum_txt,
                        int(s.get("hold") or 0), _trade_txt(s))},
     ]
     parts = []
     if s.get("realized") is not None or s.get("float") is not None:
         parts.append("已实现 %s / 浮动 %s"
-                     % (_signed_with_pct(s.get("realized")),
-                        _signed_with_pct(s.get("float"))))
+                     % (_pnl_txt(s, "realized"), _pnl_txt(s, "float")))
+    elif s.get("realized_note"):
+        parts.append("已实现 %s" % _pnl_txt(s, "realized"))
     if s.get("derived"):
         # 可为 True（默认「由账本反推」）或自定义字符串
         parts.append(s["derived"] if isinstance(s["derived"], str)
@@ -975,8 +1117,11 @@ def _build_card(strategies, date):
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
     # ★ 2026-11-02：已停更的文件桥条目不计入「已部署/合计资金池」，
     #   否则新版执行壳与旧口径混在一起，总数没有意义。
-    dep = [s for s in strategies
-           if s.get("capital") is not None and not s.get("stale")]
+    # ★ 2026-12-01：已实现取不到（capital=None）时条目仍要出，并写明原因；
+    #   它不进合计，但也不能从卡片上整条消失——静默缺项同样是口径失真。
+    shown = [s for s in strategies
+             if not s.get("stale") and (s.get("capital") is not None or s.get("realized_note"))]
+    dep = [s for s in shown if s.get("capital") is not None]
     tot_cap = sum(float(s["capital"]) for s in dep)
     tot_base = CAP_BASE * len(dep)
     # ★ 2026-12-01（T-20261201-003）：综合累计按**权益**口径，固定池（G2I）
@@ -992,7 +1137,7 @@ def _build_card(strategies, date):
                     "<font color='%s'>%s</font>"
                     % (len(dep), _money(tot_cap), tot_color, tot_pct)},
     ]
-    for s in dep:
+    for s in shown:
         elements.append(_block(s))
     # ★ 2026-11-12 方案2：成交明细也只列现役条目（dep），否则被剔出合计的
     #   文件桥僵尸仍会以「今日成交明细」出现，与「已部署 N 个策略」自相矛盾。
@@ -1073,7 +1218,7 @@ def collect_strategies(date, m=None):
         m = _sandbox_metrics(date)
     strategies = [
         _load_exec_shell(date, m, "G2X", "G2 执行壳", "G2X",
-                         os.path.join(POOL, "g2_bridge", "g2_trade_log.csv")),
+                         G2_LEDGER),
         _load_exec_shell(date, m, "V13X", "V1.3 执行壳", "V13X",
                          V13_LEDGER),
         _load_v13(date, m=m),
@@ -1116,8 +1261,11 @@ def metrics_text_lines(strategies):
       p16_close_report 不再调用本函数；保留纯格式化实现，供工具/回归使用。
     与独立卡 _build_card 同源（同一 strategies + 同一 _money/_cum_pct 口径）。
     """
-    dep = [s for s in strategies
-           if s.get("capital") is not None and not s.get("stale")]
+    # ★ 2026-12-01：已实现取不到（capital=None）的现役条目仍要渲染并注明原因，
+    #   只是不进合计——让读者看见「缺什么、为什么缺」，而不是整条消失。
+    shown = [s for s in strategies
+             if not s.get("stale") and (s.get("capital") is not None or s.get("realized_note"))]
+    dep = [s for s in shown if s.get("capital") is not None]
     tot_cap = sum(float(s["capital"]) for s in dep)
     tot_base = CAP_BASE * len(dep)
     tot_eq = sum(_equity(s) for s in dep)
@@ -1126,7 +1274,7 @@ def metrics_text_lines(strategies):
     lines = ["  已部署 %d 个策略 ｜ 合计资金池 %s ｜ 综合累计 %s" % (
         len(dep), _money(tot_cap),
         ("%+.2f%%" % tot_cum) if tot_cum is not None else "—")]
-    for s in dep:
+    for s in shown:
         cum = _cum_pct(s.get("capital"))
         if s.get("capital_basis") == "fixed":
             cum_txt = "—（固定基数）"
@@ -1134,20 +1282,24 @@ def metrics_text_lines(strategies):
             cum_txt = ("%+.2f%%" % cum) if cum is not None else "—"
         head = "  %s：资金池 %s ｜ 累计 %s ｜ 持仓 %d 只 ｜ 成交 %s" % (
             s.get("name") or s.get("short") or "?",
-            _money(s.get("capital")),
+            _money2(s.get("capital")),
             cum_txt,
             int(s.get("hold") or 0), _trade_txt(s))
         lines.append(head)
         # 已实现 / 浮动（缺失如实标 —，不臆造 0）
         lines.append("      已实现 %s ｜ 浮动 %s ｜ 持仓市值 %s ｜ build %s" % (
-            _signed_with_pct(s.get("realized")),
-            _signed_with_pct(s.get("float")),
+            _pnl_txt(s, "realized"),
+            _pnl_txt(s, "float"),
             _money(s.get("mv")) if s.get("mv") is not None else "—",
             s.get("build") or "—"))
     lines.append("  ⚠ 口径：现役三壳 G2X/V13X/G2I（含沙箱 70180771 全内置固定池 10 万），"
-                 "文件桥时代/已退役条目不计入合计；G2X/V13X 持仓浮动由各自账本反推，"
+                 "文件桥时代/已退役条目不计入合计；V1.3 持仓/浮动已接真实账本 "
+                 "qmt_trade_log.csv；资金池=本金10万+已实现+浮动（2026-12-01 修正，"
+                 "此前漏算已实现）；V1.3 已实现调 strategy_capital.calc_realized()"
+                 "（FIFO+实盘费率，排除超买标的），G2 已实现由 g2_trade_log.csv 同口径 FIFO，"
                  "G2I 由沙箱日志 [POOL]/[HOLD]/[FILL] 归集（已实现无日志口径标 —）；"
-                 "累计=(资金池-10万)/10万，固定池不计累计。")
+                 "取不到时留空并注明原因、不回退 0；累计=(资金池-10万)/10万，"
+                 "固定池不计累计；浮动成本不含手续费（账本成本×收盘价）。")
     return lines
 
 

@@ -58,6 +58,108 @@ RECONCILE = [
 # V1.3 hub 账本：执行壳成交经 hub /report/v13 落 data/qmt_trade_log.csv（v13 列序）
 V13_LEDGER = os.path.join(HERE, "data", "qmt_trade_log.csv")
 
+# 当日夜间链产物：deploy.tag 是当日构建（BUILD_TAG）。运行态 TAG 只和「盘上」比会
+# 把「盘上=运行=上个月」判成 OK，故这里再取当日构建做第三列对照（只提示，不部署）。
+NIGHTLY_LATEST = os.path.join(HERE, "results", "qmt_nightly", "latest.json")
+
+
+def _today_build_tag():
+    """当日夜间链构建 TAG。返回 (tag, model, 原因)；不可用返回 (None, "", 原因)。
+
+    只认 `results/qmt_nightly/latest.json` 的 `deploy.tag`（本轮重启后回读的期望
+    BUILD_TAG），且必须是 `deploy.result=PASS` 的非演练记录——`REHEARSAL_*` /
+    `dry_run=true` 不算构建成功（AGENTS §6）。
+    """
+    if not os.path.exists(NIGHTLY_LATEST):
+        return None, "", "当日构建记录缺失"
+    try:
+        data = json.load(io.open(NIGHTLY_LATEST, encoding="utf-8"))
+    except Exception as e:
+        return None, "", "构建记录读取失败: %s" % str(e)[:60]
+    dep = data.get("deploy") or {}
+    tag = (dep.get("tag") or "").strip()
+    if not tag:
+        return None, "", "构建记录无 deploy.tag"
+    if str(dep.get("result") or "").upper() != "PASS":
+        return None, "", "构建 deploy.result=%s（非 PASS）" % (dep.get("result") or "-")
+    if dep.get("dry_run") or data.get("dry_run"):
+        return None, "", "构建为演练（dry_run），不算当日构建"
+    return tag, (dep.get("model") or "").strip(), ""
+
+
+def _tag_vs_build_line(running, build_tag):
+    """TAG 段第三列文案。返回 (文案, 是否 stale)；只提示，不改 problems。
+
+    ★ 2026-12-01 二轮修正：只比「运行 TAG == 当日构建 TAG」会把**当天更晚部署**的
+      沙箱壳误标 STALE（如 SBX 09:40 部署的 `20261201-094043` vs 夜间链 07:33
+      构建的 `20261201-073314`，完全正常）。改按 TAG 的日期部分（`-` 前 8 位）比较：
+        - 日期相同（TAG 不同）→ 同日构建，正常，不标 STALE；
+        - 运行日期晚于构建日期 → 运行更新，正常；
+        - 运行日期**早于**构建日期 → `[STALE]`（如 20261117 vs 20261201）。
+      日期部分解析不出来时退回「全等比较」并标 `[STALE]`，宁可提示不可静默放过。
+    """
+    if not build_tag:
+        return "vs 当日构建 未知", False
+    run = (running or "").strip()
+    if not run:
+        return "vs 当日构建 %s（运行 TAG 未取到）" % build_tag, False
+    if run == build_tag:
+        return "vs 当日构建 %s ✔" % build_tag, False
+    run_day, build_day = _tag_date_part(run), _tag_date_part(build_tag)
+    if run_day and build_day:
+        if run_day > build_day:
+            return "运行 %s 晚于当日构建 %s（运行更新）" % (run, build_tag), False
+        if run_day == build_day:
+            return "同日构建 %s（运行 %s）" % (build_tag, run), False
+    return "[STALE] 运行 %s / 当日构建 %s" % (run, build_tag), True
+
+
+def _tag_date_part(tag):
+    """从 `YYYYmmdd-HHMMSS` 取日期部分；格式不符返回空串（调用方据此退回全等比较）。"""
+    head = (tag or "").strip().split("-", 1)[0]
+    return head if len(head) == 8 and head.isdigit() else ""
+
+
+def _split_reject(evts, plan_mtime):
+    """把 REJECT 拆成「计划落盘前等待」与「落盘后取信号失败」。
+
+    ★ 2026-12-01：执行壳在计划文件落盘前会按设计每 ~60s 打
+      `[P16SIG][EXEC] REJECT fetch: fetch_error:HTTP Error 404`（hub 无计划即 404）。
+      旧卡片把全部 REJECT 渲染成「取信号失败 N」，读起来像故障，实际是设计内等待。
+    判定：kind==REJECT、正文含 404、且事件时间 <= 计划文件 mtime 才算等待；
+    计划文件缺失（plan_mtime 为空）时无法区分，全部按失败计并留痕。
+
+    返回 (pre_wait, real_fail, kept_evts)；kept_evts 已剔除**全部** REJECT
+    （等待与失败都由本函数计数，渲染改用 real_fail），供后续 _summarize_events
+    使用——避免 counts["REJECT"] 与 real_fail 两套口径并存漂移。
+    """
+    pre_wait = 0
+    real_fail = 0
+    kept = []
+    cut = (plan_mtime or "").strip()
+    for e in evts:
+        kind, rest, ts = e[0], e[1], e[2]
+        if kind == "REJECT":
+            # 404 且发生在计划落盘前 ⇒ 设计内等待；其余 REJECT（含落盘后 404、
+            # schema/日期/字段校验失败）一律算取信号失败。
+            if "404" in (rest or "") and cut and (ts or "")[:19] and (ts or "")[:19] <= cut:
+                pre_wait += 1
+            else:
+                real_fail += 1
+            continue
+        kept.append(e)
+    return pre_wait, real_fail, kept
+
+
+def _plan_mtime(plan_path):
+    """计划文件 mtime → 'YYYY-MM-DD HH:MM:SS'；文件缺失返回空串。"""
+    try:
+        if plan_path and os.path.exists(plan_path):
+            return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(plan_path)))
+    except Exception:
+        pass
+    return ""
+
 
 def _last_artifact_date(dirpath):
     """该目录下最近一个 YYYYMMDD 命名的产物日期；无则返回 None。"""
@@ -309,11 +411,17 @@ def main():
         #   所以这里的 `e[2][11:16]` 就是 HH:MM。旧实现对续行切 `line[:19]` 得到
         #   `[P16SIG][EXEC] FILL`，`[11:16]` 取到 `EC] F`，字符串比较恒 False ⇒ 续行全丢。
         _evts = [e for e in M._scan_log(log_dir, model) if e[2][11:16] <= "15:10"]
+        # ★ 2026-12-01：计划落盘前的 `REJECT fetch ... 404` 是执行壳设计内等待
+        #   （hub 尚无当日计划 → 404），不是故障。单独计「计划前等待」，
+        #   只有落盘后仍取不到信号才叫「取信号失败」。
+        _cut = _plan_mtime(plan_path)
+        _pre_wait, _sig_fail, _evts = _split_reject(_evts, _cut)
         tag, orders, fills, counts, foreign = M._summarize_events(_evts)
-        lines.append("【%s】%s计划 %s ｜ %s%s ｜ 成交 %d 腿 ｜ 窗口外SKIP %d / TRIM %d / 取信号失败 %d%s%s" % (
+        _wait_txt = (" ｜ 计划前等待 %d" % _pre_wait) if _pre_wait else ""
+        lines.append("【%s】%s计划 %s ｜ %s%s ｜ 成交 %d 腿 ｜ 窗口外SKIP %d / TRIM %d / 取信号失败 %d%s%s%s" % (
             name, ("INIT %s " % tag) if tag else "**无 INIT** ", M._fmt_plan(plan),
             "DRY " if dry else "", M._fmt_orders(counts, len(orders)), len(fills),
-            counts.get("SKIP", 0), counts.get("TRIM", 0), counts.get("REJECT", 0),
+            counts.get("SKIP", 0), counts.get("TRIM", 0), _sig_fail, _wait_txt,
             (" ｜ 他人成交留痕 %d 条" % foreign) if foreign else "",
             M._fmt_stop(counts)))
         for _p in M._order_problems(name, counts, dry):
@@ -379,16 +487,26 @@ def main():
     lines.append("【运行态 TAG】")
     try:
         import check_running_tag as TC
+        _build_tag, _build_model, _build_err = _today_build_tag()
         for r in TC.inventory(D):
-            lines.append("  [%s] %s(%s) 盘上 %s / 运行 %s 模式 %s" % (
+            _vs_txt, _vs_stale = _tag_vs_build_line(r.get("running"), _build_tag)
+            lines.append("  [%s] %s(%s) 盘上 %s / 运行 %s 模式 %s ｜ %s" % (
                 r["status"], r["model"], r["client"], r.get("disk") or "-",
-                r.get("running") or "-", r.get("mode_tag") or "-"))
+                r.get("running") or "-", r.get("mode_tag") or "-", _vs_txt))
             if r["status"] == "STALE":
                 problems.append("%s 盘上 %s ≠ 运行 %s（--no-restart 落盘后未加载）" % (
                     r["model"], r.get("disk"), r.get("running")))
             elif r["status"] in ("NOT_RUNNING", "NO_DISK", "UNLISTED"):
                 problems.append("%s %s" % (r["model"], r.get("note") or r["status"]))
             # ENCRYPTED 不进 problems：盘上为 QMT 加密形态，无法比对属正常
+            # ★ 2026-12-01：运行 ≠ 当日构建 只做提示（[STALE] 已在行内标注），
+            #   **不进 problems、不触发重启/部署**——当日构建可能属别的模型
+            #   （如夜间链只部署沙箱 SELFCONTAINED），自动判故障会天天误报。
+        if _build_err:
+            lines.append("  当日构建：%s" % _build_err)
+        elif _build_model:
+            lines.append("  当日构建 %s 来自 %s（夜间链产物；仅对照，不自动部署）"
+                         % (_build_tag, _build_model))
     except Exception as e:
         lines.append("  [WARN] 运行态核对失败：%s" % (str(e)[:80],))
     lines.append("")
@@ -529,7 +647,7 @@ def main():
     except Exception as e:
         lines.append("【持仓存档】写入失败：%s" % (str(e)[:80],))
     lines.append("")
-    lines.append("【口径】经营指标已拆回独立卡（16:55 工作日单独推，本卡不含资金池/累计/已实现·浮动）；计划=09:42/09:40 纯脚本任务（V13/G2）；成交=客户端 FormulaOutput 的 [P16SIG][EXEC] 行；对账=G2 reconcile 活口径产物 + V1.3 hub 账本（xtquant 死通道源已于 2026-11-03 停用）；持仓=账号级 POS 自报（策略共用，非各策略独立账本）+ 各策略账本净额反推（2026-11-04 修正）。")
+    lines.append("【口径】经营指标已拆回独立卡（16:55 工作日单独推，本卡不含资金池/累计/已实现·浮动）；计划=09:42/09:40 纯脚本任务（V13/G2）；成交=客户端 FormulaOutput 的 [P16SIG][EXEC] 行；「计划前等待」=计划文件 mtime 之前的设计内 REJECT 404，不计故障，「取信号失败」=落盘后仍取不到信号（2026-12-01）；对账=G2 reconcile 活口径产物 + V1.3 hub 账本（xtquant 死通道源已于 2026-11-03 停用）；持仓=账号级 POS 自报（策略共用，非各策略独立账本）+ 各策略账本净额反推（2026-11-04 修正）；运行态 TAG 的「vs 当日构建」只提示不部署（2026-12-01）。")
     if problems:
         lines.append("")
         lines.append("【需关注】")
