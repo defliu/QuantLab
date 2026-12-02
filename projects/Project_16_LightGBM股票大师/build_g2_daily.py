@@ -313,7 +313,11 @@ def main():
         latest[c] = feats.loc[latest.index, c].values
 
     print("[3/6] 财务/事件/行业特征（基础面板 asof 近似） ...")
-    panel = pd.read_parquet(PANEL_ENH)
+    # 2026-12-03 内存列裁剪（T-20261203-003 续）：enh 面板 4,899,496 行全列读取只用于
+    # base_ev 13 列（+ trade_date/ts_code 键），按下游实际用到的列裁剪；缺列时保持旧行为（置 NaN）。
+    _panel_cols = ["trade_date", "ts_code"] + list(base_ev)
+    _panel_avail = set(pq.ParquetFile(PANEL_ENH).schema_arrow.names)
+    panel = pd.read_parquet(PANEL_ENH, columns=[c for c in _panel_cols if c in _panel_avail])
     panel["trade_date"] = pd.to_datetime(panel["trade_date"])
     base = panel[panel["trade_date"] == panel["trade_date"].max()].set_index("ts_code")
     for c in base_ev:
@@ -372,7 +376,11 @@ def main():
             latest[c] = latest["ts_code"].map(asof_latest(rc_g, [c]).get(c, 0.0) if len(rc_g) else {}).fillna(0.0)
         print("    研报无当日源，回退 D:/astock 周更（可能滞后数天）")
     # 个股五档资金流（moneyflow）
-    mf = pd.read_parquet(os.path.join(ASTOCK, "moneyflow", "moneyflow.parquet")).reset_index()
+    # 2026-12-03 内存列裁剪（T-20261203-003 续）：14,885,017 行 × 20 列全表读取只用到
+    # 6 个金额列 + 键列（ts_code/trade_date 由 parquet 索引元数据自动恢复）。
+    mf = pd.read_parquet(os.path.join(ASTOCK, "moneyflow", "moneyflow.parquet"),
+                         columns=["buy_sm_amount", "buy_md_amount", "buy_lg_amount",
+                                  "buy_elg_amount", "sell_lg_amount", "sell_elg_amount"]).reset_index()
     mf["trade_date"] = pd.to_datetime(mf["trade_date"])
     mf = mf[mf["trade_date"] <= target]
     mf_fresh = (target - mf["trade_date"].max()).days <= 2  # Tushare 每日刷新后 T+1 新鲜
