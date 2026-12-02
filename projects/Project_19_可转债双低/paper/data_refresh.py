@@ -43,6 +43,8 @@ ASTOCK_STOCK = r"D:\astock\daily\stock_daily.parquet"
 TOKEN_FILE = r"D:\QuantLab\config\data_source_keys.json"
 
 TUSHARE_API = "https://api.tushare.pro"
+
+CALENDAR_START = "20190101"
 EM_LIST_API = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 
 CB_DAILY_FIELDS = (
@@ -57,6 +59,29 @@ CB_BASIC_FIELDS = (
     "conv_stop_date,first_conv_price,conv_price,issue_rating,newest_rating"
 )
 STOCK_DAILY_FIELDS = "ts_code,trade_date,open,high,low,close,pre_close,vol,amount"
+
+
+def calendar_end_for(end: str) -> str:
+    """交易日历必须比数据截止日多留至少一个完整年度。
+
+    月末信号在信号日收盘生成、次日开盘执行（`PaperData.next_trading_day`）。
+    若日历恰好停在 `end`，年末信号（如 20261231）永远找不到 exec_date，
+    引擎只会记一条 `signal_no_next_day` 就静默跳过整个换仓周期
+    （2026-12-01 实测：日历写死 20261231 时 `next_trading_day('20261231')` 返回空）。
+    """
+    year = int(str(end)[:4])
+    return "%d1231" % (year + 1)
+
+
+def check_calendar_covers_next_day(calendar: list[str], end: str) -> None:
+    """fail-fast：日历里必须存在晚于数据截止日的交易日。"""
+    if end not in calendar:
+        raise RuntimeError("%s is not an SSE trading day" % end)
+    if not any(day > end for day in calendar):
+        raise RuntimeError(
+            "交易日历最后一天 %s 不晚于数据日 %s，下一个月末信号将无法生成 exec_date"
+            % (max(calendar), end)
+        )
 
 
 def _d8(value) -> str:
@@ -343,11 +368,13 @@ def refresh(
     }
 
     print("[refresh] trade calendar", flush=True)
-    cal = fetch_trade_cal("20190101", "20261231")
+    cal_end = calendar_end_for(end)
+    cal = fetch_trade_cal(CALENDAR_START, cal_end)
     cal.to_parquet(os.path.join(data_dir, "trade_cal.parquet"), index=False)
     calendar = cal["cal_date"].tolist()
-    if end not in calendar:
-        raise RuntimeError("%s is not an SSE trading day" % end)
+    check_calendar_covers_next_day(calendar, end)
+    meta["calendar_start"] = CALENDAR_START
+    meta["calendar_end"] = cal_end
 
     print("[refresh] cb_basic", flush=True)
     basic = fetch_cb_basic()
