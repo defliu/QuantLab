@@ -1,8 +1,22 @@
 # Quant_QMT_DownQueueRotate 从未运行诊断（2026-12-03）
 
+> **2026-12-03 更新（YG 拍板）**：本任务已停用（`State=Disabled`）。原因：miniQMT 已永久停服，主号客户端不再产生新的 `down_queue` 下载缓冲；继续轮转没有对象，且 `--apply` 会真实删除 24 小时前文件，保留运行只有副作用没有收益。恢复需 YG 明确拍板并重新评估。
+
 ## 一句话结论
 
-不是触发器损坏，也不是设计成手工跑。任务在 **2026-12-02 21:20:16** 才注册，当天 20:00 的 `StartBoundary` 已经过去，注册后不存在“错过的运行”可补；触发器本身有效，`NextRunTime` 已正常排到 **2026-12-03 20:00:00**。
+历史结论：不是触发器损坏，也不是设计成手工跑。任务在 **2026-12-02 21:20:16** 才注册，当天 20:00 的 `StartBoundary` 已经过去，注册后不存在“错过的运行”可补；触发器本身有效，`NextRunTime` 已正常排到 **2026-12-03 20:00:00**。当前结论：该任务已按 YG 指令停用，不再运行。
+
+## 当前状态（2026-12-03 更新）
+
+```text
+State=Disabled
+LastRunTime=1999-11-30 00:00:00
+LastTaskResult=267011 (0x41303)
+NextRunTime=2026-12-03 20:00:00
+Action=D:\venvs\p16_chain\Scripts\python.exe "D:\QuantLab\scripts\qmt_down_queue_rotate.py" --apply
+```
+
+`NextRunTime` 仍显示 20:00，是禁用任务保留的触发器计算值，不代表会执行；任务已 `Disabled`，实际不会再被调度。停用原因见文首更新块。
 
 ## 证据
 
@@ -79,9 +93,9 @@ Quant_QMT_DownQueueRotate   daily 20:00 -> qmt_down_queue_rotate.py --apply
 - **退出码**：0 正常（含停机开关命中）/ 3 参数错 / 5 路径越界。
 - **真实副作用**：会删除 24 小时前的 QMT 下载缓冲文件。`down_queue_*` 不在“交易数据永久保存”清单内，但仍是不可逆删除，首次 `--apply` 前应人工确认候选清单。
 
-## 修法
+## 修法（历史方案；任务已停用）
 
-触发器不需要修。可选动作按风险从低到高：
+以下为停用前的诊断方案，仅作未来恢复时参考；当前任务已 `Disabled`，不再有首跑或补跑。触发器本身不需要修。可选动作按风险从低到高：
 
 1. **只验证不删除**：手工跑默认 dry-run，不传 `--apply`：
 
@@ -89,11 +103,11 @@ Quant_QMT_DownQueueRotate   daily 20:00 -> qmt_down_queue_rotate.py --apply
    D:\venvs\p16_chain\Scripts\python.exe D:\QuantLab\scripts\qmt_down_queue_rotate.py
    ```
 
-2. **等今晚首跑**：`NextRunTime=2026-12-03 20:00:00`，不需要改任何字段。
-3. **要补跑当天**：只能人工拍板后执行 `Start-ScheduledTask -TaskName Quant_QMT_DownQueueRotate`（会带 `--apply` 真删）。更稳妥的顺序是先 dry-run 看候选数量，再决定是否补跑。
+2. **恢复后等下一个 20:00**：先由 YG 拍板恢复任务，再按触发器自然运行，不需要改任何字段。
+3. **恢复后要补跑当天**：只能人工拍板后执行 `Start-ScheduledTask -TaskName Quant_QMT_DownQueueRotate`（会带 `--apply` 真删）。更稳妥的顺序是先 dry-run 看候选数量，再决定是否补跑。
 4. **不建议**为了“让首日跑起来”把 `StartBoundary` 改成过去时间：过去时间不会补跑，只会继续保持下一次 20:00 触发，属于无效改动。
 5. **可选文案加固**：给任务加 `Description` 说明“注册日晚于 20:00，首跑为次日”；把注册脚本里的 `after the 20:54/21:10` 改为 `before the 20:54/21:10`。二者都不改触发语义。
 
 ## 未改动线上
 
-未修改任务触发器、开关、时间，未执行 `Start-ScheduledTask`，未运行 `--apply`；本轮只做只读查询、XML 导出和本报告落盘。
+未修改任务触发器、开关、时间，未执行 `Start-ScheduledTask`，未运行 `--apply`；本轮只做只读查询、XML 导出和本报告落盘。任务当前 `State=Disabled` 是 YG 指令的结果，不是本报告操作。
