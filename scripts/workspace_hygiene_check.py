@@ -66,6 +66,13 @@ TH_P16_TMP = 5           # H3：P16 根 _tmp_* > 5 即告警
 # 2026-11-25 实测：红线外 70 个 / 5.38 GiB；红线内 34 个 / 0.31 MiB（全部为账本与计划快照）。
 TH_BAK_BYTES = 10 * 1024 ** 3
 
+# H6（2026-12-02 加）：D:/astock 每个数据集的备份份数上限。
+# 背景：migrate_astock_full_v2.py 的 make_backup 原先无轮转，同一份数据累积到
+# 5-7 版、合计 13.72 GB。写盘侧已加 rotate_baks(keep=3)，本项是独立的回潮监控：
+# 份数 > 3 即说明轮转没生效（或有人绕过它写备份）。
+# 阈值与写盘侧的 BAK_KEEP 保持一致（3），刻意不放大，避免「留 4 份也算正常」。
+TH_ASTOCK_BAK_KEEP = 3
+ASTOCK_ROOT = r"D:\astock"
 PROBE_PREFIXES = ("_probe_", "_audit_", "_diag_")
 SKIP_DIRS = {"__pycache__", ".venv", "venv", "node_modules", ".git"}
 
@@ -204,6 +211,45 @@ def h5_oneoff_count(root):
     return sum(1 for n in os.listdir(odir) if os.path.isfile(os.path.join(odir, n)))
 
 
+def h6_astock_bak_versions(astock_root=None, keep=TH_ASTOCK_BAK_KEEP):
+    """H6：D:/astock 下每个数据集的备份份数（2026-12-02 加，防 .bak 再次堆积）。
+
+    背景：`migrate_astock_full_v2.py` 的 make_backup 原先没有轮转，finance/board/
+    basic/lhb/research 等目录的同一份数据累积到 5-7 版，合计 13.72 GB。
+    已在写盘侧加 `rotate_baks(keep=3)`，本项是**独立的回潮监控**：
+    只要某个数据集的备份份数 > keep，就说明轮转没生效（或有人绕过了它）。
+
+    分组口径：同一目录下 `<base>.bak*` 归为一组（`<base>` 是去掉 .bak 后缀的
+    原始文件名）。返回超限项列表 [(dir, base, 份数, 总字节)]，空表示健康。
+    目录不存在时返回空（本机没有 astock 的环境不误报）。
+    """
+    import collections
+    import re
+    if astock_root is None:
+        astock_root = ASTOCK_ROOT
+    if not os.path.isdir(astock_root):
+        return []
+    pat = re.compile(r"^(.+?)\.bak.*$")
+    groups = collections.defaultdict(list)
+    for dirpath, dirnames, filenames in os.walk(astock_root):
+        for fn in filenames:
+            if ".bak" not in fn:
+                continue
+            m = pat.match(fn)
+            base = m.group(1) if m else fn
+            fp = os.path.join(dirpath, fn)
+            try:
+                sz = os.path.getsize(fp)
+            except OSError:
+                sz = 0
+            groups[(os.path.relpath(dirpath, astock_root), base)].append(sz)
+    over = []
+    for (d, base), sizes in sorted(groups.items()):
+        if len(sizes) > keep:
+            over.append((d, base, len(sizes), sum(sizes)))
+    return over
+
+
 def collect(root):
     """汇总所有检测项，返回 dict（纯数据，便于测试与 JSON 输出）。"""
     stray = h1_root_stray(root)
@@ -212,6 +258,7 @@ def collect(root):
     bak_bytes, bak_count, bak_top = h4_bak_bytes(root)
     red_bytes, red_count, red_top = h4_redline_bak(root)
     oneoff = h5_oneoff_count(root)
+    astock_over = h6_astock_bak_versions()
     alerts = []
     if len(stray) > TH_ROOT_STRAY:
         alerts.append("H1 根目录散落 %d 个 .md/.py（应进 docs/reports/ 或 scripts/oneoff/）" % len(stray))
@@ -220,6 +267,9 @@ def collect(root):
     if bak_bytes > TH_BAK_BYTES:
         alerts.append("H4 *.bak_* 备份总量 %.2f GiB（> %.0f GiB）"
                       % (bak_bytes / 1024 ** 3, TH_BAK_BYTES / 1024 ** 3))
+    if astock_over:
+        alerts.append("H6 astock 有 %d 个数据集备份份数 > %d（轮转未生效）"
+                      % (len(astock_over), TH_ASTOCK_BAK_KEEP))
     return {
         "root": root,
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -233,6 +283,7 @@ def collect(root):
         "h4_redline_bak_count": red_count,
         "h4_redline_bak_top": red_top,
         "h5_oneoff_count": oneoff,
+        "h6_astock_bak_over": astock_over,
         "alerts": alerts,
         "clean": not alerts,
     }
@@ -277,6 +328,15 @@ def render_report(d):
     L.append("")
     L.append("## H5 scripts/oneoff/ 归档规模（信息项）")
     L.append("- 文件数：%d" % d["h5_oneoff_count"])
+    L.append("")
+    L.append("## H6 astock 备份份数（阈值 > %d，轮转回潮监控）" % TH_ASTOCK_BAK_KEEP)
+    over = d.get("h6_astock_bak_over") or []
+    if not over:
+        L.append("- 健康：所有数据集备份份数 ≤ %d" % TH_ASTOCK_BAK_KEEP)
+    else:
+        L.append("- **%d 个数据集超限**（写盘侧 rotate_baks 未生效）：" % len(over))
+        for sub, base, n, sz in over:
+            L.append("  - `%s/%s`：%d 份 / %.2f GiB" % (sub, base, n, sz / 1024 ** 3))
     L.append("")
     return L
 
