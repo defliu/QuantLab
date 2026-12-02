@@ -33,6 +33,7 @@ suspend_type='R'。回测按 suspend_timing/vol=0 判停牌（scan_rotate_cost.p
 from __future__ import print_function
 
 import argparse
+import gc
 import io
 import json
 import os
@@ -40,6 +41,7 @@ import shutil
 import sys
 import time
 
+import numpy as np
 import pandas as pd
 
 ASTOCK = r"D:/astock"
@@ -58,6 +60,85 @@ COLS = ["open", "high", "low", "close", "pre_close", "change", "pct_chg", "vol",
 def log(msg):
     print("[DAILY] " + str(msg))
     sys.stdout.flush()
+
+
+def _empty_value(dtype):
+    """按目标 dtype 返回「空值」，避免 None 把整列打成 object（2026-12-01 P0）。"""
+    if pd.api.types.is_bool_dtype(dtype):
+        return False
+    if pd.api.types.is_datetime64_any_dtype(dtype):
+        return pd.NaT
+    if pd.api.types.is_object_dtype(dtype):
+        return np.nan
+    if pd.api.types.is_string_dtype(dtype):
+        return ""
+    return np.nan
+
+
+def _coerce_column(col, target):
+    """把一列转成 target dtype；顺序上先判 bool / datetime / object / string 再判数值。"""
+    if col.dtype == target:
+        return col
+    if pd.api.types.is_bool_dtype(target):
+        return col.fillna(False).astype(bool)
+    if pd.api.types.is_datetime64_any_dtype(target):
+        return pd.to_datetime(col, errors="coerce").astype(target)
+    if pd.api.types.is_object_dtype(target):
+        return col.astype(object)
+    if pd.api.types.is_string_dtype(target):
+        return col.fillna("").astype(target)
+    return col.astype(target)
+
+
+def _align_new_to_old_dtypes(old, new):
+    """把 new 的列 dtype 对齐到 old，缺列按 old dtype 补空值（2026-12-01 P0）。
+
+    背景：`pd.concat([old, new])` 遇到同名列一边 float64 一边 object 时，会把 old 的整列
+    升格成 object。主库 1494 万行 × 33 列，15 个被升格的列 × 1494 万 × 8 字节指针
+    ≈ 1.67 GiB，正是 11-25 / 11-27 / 12-01 三次 ArrayMemoryError 的那一笔临时分配。
+    这里在 concat 前一次性对齐，new 只有当日几千行，转换代价可忽略。
+    """
+    out = new.copy()
+    fixed = []
+    for c in old.columns:
+        target = old[c].dtype
+        if c not in out.columns:
+            out[c] = _empty_value(target)
+            try:
+                out[c] = _coerce_column(out[c], target)
+                fixed.append(str(c))
+            except (ValueError, TypeError) as e:
+                log("WARN 列 %s 无法补齐 dtype（old=%s）：%r" % (c, target, e))
+            continue
+        if out[c].dtype == target:
+            continue
+        try:
+            out[c] = _coerce_column(out[c], target)
+            fixed.append(str(c))
+        except (ValueError, TypeError) as e:
+            log("WARN 列 %s 无法对齐 dtype（old=%s），保持原样：%r" % (c, target, e))
+    extra = [str(c) for c in out.columns if c not in set(old.columns)]
+    if extra:
+        log("丢弃 old 中不存在的列：%s" % ",".join(extra))
+    out = out.loc[:, list(old.columns)]
+    log("dtype 对齐：%d 列被转换（new 行数=%d）%s"
+        % (len(fixed), len(out), ("[" + ",".join(fixed) + "]") if len(fixed) <= 6 else ""))
+    return out
+
+
+def _assert_dtypes_match(old, new, stage="concat 前"):
+    """concat 前硬校验：任何一列 dtype 与 old 不一致就 exit 3，绝不静默升格。"""
+    bad = []
+    for c in old.columns:
+        if c not in new.columns:
+            bad.append((c, str(old[c].dtype), "<缺列>"))
+        elif new[c].dtype != old[c].dtype:
+            bad.append((c, str(old[c].dtype), str(new[c].dtype)))
+    if bad:
+        for c, o, n in bad:
+            log("FAIL dtype 不一致（%s）列 %s: old=%s new=%s" % (stage, c, o, n))
+        log("FAIL %s dtype 校验不通过（%d 列），拒绝 concat 静默升格，exit 3" % (stage, len(bad)))
+        raise SystemExit(3)
 
 
 def _rotate_tushare_baks(target, keep=BAK_KEEP):
@@ -99,7 +180,7 @@ def _open_days(pro, start, end):
     return sorted(cal["cal_date"].tolist())
 
 
-def _suspend_caliber_rows(pro, day, lim, adj, prev_close):
+def _suspend_caliber_rows(pro, day, lim, adj, prev_close, dtypes=None):
     """停牌口径对齐离线包/回测（2026-11-24 立）。
 
     离线包规则（2026-11-19/20 黄金样本实测）：
@@ -110,6 +191,10 @@ def _suspend_caliber_rows(pro, day, lim, adj, prev_close):
     Tushare pro.daily 不返回停牌日。若不补，在线补的交易日会缺停牌行、停复牌标记全空，
     与回测口径不一致（scan_rotate_cost.py 按 suspend_timing/vol=0 判定停牌）。
     prev_close 只含「前一日有成交（vol>0）」的股票 → 只有停牌首日会补行。
+
+    2026-12-01 P0：行初值按 `old.dtypes` 生成（缺省 np.nan），不再 `dict((k, None) ...)`。
+    旧写法让所有未显式赋值的列变 None/object，concat 时把 old 的 float64 整列升格成
+    object（1.67 GiB 临时分配，11-25/11-27/12-01 三次 ArrayMemoryError 的直接原因）。
 
     返回 (suspended_rows_df or None, resumption_codes_set)。
     """
@@ -132,7 +217,8 @@ def _suspend_caliber_rows(pro, day, lim, adj, prev_close):
     rows = []
     for c in start_codes:
         px = float(prev_close[c])
-        row = dict((k, None) for k in COLS)
+        row = dict((k, _empty_value(dtypes[k]) if dtypes is not None and k in dtypes else np.nan)
+                   for k in COLS)
         row.update({
             "ts_code": c, "trade_date": td_ts,
             "open": 0.0, "high": 0.0, "low": 0.0,
@@ -147,7 +233,16 @@ def _suspend_caliber_rows(pro, day, lim, adj, prev_close):
             row["adj_factor"] = float(adj_i.at[c, "adj_factor"])
         rows.append(row)
     log("停牌首日补行 %d 只：%s" % (len(rows), ",".join(sorted(start_codes)[:10])))
-    return pd.DataFrame(rows), r_codes
+    out = pd.DataFrame(rows, columns=COLS)
+    if dtypes is not None:
+        for c in COLS:
+            if c not in dtypes:
+                continue
+            try:
+                out[c] = _coerce_column(out[c], dtypes[c])
+            except (ValueError, TypeError) as e:
+                log("WARN 停牌补行列 %s 无法对齐 dtype（old=%s）：%r" % (c, dtypes[c], e))
+    return out, r_codes
 
 
 def _name_asof_override(pro, day, current):
@@ -202,7 +297,7 @@ def _name_asof_override(pro, day, current):
     return out
 
 
-def _fetch_day(pro, day, prev_close=None):
+def _fetch_day(pro, day, prev_close=None, dtypes=None):
     d = pro.daily(trade_date=day)
     if d is None or d.empty:
         return None
@@ -216,7 +311,7 @@ def _fetch_day(pro, day, prev_close=None):
     df["suspend_timing"] = ""
     df["suspend_type"] = ""
     # 2026-11-24：停牌首日补行 + 复牌日打 R 标记，对齐离线包/回测口径
-    susp_df, r_codes = _suspend_caliber_rows(pro, day, lim, adj, prev_close)
+    susp_df, r_codes = _suspend_caliber_rows(pro, day, lim, adj, prev_close, dtypes=dtypes)
     if susp_df is not None and len(susp_df):
         df = pd.concat([df, susp_df], ignore_index=True)
     if r_codes:
@@ -238,12 +333,21 @@ def _fetch_day(pro, day, prev_close=None):
             axis=1)
     except Exception as e:
         log("WARN stock_basic 取不到，is_st/listed_days 留空: %s" % (str(e)[:80],))
-        df["is_st"] = None
-        df["listed_days"] = None
+        df["is_st"] = np.nan
+        df["listed_days"] = np.nan
     for c in COLS:
         if c not in df.columns:
-            df[c] = None
-    return df[COLS]
+            df[c] = (_empty_value(dtypes[c]) if dtypes is not None and c in dtypes else np.nan)
+    df = df.loc[:, COLS]
+    if dtypes is not None:
+        for c in COLS:
+            if c not in dtypes:
+                continue
+            try:
+                df[c] = _coerce_column(df[c], dtypes[c])
+            except (ValueError, TypeError) as e:
+                log("WARN 列 %s 无法对齐 dtype（old=%s），保持原样：%r" % (c, dtypes[c], e))
+    return df
 
 
 def main():
@@ -283,6 +387,7 @@ def main():
     old = old.loc[:, [c for c in old.columns if not str(c).startswith("__")]]
     old["trade_date"] = pd.to_datetime(old["trade_date"])
     before = len(old)
+    old_dtypes = old.dtypes.to_dict()
 
     frames = []
     got_days = []
@@ -299,8 +404,9 @@ def main():
         if pv is not None and len(pv):
             pv = pv[pv["vol"].fillna(0) > 0]
             prev_close = dict(zip(pv["ts_code"], pv["close"].astype(float)))
+        del pv
         try:
-            df = _fetch_day(pro, d, prev_close)
+            df = _fetch_day(pro, d, prev_close, dtypes=old_dtypes)
         except Exception as e:
             log("FAIL %s: %s" % (d, str(e)[:100]))
             return 2
@@ -315,9 +421,14 @@ def main():
         log("没有可写入的数据")
         return 2
     new = pd.concat(frames, ignore_index=True)
+    del frames
+    gc.collect()
     new = new.loc[:, [c for c in new.columns if not str(c).startswith("__")]]
     new["trade_date"] = pd.to_datetime(new["trade_date"])
     new = new.drop_duplicates(subset=["trade_date", "ts_code"], keep="last")
+    # 2026-12-01 P0：concat 前把 new 的 dtype 对齐 old，并硬校验，禁止 object 升格。
+    new = _align_new_to_old_dtypes(old, new)
+    _assert_dtypes_match(old, new)
     # 2026-11-27 T-20261127-003：全量 sort_values 内存峰值修复。
     # 旧实现无条件对 ~1493 万行做 sort + drop_duplicates，17:40 定时任务连续两次
     # ArrayMemoryError（1.67GiB object 数组）崩溃、主库停在 11-26。
@@ -330,10 +441,14 @@ def main():
                         and bool(old["trade_date"].is_monotonic_increasing))
     if incremental_only:
         new = new.sort_values(["trade_date", "ts_code"]).reset_index(drop=True)
+        _assert_dtypes_match(old, new, stage="concat 前（增量路径）")
         merged = pd.concat([old, new], ignore_index=True)
+        del old, new
         log("增量追加：新增日全部晚于本地最新日，跳过全量 sort/dedup")
     else:
         merged = pd.concat([old, new], ignore_index=True)
+        del old, new
+        gc.collect()
         merged = merged.drop_duplicates(subset=["trade_date", "ts_code"], keep="last")
         merged = merged.sort_values(["trade_date", "ts_code"]).reset_index(drop=True)
         log("历史回补：全量 sort/dedup（低频路径，内存占用较高）")
@@ -374,6 +489,10 @@ if __name__ == "__main__":
     # 不依赖计划任务的启动方式（python.exe 直调 / cmd / pwsh 均可）。
     try:
         _rc = main()
+    except SystemExit as _se:
+        # 2026-12-01 P0：dtype 硬校验用 exit 3 表达「拒绝静默升格」，不能被下面的
+        # BaseException 兜底改写成 1，否则计划任务只能看到笼统失败、定位不到原因。
+        _rc = _se.code if isinstance(_se.code, int) else (0 if _se.code is None else 1)
     except BaseException:
         import traceback
         _tb = traceback.format_exc()
