@@ -220,3 +220,25 @@ projects/Project_16_LightGBM股票大师/build/strategy_p16_*_[0-9][0-9][0-9][0-
 
 # B1 一次性动作幂等账本：运行态事件流与备份不进 Git
 /data/one_shot_ledger/
+
+# ============================================================
+# 运行态目录隔离（2026-12-03 T-20261130-008 ①）
+# 现状：git status -uall 长期 1,400 行噪声，其中 venvs/ 与 pip 临时目录占绝大多数。
+# 只新增 ignore 规则；未对任何已跟踪文件执行 git rm --cached
+#（已核对：venvs/、pip-*、.claude/ 三类 tracked 计数均为 0，无历史语义需要变更）。
+# ============================================================
+
+# 共享虚拟环境（D:\venvs 的本地映射 / 各项目 venv），不入库
+/venvs/
+.venv/
+
+# pip 运行时临时目录：pip install 在 cwd 生成 pip-build-env-* / pip-unpack-* /
+# pip-modern-metadata-* 等，正常退出自动删除，异常退出会残留
+/pip-*/
+
+# Claude Code / 桌面端本地态（settings.local.json、worktrees 副本等）
+/.claude/
+
+# 本地工具缓存（本轮未出现，预防性拦截，避免下次又变成噪声）
+.mypy_cache/
+.ruff_cache/
