@@ -21,6 +21,7 @@ import sys
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 import data_config as DC
 import g2_realtime as RT
@@ -109,39 +110,96 @@ def asof_latest(df, cols, fill=0.0):
     return g
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--date", default=None, help="目标交易日，缺省取增量库最新日")
-    ap.add_argument("--realtime-f2", default=None,
-                    help="对指定 ts_code 列表（逗号分隔）实时采集当日主力净额覆盖周更值；缺省仅周更")
-    ap.add_argument("--realtime-f2-file", default=None,
-                    help="从文件（每行一个 ts_code）读取实时采集 F2 的股票池")
-    ap.add_argument("--out", default=None,
-                    help="输出快照路径（默认 data_live/g2_latest_features.parquet；验证时指到临时目录）")
-    args = ap.parse_args()
-    os.makedirs(LIVE, exist_ok=True)
-    feat_cols = json.load(open(G2_META, encoding="utf-8"))["feature_cols"]
-    base_ev = ["sc_is_unlock", "fin_ocf_to_profit", "sc_days_since", "fin_dt_netprofit_yoy",
-               "fc_days_since", "fin_netprofit_yoy", "fc_force", "ex_days_since", "fc_pchange",
-               "dv_year_sum", "ex_yoy", "industry_mom20", "turnover_rank"]
-    new_factors = ["lhb_net", "lhb_count", "north_chg", "rc_rating", "rc_num",
-                   "mf_main_net", "mf_elg_net", "mf_main_ratio", "ind_pct_ths", "ind_net_ths"]
+# ---- [1/6] 合并行情：流式读取（T-20261020-001，2026-12-03）----
+# 旧实现在主库全量 1,494 万行上 concat + drop_duplicates + sort，随后才截断到每股
+# 最近 300 行（约 145 万行），9.2 GB 峰值主要花在「先全量合并、再截断」。
+# 新实现：主库按 trade_date 全局升序（2026-12-03 实测 14,946,432 行 0 违规），
+# 逐批读取 -> 过滤 -> 合并进「每股票最近 FEATURE_WINDOW 行」的运行缓冲，常驻行数
+# 从 1,494 万降到约 150 万；一旦检测到顺序被破坏，回退全量路径保证语义不变。
+MERGE_BATCH_ROWS = 1_000_000
 
-    print("[1/6] 构造合并行情（主库 + 增量） ...")
-    # float_share（流通股本，万股）用于 F6 估值反推（2026-09-03 补字段），不在 RAW_COLS
+
+class _MainDailyUnsorted(Exception):
+    pass
+
+
+def _universe_codes():
+    uni = pd.read_csv(DC.UNIVERSE)
+    uni_codes = set(uni[uni["enabled"] == True]["code"].astype(str))
+    return set(c for c in uni_codes if not c.startswith("688") and not c.startswith(("4", "8")))
+
+
+def _main_batch_columns():
+    # 顺序即最终列序：[trade_date, ts_code] + RAW_COLS + float_share/pre_close
+    return ["trade_date", "ts_code"] + RAW_COLS + ["float_share", "pre_close"]
+
+
+def _read_main_streaming(uni_codes, target=None, batch_rows=MERGE_BATCH_ROWS):
+    """流式读主库，只保留每股最近 FEATURE_WINDOW 行。返回 (main_df, main_max, rows_read)。"""
+    cols = _main_batch_columns()
+    pf = pq.ParquetFile(DC.MAIN_DAILY)
+    buf = None
+    last_date = None
+    main_max = None
+    rows_read = 0
+    for batch in pf.iter_batches(batch_size=batch_rows, columns=cols):
+        df = batch.to_pandas()
+        if "ts_code" not in df.columns:  # parquet 带 pandas 索引元数据（真实主库即如此）
+            df = df.reset_index()
+        td = df["trade_date"]
+        if not td.is_monotonic_increasing or (
+                last_date is not None and len(td) and td.iloc[0] < last_date):
+            raise _MainDailyUnsorted()
+        if len(td):
+            last_date = td.iloc[-1]
+        df["ts_code"] = df["ts_code"].astype(str)
+        df = df[df["ts_code"].isin(uni_codes) & (df["is_st"] == 0)]
+        if len(df):
+            bmax = df["trade_date"].max()
+            if main_max is None or bmax > main_max:
+                main_max = bmax
+        if target is not None:
+            df = df[df["trade_date"] <= target]
+        rows_read += len(df)
+        if buf is not None:
+            df = pd.concat([buf, df], ignore_index=True) if len(df) else buf
+        if len(df):
+            df = df.groupby("ts_code", sort=False).tail(FEATURE_WINDOW)
+        buf = df
+    if buf is None:
+        buf = pd.DataFrame(columns=cols)
+    return buf, main_max, rows_read
+
+
+def _read_main_full(uni_codes, target=None):
+    """全量读取主库（排序守卫不通过时的回退路径，语义与 2026-12-03 前一致）。"""
     main_df = pd.read_parquet(DC.MAIN_DAILY, columns=RAW_COLS + ["float_share", "pre_close"]).reset_index()
     main_df["trade_date"] = pd.to_datetime(main_df["trade_date"])
     main_df["ts_code"] = main_df["ts_code"].astype(str)
-    # 训练宇宙对齐（2026-10-31 修复）：build_features_v2 建面板时按
-    # universe_all_a.csv enabled ∩ is_st==0 ∩ 非 688 ∩ 非 4/8 开头（北交所）筛选，
-    # 而服务端此前用主库全量（含 688/北交所）→ 模型给训练中从未出现过的股票打分。
-    # 旧口径下 amount_ma5 失效掩盖了这一点；修复单位后北交所票会直接排到第一，必须同口径。
-    uni = pd.read_csv(DC.UNIVERSE)
-    uni_codes = set(uni[uni["enabled"] == True]["code"].astype(str))
-    uni_codes = set(c for c in uni_codes if not c.startswith("688") and not c.startswith(("4", "8")))
     main_df = main_df[main_df["ts_code"].isin(uni_codes)]
     main_df = main_df[main_df["is_st"] == 0]
     main_max = main_df["trade_date"].max()
+    if target is not None:
+        main_df = main_df[main_df["trade_date"] <= target]
+    rows_read = len(main_df)
+    main_df = main_df.sort_values(["ts_code", "trade_date"]).groupby("ts_code").tail(FEATURE_WINDOW)
+    return main_df, main_max, rows_read
+
+
+def build_merged_daily(date_str=None):
+    """[1/6] 构造合并行情（主库 + 增量）并截断到每股最近 FEATURE_WINDOW 行。
+
+    返回 (merged, target)。业务口径（窗口 300、列、日期对齐、增量只补主库之后）
+    与旧实现逐项一致；仅内存/IO 路径改为流式 + 增量缓冲。
+    """
+    uni_codes = _universe_codes()
+    target_arg = pd.Timestamp(date_str) if date_str else None
+    try:
+        main_df, main_max, main_rows = _read_main_streaming(uni_codes, target=target_arg)
+    except _MainDailyUnsorted:
+        print("    !! 主库非按 trade_date 全局升序，回退全量读取（语义不变，峰值升高）")
+        main_df, main_max, main_rows = _read_main_full(uni_codes, target=target_arg)
+
     # 增量库可能不存在（xtdata 断链期），也可能与主库日期重叠
     if os.path.exists(INCR):
         incr = pd.read_parquet(INCR)
@@ -167,15 +225,13 @@ def main():
     # 目标日取主库/增量库较新者（2026-10-31 修复）：原实现只取增量库最大日，
     # 增量库断链时 target 被钉死在旧日期，主库已更新的交易日全部被 <=target 截掉，
     # 导致 10-26~10-30 候选缺失、夜间把 10-23 候选贴成次日文件名。
-    if args.date:
-        target = pd.Timestamp(args.date)
+    if target_arg is not None:
+        target = target_arg
     else:
         target = max(main_max, incr_max) if incr_max is not None else main_max
     print("    主库到 %s | 增量到 %s | 目标 %s" % (
         main_max.date(), incr_max.date() if incr_max is not None else "N/A", target.date()))
     # 慢变量基准必须 asof 目标日：主库已推进时直接取全表最后一行会把未来值带进历史回填
-    main_asof = main_df[main_df["trade_date"] <= target]
-    main_last = main_asof.sort_values(["ts_code", "trade_date"]).groupby("ts_code").tail(1).set_index("ts_code")
     # 主库覆盖的日期以主库为准（真实估值/换手），增量只补主库之后的新交易日
     incr_full = incr[incr["trade_date"] > main_max].copy() if len(incr) else incr.copy()
     # F6 估值补字段（2026-09-03 修复）：增量库仅 OHLCV，逐日用主库每股慢变量 × 当日真实 close
@@ -187,7 +243,11 @@ def main():
     #   circ_mv(万元)   = float_share(万股) * close(元)
     #   turnover_rate(%) = vol(手) / float_share(万股)
     #   pct_chg = close/preClose - 1（增量库自带 preClose，真实值）
-    if not incr_full.empty and "float_share" in main_last.columns:
+    main_last = None
+    if len(incr_full):
+        # 只取每股最后一行（窗口截断后最后一行的日期不变，与旧全量路径等价）
+        main_last = main_df.sort_values(["ts_code", "trade_date"]).groupby("ts_code").tail(1).set_index("ts_code")
+    if not incr_full.empty and main_last is not None and "float_share" in main_last.columns:
         ml = main_last
         eps_ttm = incr_full["ts_code"].map(ml["close"] / ml["pe_ttm"].replace(0, np.nan))
         bvps = incr_full["ts_code"].map(ml["close"] / ml["pb"].replace(0, np.nan))
@@ -203,7 +263,7 @@ def main():
         # volume_ratio 口径难精确复现（主库≈多日均量加权），保持主库最后值前向填充（滞后影响小）
         incr_full["volume_ratio"] = incr_full["ts_code"].map(ml["volume_ratio"])
     fill_cols = ["pct_chg", "turnover_rate", "volume_ratio", "pe_ttm", "pb", "dv_ttm", "circ_mv", "is_st"]
-    if len(incr_full) and "ts_code" in incr_full.columns:
+    if len(incr_full) and "ts_code" in incr_full.columns and main_last is not None:
         for c in fill_cols:
             if c not in incr_full.columns and c in main_last.columns:
                 incr_full[c] = incr_full["ts_code"].map(main_last[c])
@@ -217,16 +277,34 @@ def main():
             merged[c] = np.nan
     merged = merged.drop_duplicates(subset=["ts_code", "trade_date"], keep="last").sort_values(["ts_code", "trade_date"])
     merged = merged[merged["trade_date"] <= target]
-    print(f"    合并后 {len(merged):,} 行 | 最新可用 {merged['trade_date'].max().date()}")
-
-    # 2026-10-19 OOM 修复：量价特征只需「每股最近 FEATURE_WINDOW 行」。
-    # 全历史 1,477 万行时 compute_price_features 的 23 个滚动/EMA 中间对象峰值 >5GB
-    # （10-14/15/16/19 连续 numpy._ArrayMemoryError）。截断后仍完整覆盖 250 日滚动窗口
-    # 与 EMA/RSI 收敛所需历史，且同日横截面股票全量在位 -> 目标日特征与全历史计算等价。
     n_merged = len(merged)
+    n_rows = main_rows + len(incr_full)
+    print(f"    合并后（窗口截断前）{n_rows:,} 行 | 最新可用 {merged['trade_date'].max().date()}")
     merged = merged.groupby("ts_code", sort=False).tail(FEATURE_WINDOW).copy()
     print(f"    特征窗口截断：{n_merged:,} -> {len(merged):,} 行（每股最近 {FEATURE_WINDOW} 行）")
-    del main_df  # 主库全历史已并入 merged 并完成截断，此后无引用 -> 释放 ~1.4GB
+    return merged, target
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--date", default=None, help="目标交易日，缺省取增量库最新日")
+    ap.add_argument("--realtime-f2", default=None,
+                    help="对指定 ts_code 列表（逗号分隔）实时采集当日主力净额覆盖周更值；缺省仅周更")
+    ap.add_argument("--realtime-f2-file", default=None,
+                    help="从文件（每行一个 ts_code）读取实时采集 F2 的股票池")
+    ap.add_argument("--out", default=None,
+                    help="输出快照路径（默认 data_live/g2_latest_features.parquet；验证时指到临时目录）")
+    args = ap.parse_args()
+    os.makedirs(LIVE, exist_ok=True)
+    feat_cols = json.load(open(G2_META, encoding="utf-8"))["feature_cols"]
+    base_ev = ["sc_is_unlock", "fin_ocf_to_profit", "sc_days_since", "fin_dt_netprofit_yoy",
+               "fc_days_since", "fin_netprofit_yoy", "fc_force", "ex_days_since", "fc_pchange",
+               "dv_year_sum", "ex_yoy", "industry_mom20", "turnover_rank"]
+    new_factors = ["lhb_net", "lhb_count", "north_chg", "rc_rating", "rc_num",
+                   "mf_main_net", "mf_elg_net", "mf_main_ratio", "ind_pct_ths", "ind_net_ths"]
+
+    print("[1/6] 构造合并行情（主库 + 增量） ...")
+    merged, target = build_merged_daily(args.date)
 
     print("[2/6] 重算量价特征（真实最新日） ...")
     feats = compute_price_features(merged)
@@ -235,7 +313,11 @@ def main():
         latest[c] = feats.loc[latest.index, c].values
 
     print("[3/6] 财务/事件/行业特征（基础面板 asof 近似） ...")
-    panel = pd.read_parquet(PANEL_ENH)
+    # 2026-12-03 内存列裁剪（T-20261203-003 续）：enh 面板 4,899,496 行全列读取只用于
+    # base_ev 13 列（+ trade_date/ts_code 键），按下游实际用到的列裁剪；缺列时保持旧行为（置 NaN）。
+    _panel_cols = ["trade_date", "ts_code"] + list(base_ev)
+    _panel_avail = set(pq.ParquetFile(PANEL_ENH).schema_arrow.names)
+    panel = pd.read_parquet(PANEL_ENH, columns=[c for c in _panel_cols if c in _panel_avail])
     panel["trade_date"] = pd.to_datetime(panel["trade_date"])
     base = panel[panel["trade_date"] == panel["trade_date"].max()].set_index("ts_code")
     for c in base_ev:
@@ -294,7 +376,11 @@ def main():
             latest[c] = latest["ts_code"].map(asof_latest(rc_g, [c]).get(c, 0.0) if len(rc_g) else {}).fillna(0.0)
         print("    研报无当日源，回退 D:/astock 周更（可能滞后数天）")
     # 个股五档资金流（moneyflow）
-    mf = pd.read_parquet(os.path.join(ASTOCK, "moneyflow", "moneyflow.parquet")).reset_index()
+    # 2026-12-03 内存列裁剪（T-20261203-003 续）：14,885,017 行 × 20 列全表读取只用到
+    # 6 个金额列 + 键列（ts_code/trade_date 由 parquet 索引元数据自动恢复）。
+    mf = pd.read_parquet(os.path.join(ASTOCK, "moneyflow", "moneyflow.parquet"),
+                         columns=["buy_sm_amount", "buy_md_amount", "buy_lg_amount",
+                                  "buy_elg_amount", "sell_lg_amount", "sell_elg_amount"]).reset_index()
     mf["trade_date"] = pd.to_datetime(mf["trade_date"])
     mf = mf[mf["trade_date"] <= target]
     mf_fresh = (target - mf["trade_date"].max()).days <= 2  # Tushare 每日刷新后 T+1 新鲜
