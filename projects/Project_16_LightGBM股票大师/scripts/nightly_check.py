@@ -273,6 +273,24 @@ def check_a(fix):
 
 
 # ---------------- B 面板与模型同步 ----------------
+def pick_detail_line(out):
+    """B2 说明取信息量最大的一行（2026-12-03 修复）。
+
+    旧实现只取输出末行，报告说明恒为「校验结果: 不一致 (exit=1)」，
+    看不到门禁拒绝的时间/候选/差距天数。现优先取 `!!` 明细行，其次 WARN 行。
+    """
+    lines = [l.strip() for l in (out or "").strip().splitlines() if l.strip()]
+    if not lines:
+        return ""
+    for l in lines:
+        if l.startswith("!!"):
+            return l
+    for l in lines:
+        if "WARN" in l:
+            return l
+    return lines[-1]
+
+
 def check_b(fix):
     print("\n==== B 面板与模型同步 ====")
     pdate = panel_max_date()
@@ -297,7 +315,7 @@ def check_b(fix):
         log("B", "B1 面板最新日", "WARN", "面板读取失败")
     # B2 verify（T-20260923-005：识别门禁拒绝后的设计内 WARN，不再误报 FAIL）
     ok, out = run([PY, "verify_model_panel_sync.py"], timeout=120)
-    last = out.strip().splitlines()[-1] if out else ""
+    last = pick_detail_line(out)
     if not ok:
         b2_status = "FAIL"
     elif "WARN" in out:
