@@ -1,0 +1,299 @@
+{
+  "meta": {
+    "task": "T-20261115-002 第二批",
+    "asof": "20261202",
+    "account_id": "67014907",
+    "account_type": "模拟盘主号",
+    "ledger": "D:\\QMT_POOL\\g2_bridge\\g2_trade_log.csv",
+    "ledger_rows": 26,
+    "calc_dir": "D:\\QuantLab\\projects\\Project_16_LightGBM股票大师\\scripts\\oneoff",
+    "fee_source": "p16_param_schema.py:126-129 (v13 段，同账号同券商)",
+    "new_start_capital": 100000.0,
+    "caps": "含费=net / 不含费=gross；realized=账面已实现，浮盈=12-02收盘市值估算(unavailable)"
+  },
+  "numbers": {
+    "realized_old": -6499.0,
+    "realized_new_net": 382.19,
+    "realized_new_gross": 564.0,
+    "realized_diff_net": 6881.19,
+    "realized_diff_gross": 7063.0,
+    "equity_old": 93501.0,
+    "equity_new_net": 100382.19,
+    "equity_new_gross": 100564.0,
+    "equity_diff_net": 6881.19,
+    "equity_diff_gross": 7063.0,
+    "float_pnl_unavailable_amount_est": -155.9556,
+    "float_pnl_status": "unavailable"
+  },
+  "positions": {
+    "603045.SH": {
+      "vol": 1000,
+      "cost_net": 30463.30438,
+      "cost_gross": 30438.0,
+      "lots": 5
+    },
+    "603681.SH": {
+      "vol": 2400,
+      "cost_net": 31782.67296,
+      "cost_gross": 31776.0,
+      "lots": 1
+    },
+    "301120.SZ": {
+      "vol": 2900,
+      "cost_net": 32051.409,
+      "cost_gross": 32045.0,
+      "lots": 1
+    }
+  },
+  "float_detail": {
+    "603045.SH": {
+      "price": 30.71,
+      "vol": 1000,
+      "float": 224.89152
+    },
+    "603681.SH": {
+      "price": 13.19,
+      "vol": 2400,
+      "float": -149.14872
+    },
+    "301120.SZ": {
+      "price": 10.98,
+      "vol": 2900,
+      "float": -231.6984
+    }
+  },
+  "legacy_breakdown": {
+    "file_bridge_legacy|g2_strategy_capital.json.bak": -6499.0
+  },
+  "era_breakdown": {
+    "new_ledger": 382.19295
+  },
+  "sell_detail": [
+    {
+      "time": "2026-11-04 09:58:41",
+      "code": "300223.SZ",
+      "side": "SELL",
+      "vol": 100,
+      "price": 102.91,
+      "remark": "exec:g2-20261104-12d3356e",
+      "reason": "stop_backfill",
+      "realized_net": -1107.1455,
+      "realized_gross": -1092.0,
+      "legs": [
+        {
+          "take": 100,
+          "buy_price": 113.83,
+          "realized_net": -1107.1455,
+          "realized_gross": -1092.0
+        }
+      ]
+    },
+    {
+      "time": "2026-11-09 09:40:12",
+      "code": "603986.SH",
+      "side": "SELL",
+      "vol": 100,
+      "price": 238.83,
+      "remark": "exec:g2-20261109-cf852416",
+      "reason": "exec_shell",
+      "realized_net": -2034.61828,
+      "realized_gross": -2012.0,
+      "legs": [
+        {
+          "take": 100,
+          "buy_price": 258.95,
+          "realized_net": -2034.61828,
+          "realized_gross": -2012.0
+        }
+      ]
+    },
+    {
+      "time": "2026-11-16 09:40:13",
+      "code": "600230.SH",
+      "side": "SELL",
+      "vol": 2400,
+      "price": 11.31,
+      "remark": "exec:g2-20261116-c53adefd",
+      "reason": "exec_shell",
+      "realized_net": -2209.43112,
+      "realized_gross": -2184.0,
+      "legs": [
+        {
+          "take": 2400,
+          "buy_price": 12.22,
+          "realized_net": -2209.43112,
+          "realized_gross": -2184.0
+        }
+      ]
+    },
+    {
+      "time": "2026-11-18 09:40:10",
+      "code": "603529.SH",
+      "side": "SELL",
+      "vol": 800,
+      "price": 22.84,
+      "remark": "exec:g2-20261118-602944fc",
+      "reason": "exec_shell",
+      "realized_net": 2829.52715,
+      "realized_gross": 2859.0,
+      "legs": [
+        {
+          "take": 300,
+          "buy_price": 19.26,
+          "realized_net": 1060.4477,
+          "realized_gross": 1074.0
+        },
+        {
+          "take": 500,
+          "buy_price": 19.27,
+          "realized_net": 1769.07945,
+          "realized_gross": 1785.0
+        }
+      ]
+    },
+    {
+      "time": "2026-11-19 10:42:53",
+      "code": "300590.SZ",
+      "side": "SELL",
+      "vol": 3100,
+      "price": 8.57,
+      "remark": "exec:g2-20261119-76ccea60",
+      "reason": "exec_shell",
+      "realized_net": -1946.2947,
+      "realized_gross": -1922.0,
+      "legs": [
+        {
+          "take": 3100,
+          "buy_price": 9.19,
+          "realized_net": -1946.2947,
+          "realized_gross": -1922.0
+        }
+      ]
+    },
+    {
+      "time": "2026-11-19 10:42:53",
+      "code": "300590.SZ",
+      "side": "SELL",
+      "vol": 200,
+      "price": 8.56,
+      "remark": "exec:g2-20261119-76ccea60",
+      "reason": "exec_shell",
+      "realized_net": -132.2236,
+      "realized_gross": -126.0,
+      "legs": [
+        {
+          "take": 200,
+          "buy_price": 9.19,
+          "realized_net": -132.2236,
+          "realized_gross": -126.0
+        }
+      ]
+    },
+    {
+      "time": "2026-11-30 09:50:11",
+      "code": "003002.SZ",
+      "side": "SELL",
+      "vol": 200,
+      "price": 11.51,
+      "remark": "exec:g2-20261130-65cee057",
+      "reason": "exec_shell",
+      "realized_net": 149.322684,
+      "realized_gross": 156.0,
+      "legs": [
+        {
+          "take": 200,
+          "buy_price": 10.73,
+          "realized_net": 149.322684,
+          "realized_gross": 156.0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-01 09:50:11",
+      "code": "003002.SZ",
+      "side": "SELL",
+      "vol": 100,
+      "price": 11.71,
+      "remark": "exec:g2-20261201-3c900691",
+      "reason": "exec_shell",
+      "realized_net": 92.151342,
+      "realized_gross": 98.0,
+      "legs": [
+        {
+          "take": 100,
+          "buy_price": 10.73,
+          "realized_net": 92.151342,
+          "realized_gross": 98.0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-01 10:55:44",
+      "code": "003002.SZ",
+      "side": "SELL",
+      "vol": 500,
+      "price": 12.53,
+      "remark": "exec:g2-20261201-3c900691",
+      "reason": "exec_shell",
+      "realized_net": 890.551711,
+      "realized_gross": 900.0,
+      "legs": [
+        {
+          "take": 500,
+          "buy_price": 10.73,
+          "realized_net": 890.551711,
+          "realized_gross": 900.0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-01 10:55:44",
+      "code": "003002.SZ",
+      "side": "SELL",
+      "vol": 200,
+      "price": 12.52,
+      "remark": "exec:g2-20261201-3c900691",
+      "reason": "exec_shell",
+      "realized_net": 351.221684,
+      "realized_gross": 358.0,
+      "legs": [
+        {
+          "take": 200,
+          "buy_price": 10.73,
+          "realized_net": 351.221684,
+          "realized_gross": 358.0
+        }
+      ]
+    },
+    {
+      "time": "2026-12-01 10:55:44",
+      "code": "003002.SZ",
+      "side": "SELL",
+      "vol": 2000,
+      "price": 12.5,
+      "remark": "exec:g2-20261201-3c900691",
+      "reason": "exec_shell",
+      "realized_net": 3499.131579,
+      "realized_gross": 3529.0,
+      "legs": [
+        {
+          "take": 900,
+          "buy_price": 10.73,
+          "realized_net": 1580.006579,
+          "realized_gross": 1593.0
+        },
+        {
+          "take": 1100,
+          "buy_price": 10.74,
+          "realized_net": 1919.125,
+          "realized_gross": 1936.0
+        }
+      ]
+    }
+  ],
+  "counts": {
+    "buys": 15,
+    "sells": 11,
+    "zero_price_sells": 0
+  }
+}
