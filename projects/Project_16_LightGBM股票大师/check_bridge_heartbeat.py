@@ -18,6 +18,9 @@ passorder」，心跳该看的东西全变了。
      混写的，不过滤则任一策略起来就全判「已加载」）；
   3. 09:45 之后是否已生成当天计划文件（hub 的输入）；
   4. 执行窗口内是否出现过 `[P16SIG][EXEC] PLAN`（= 真拿到了信号，不是空转）。
+  5. 自闭环策略的 `[P16xxx][HEART]`（2026-12-03 新增，T-20261017-001）：`passive=True`、
+     HEART 停更 >5 分钟、`risk_sold` 近 35 分钟正增量，任一出现即告警。EXEC 壳（外部腿）
+     不打 HEART，按「无 HEART 源」SKIP，不误报。
 
 **ENS 不再监控**：它的 xtquant 外部腿在 2.1.33 上已不可用（`XtMiniQmt.exe` 不再自带），
 本条只留一行 SKIP 说明，不当故障报。
@@ -26,12 +29,12 @@ passorder」，心跳该看的东西全变了。
 """
 from __future__ import print_function
 
+import argparse
 import json
 import os
 import re
 import socket
 import sys
-import time
 from datetime import datetime
 
 try:
@@ -60,13 +63,43 @@ SHELLS = {
                  os.path.join(PROJ, "data", "rebalance_v13"), "rebalance_v13_%s.plan.json"),
 }
 
+# ---- 自闭环 HEART / 内置风控巡检（2026-12-03，T-20261017-001）----------------
+# 背景：6 个盘中盯盘任务删除后，外部止损预警通道归零。自闭环产物每 60 秒打一条
+#   [P16G2I][HEART] ... risk_sold=N risk_count=N ... passive=False
+# 是当前唯一能反映「内置风控是否还活着」的数据源；EXEC 壳（外部腿）没有这条输出。
+#
+# 逻辑名 -> (客户端目录, 模型名, HEART 标签)
+SELF_CONTAINED = {
+    "G2I-sbx": (r"D:\QMT交易端模拟", "STRATEGY_P16_G2_SELFCONTAINED", "P16G2I"),
+}
+
+HEART_STALE_MIN = 5          # HEART 每 60s 一条；>5 分钟视为停更
+HEART_GRACE_HHMM = "0940"    # 09:40 前允许客户端刚启动、HEART 尚未出现
+RISK_WINDOW_MIN = 35         # 巡检 30 分钟一轮 + 抖动余量；窗口内 risk_sold 正增量即告警
+HEART_STATE_FILE = os.path.join(PROJ, "data", "schedules", "heartbeat_state.json")
+
+HEART_RE = re.compile(
+    r"\[(?P<tag>P16[A-Z0-9]+)\]\[HEART\] (?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})"
+    r".*?risk_sold=(?P<risk_sold>\d+).*?passive=(?P<passive>True|False)"
+)
+
+# 干跑钩子：--now / --date 只改本进程的取值，不改变默认调度行为。
+_NOW_OVERRIDE = None
+_DATE_OVERRIDE = None
+
+
+def _now():
+    return _NOW_OVERRIDE or datetime.now()
+
 
 def _today():
-    return time.strftime("%Y%m%d")
+    if _DATE_OVERRIDE:
+        return _DATE_OVERRIDE
+    return _now().strftime("%Y%m%d")
 
 
 def _hhmm():
-    return time.strftime("%H%M")
+    return _now().strftime("%H%M")
 
 
 def _port_open(port, timeout=1.0):
@@ -246,24 +279,152 @@ def check_shell(name, client_dir, model, route_key, plan_dir, plan_tpl, health):
     return "WARN", "未加载"
 
 
-def main():
+def _parse_ts(s):
     try:
-        _cal = ITD.load_calendar()
-        _res = ITD.is_trade_day(datetime.now().date(), _cal)
-        _is_td = bool(_res.get("is_trade_day")) if isinstance(_res, dict) else bool(_res)
+        return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return None
+
+
+def _load_heart_state(path):
+    """跨轮状态：每个自闭环模型上一轮的 risk_sold 与时间，用于算增量。
+
+    坏文件按空状态处理（宁可少一次增量告警，也不能让巡检自身崩掉）；
+    状态文件只由本脚本写，不碰任何交易数据。
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get("models"), dict):
+            return data
+    except Exception:
+        pass
+    return {"version": 1, "models": {}}
+
+
+def _save_heart_state(path, data):
+    try:
+        d = os.path.dirname(path)
+        if d and not os.path.isdir(d):
+            os.makedirs(d)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=True)
+        os.replace(tmp, path)
     except Exception as e:
-        _is_td = True          # 判不出来就按交易日跑（宁可多查一次，不静默跳过）
-        print("[CHAIN] WARN 交易日判定失败(%s)，按交易日继续" % (str(e)[:80],))
-    if not _is_td:
-        print("[CHAIN] 非交易日，跳过")
-        return 0
-    hh = _hhmm()
-    if hh < "0930" or hh > "1510":
-        print("[CHAIN] 窗口外（%s），跳过" % hh)
-        return 0
+        print("  [WARN] HEART 状态写入失败(%s)" % (str(e)[:80],))
+
+
+def check_heartbeat(name, client_dir, model, tag, now, state, persist=True):
+    """自闭环 HEART 巡检。返回 (level, msg)；level: OK / ALERT / SKIP。
+
+    判据（2026-12-03 设计，阈值都可在文件头常量调整）：
+      · passive=True                      → ALERT（内置风控被动，不评估不下单）；
+      · 当日 HEART 龄期 > HEART_STALE_MIN → ALERT（风控心跳停更）；
+      · risk_sold 在 RISK_WINDOW_MIN 内正增量 → ALERT（内置风控触发卖出）。
+
+    为什么「没有该模型日志」只 SKIP 不 ALERT：EXEC 壳本来就不打 HEART，沙箱客户端
+    也可能按需停机；若把「无 HEART 源」当故障，会每 30 分钟推一条结构性假警。
+    真正要抓的是「有日志、却不再打 HEART」——这一定意味着策略或内置风控出了事。
+    """
+    date = now.strftime("%Y%m%d")
+    txt, logp = _read_log(client_dir, date)
+    lines = _model_lines(txt, model)
+    if not lines:
+        return "SKIP", "今日无该模型日志（未加载或无 HEART 源）: %s" % os.path.basename(logp)
+    hearts = []
+    for ln in lines:
+        m = HEART_RE.search(ln)
+        if not m or m.group("tag") != tag:
+            continue
+        ts = _parse_ts(m.group("ts"))
+        # 只认「截至 now 已发生」的 HEART：干跑回放历史日期时，日志里可能有
+        # 收盘后重启产生的更晚记录，不能拿它把盘中的停更掩盖掉。
+        if ts is not None and ts <= now:
+            hearts.append((ts, m))
+    if not hearts:
+        if now.strftime("%H%M") < HEART_GRACE_HHMM:
+            return "SKIP", "HEART 尚未出现（%s 前为启动宽限）" % HEART_GRACE_HHMM
+        return "ALERT", "策略有日志但今日无 [%s][HEART]（内置风控无心跳）" % tag
+
+    hearts.sort(key=lambda x: x[0])
+    last_ts, last = hearts[-1]
+    passive = last.group("passive") == "True"
+    risk_sold = int(last.group("risk_sold"))
+    age_min = (now - last_ts).total_seconds() / 60.0
+
+    problems = []
+    if passive:
+        problems.append("内置风控 passive=True（不评估不下单，查日志上方 WARN/ERR 定位原因）")
+    if age_min > HEART_STALE_MIN:
+        problems.append("HEART 停更 %.1f 分钟（最后 %s，阈值 %d 分钟，策略可能已卡死/退出）"
+                        % (age_min, last.group("ts"), HEART_STALE_MIN))
+
+    rec = (state.get("models") or {}).get(name) or {}
+    if rec.get("date") == date:
+        try:
+            prev_risk = int(rec.get("risk_sold"))
+            prev_ts = _parse_ts(rec.get("ts") or "")
+        except Exception:
+            prev_risk, prev_ts = None, None
+        if prev_risk is not None and prev_ts is not None:
+            gap_min = (now - prev_ts).total_seconds() / 60.0
+            if 0 <= gap_min <= RISK_WINDOW_MIN and risk_sold > prev_risk:
+                problems.append("risk_sold 近 %.0f 分钟 +%d（%d→%d，内置风控触发卖出）"
+                                % (gap_min, risk_sold - prev_risk, prev_risk, risk_sold))
+
+    if persist:
+        state.setdefault("models", {})[name] = {
+            "date": date,
+            "risk_sold": risk_sold,
+            "ts": now.strftime("%Y-%m-%d %H:%M:%S"),
+            "passive": passive,
+        }
+    if problems:
+        return "ALERT", " | ".join(problems)
+    return "OK", "HEART %s passive=False risk_sold=%d 龄期=%.1fmin" % (
+        last.group("ts"), risk_sold, age_min)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="P16 链路健康巡检（hub / 执行壳 / 自闭环 HEART）")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="只打印告警正文、不发飞书、不写状态（干跑用）")
+    ap.add_argument("--ignore-window", action="store_true",
+                    help="跳过交易日/时段闸（仅干跑验证用）")
+    ap.add_argument("--date", default=None, help="日志日期 YYYYMMDD（仅干跑用）")
+    ap.add_argument("--now", default=None,
+                    help="模拟当前时间 'YYYY-MM-DD HH:MM:SS'（仅干跑用）")
+    ap.add_argument("--state", default=HEART_STATE_FILE,
+                    help="HEART 跨轮状态文件（干跑建议指向临时路径）")
+    args = ap.parse_args()
+
+    global _NOW_OVERRIDE, _DATE_OVERRIDE
+    if args.now:
+        _NOW_OVERRIDE = datetime.strptime(args.now, "%Y-%m-%d %H:%M:%S")
+    if args.date:
+        _DATE_OVERRIDE = args.date
+
+    if not args.ignore_window:
+        try:
+            _cal = ITD.load_calendar()
+            _res = ITD.is_trade_day(_now().date(), _cal)
+            _is_td = bool(_res.get("is_trade_day")) if isinstance(_res, dict) else bool(_res)
+        except Exception as e:
+            _is_td = True          # 判不出来就按交易日跑（宁可多查一次，不静默跳过）
+            print("[CHAIN] WARN 交易日判定失败(%s)，按交易日继续" % (str(e)[:80],))
+        if not _is_td:
+            print("[CHAIN] 非交易日，跳过")
+            return 0
+        hh = _hhmm()
+        if hh < "0930" or hh > "1510":
+            print("[CHAIN] 窗口外（%s），跳过" % hh)
+            return 0
+    else:
+        print("[CHAIN] --ignore-window：跳过交易日/时段闸（干跑）")
 
     alerts = []
-    print("[CHAIN] %s 巡检开始" % time.strftime("%Y-%m-%d %H:%M:%S"))
+    print("[CHAIN] %s 巡检开始" % _now().strftime("%Y-%m-%d %H:%M:%S"))
 
     # hub 只查一次（单实例多路由），三条 shell 共用结果
     if _port_open(HUB_PORT):
@@ -279,21 +440,49 @@ def main():
         health = None
         print("  [ALERT] hub %d 未监听（scripts/qmt_signal_hub.ps1 -Mode Start）" % HUB_PORT)
 
-    for name, args in SHELLS.items():
-        level, msg = check_shell(name, args[0], args[1], args[2], args[3], args[4], health)
+    for name, spec in SHELLS.items():
+        level, msg = check_shell(name, spec[0], spec[1], spec[2], spec[3], spec[4], health)
         print("  [%s] %-9s %s" % (level, name, msg))
         if level == "ALERT":
             alerts.append("%s: %s" % (name, msg))
     print("  [SKIP] ENS      已下线（xtquant 在 2.1.33 不可用，无外部下单腿）")
 
+    # ---- 自闭环 HEART / 内置风控（2026-12-03，T-20261017-001）----
+    hb_state = _load_heart_state(args.state)
+    for hb_name, hb_spec in SELF_CONTAINED.items():
+        level, msg = check_heartbeat(hb_name, hb_spec[0], hb_spec[1], hb_spec[2],
+                                     _now(), hb_state, persist=not args.dry_run)
+        print("  [%s] %-9s %s" % (level, hb_name, msg))
+        if level == "ALERT":
+            alerts.append("%s: %s" % (hb_name, msg))
+    if args.dry_run:
+        print("  [DRY] 不写 HEART 状态文件、不发飞书")
+    else:
+        _save_heart_state(args.state, hb_state)
+
     if not alerts:
         print("[CHAIN] 全部正常")
         return 0
 
-    body = ("链路巡检发现异常（%s）：\n" % time.strftime("%H:%M")) + "\n".join("- " + a for a in alerts) + \
+    body = ("链路巡检发现异常（%s）：\n" % _now().strftime("%H:%M")) + "\n".join("- " + a for a in alerts) + \
            "\n\n排查方向：hub 未听 → `scripts/qmt_signal_hub.ps1 -Mode Start`；" \
            "路由无信号 → 看计划文件日期/是否当天生成；" \
-           "无 INIT → 客户端里该策略未启动；计划未生成 → 看 09:36/09:40 计划任务日志。"
+           "无 INIT → 客户端里该策略未启动；计划未生成 → 看 09:36/09:40 计划任务日志；" \
+           "passive=True / HEART 停更 / risk_sold 增长 → 看该客户端 FormulaOutput 日志上方 WARN/ERR。"
+    if args.dry_run:
+        print("[DRY] 告警正文（未发送）：\n" + body)
+        try:
+            import subprocess
+            env = dict(os.environ)
+            env["LARK_SRC_TAG"] = "[QD]"
+            subprocess.call([sys.executable, os.path.join(PROJ, "push_alert_card.py"),
+                             "--title", "P16 链路巡检异常", "--body", body,
+                             "--level", "warn", "--no-send"],
+                            cwd=PROJ, env=env, timeout=60)
+        except Exception as e:
+            print("  [DRY-PUSH-FAIL] %s" % (str(e)[:120],))
+        return 2
+
     try:
         import subprocess
         env = dict(os.environ)
