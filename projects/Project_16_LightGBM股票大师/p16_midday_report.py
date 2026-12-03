@@ -13,7 +13,7 @@
   3. **不推测持仓**：外部没有可靠持仓源，报告明写「以客户端为准」。
 
 产物：data/schedules/p16_midday_<date>.md 并推飞书（LARK_SRC_TAG=[QD]）。
-退出码：0 正常 / 2 推送失败。
+退出码：0 正常（含停机开关跳过） / 2 推送失败。
 """
 from __future__ import print_function
 
@@ -368,6 +368,14 @@ def _hhmm():
 
 
 def main():
+    # 停机开关（AGENTS 硬规则：编辑被计划任务调用的脚本前先落开关）。
+    # 本任务 Quant_P16_DE_Report_Midday 2026-12-03 起改由 p16_report_timeout.ps1 包装，
+    # 护栏仍落在脚本自身：data/schedules/p16_midday_report_off 存在即整轮跳过
+    # （退 0，不推卡、不写档）。
+    off_switch = os.path.join(SCHED, "p16_midday_report_off")
+    if os.path.exists(off_switch):
+        print("[MIDDAY] 停机开关存在（%s）——本轮跳过" % off_switch)
+        return 0
     no_push = "--no-push" in sys.argv
     in_hub_window = "0915" <= _hhmm() <= "1510"
     try:
