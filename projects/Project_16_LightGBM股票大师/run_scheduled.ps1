@@ -165,6 +165,18 @@ try {
             } else {
                 Log "[面板守卫] ensure_panel_current 完成（已对齐主库或无需重建，详见上方 [PANEL] 行）"
             }
+            # ---- enh 面板日更挂载（T-20261203-001）：daily 链补刷 enh 慢变量 ----
+            # refresh_panel_enh.py 是 feature_panel_v3_enh.parquet 的唯一 writer，原来只挂 retrain
+            # （周一 17:30，:274）→ 名义日更、实际周更；而 nightly_check.py:70 ENH_MAX_LAG_DAYS=7
+            # 零容错，11-30 周更死在 Python 探针就断更 12 天。
+            # fail-soft：失败只告警、绝不中断 16:30 主链（G2 build/deploy 不能因 enh 刷失败而全停）；
+            # refresh_panel_enh.py 自带校验门禁（行数坍缩/口径漂移/负值回归），失败保留旧面板。
+            # 串行紧跟面板守卫，不叠加内存（max 非 sum），符合 T-20261020-001 错峰前提。
+            # 开关继承：run_scheduled_daily_off（:32）与 refresh_panel_enh_off（refresh_panel_enh.py:97）。
+            Run-Py "refresh_panel_enh.py"
+            if ($LASTEXITCODE -ne 0) {
+                Log "!! [enh面板] refresh_panel_enh 失败（exit=$LASTEXITCODE）—— 本轮继续，旧面板保留"
+            }
             if (-not $fresh) {
                 $panelPath = Join-Path $proj "data\feature_panel_v3.parquet"
                 $panelDate = (& $py -c "import pandas as pd; d=pd.read_parquet(r'$panelPath', columns=['trade_date']); print(pd.Timestamp(d['trade_date'].max()).strftime('%Y%m%d'))" 2>$null | Select-Object -Last 1)
