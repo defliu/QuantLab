@@ -5,9 +5,12 @@
 部署时：修改 ASTOCK_DIR / UNIVERSE / MODEL_DIR 指向服务器路径即可。
 """
 import json
+import logging
 import os
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+_log = logging.getLogger(__name__)
 
 # ---- 主数据（周更权威快照，只读）----
 ASTOCK_DIR = "D:/astock"     # 2026-08-28 服务器部署：原为 D:/astock（原开发机盘符），本机无 E 盘；主库已迁至 D:/astock
@@ -56,24 +59,77 @@ DATA_DIR = os.path.join(PROJECT_DIR, "data")
 LIVE_DIR = os.path.join(PROJECT_DIR, "data_live")
 
 # ---- G2 生产模型 live 指针（2026-09-01 补：g2_strong_real 周更重训落地）----
-# g2_live_model.json 由 train_g2.py --promote 写入；缺失/损坏时回退 08-25 初始 live 模型。
+# g2_live_model.json 由 train_g2.py --promote 写入；缺失/损坏时先尝试从随 git 跟踪的
+# 审计基线快照（docs/baseline/runtime_state_20261203/）自愈恢复，恢复失败才回退 08-25
+# 初始 live 模型，并且一定打 WARNING —— 2026-12-04 修复静默回退缺口（W22 摘跟踪后无自愈）。
 G2_LIVE_POINTER = os.path.join(DATA_DIR, "g2_live_model.json")
 G2_MODEL_FALLBACK = os.path.join(MODEL_DIR, "lgb_model_v3_g2_strong_real_20260825_1964t.txt")
 G2_META_FALLBACK = os.path.join(DATA_DIR, "features_v3_g2_strong_real_20260825.json")
+# 审计基线快照（只读；由 W22 逐字节采集并随 git 跟踪）
+G2_LIVE_BASELINE = os.path.normpath(os.path.join(
+    PROJECT_DIR, "..", "..", "docs", "baseline", "runtime_state_20261203",
+    "P16_g2_live_model.json"))
+
+
+def _load_g2_pointer(path):
+    """读指针文件并校验指向的文件存在。成功返回 dict，否则 None。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict):
+        return None
+    mp, mt = d.get("model_path"), d.get("meta_path")
+    if mp and mt and os.path.exists(mp) and os.path.exists(mt):
+        return d
+    return None
+
+
+def _write_pointer_atomic(path, d):
+    """原子落盘指针（tmp + os.replace），避免半截文件。"""
+    tmp = path + ".tmp_selfheal"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def g2_live_source():
+    """诊断用：返回 (model_path, meta_path, source)。
+
+    source 取值：
+      pointer  正常读到运行时指针
+      selfheal 运行时指针缺失/损坏，已从审计基线恢复并落盘
+      fallback 指针与基线都不可用，回退 08-25 初始模型（已打 WARNING）
+    """
+    d = _load_g2_pointer(G2_LIVE_POINTER)
+    if d is not None:
+        return d["model_path"], d["meta_path"], "pointer"
+
+    reason = "不存在" if not os.path.exists(G2_LIVE_POINTER) else "损坏或指向的文件缺失"
+    base = _load_g2_pointer(G2_LIVE_BASELINE)
+    if base is not None:
+        try:
+            _write_pointer_atomic(G2_LIVE_POINTER, base)
+            _log.warning(
+                "g2_live_model.json %s；已从审计基线 %s 自愈恢复并落盘（model=%s）",
+                reason, os.path.basename(G2_LIVE_BASELINE), os.path.basename(base["model_path"]))
+            return base["model_path"], base["meta_path"], "selfheal"
+        except OSError as e:
+            _log.warning("g2_live_model.json %s；从审计基线恢复失败（%r）", reason, e)
+
+    _log.warning(
+        "g2_live_model.json %s 且审计基线不可用 —— 已回退 20260825 初始模型 %s；"
+        "G2 信号可能使用 3 个月前旧模型，需人工核查",
+        reason, os.path.basename(G2_MODEL_FALLBACK))
+    return G2_MODEL_FALLBACK, G2_META_FALLBACK, "fallback"
 
 
 def g2_live():
-    """返回 (model_path, meta_path)：读取 G2 live 指针；缺失/损坏回退 08-25 初始 live。"""
-    try:
-        if os.path.exists(G2_LIVE_POINTER):
-            with open(G2_LIVE_POINTER, encoding="utf-8") as f:
-                d = json.load(f)
-            if d.get("model_path") and d.get("meta_path") and \
-                    os.path.exists(d["model_path"]) and os.path.exists(d["meta_path"]):
-                return d["model_path"], d["meta_path"]
-    except Exception:
-        pass
-    return G2_MODEL_FALLBACK, G2_META_FALLBACK
+    """返回 (model_path, meta_path)：读取 G2 live 指针，缺失/损坏时自愈或告警回退。"""
+    mp, mt, _src = g2_live_source()
+    return mp, mt
 
 
 def validation_enabled():
