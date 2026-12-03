@@ -126,6 +126,35 @@ function Run-Py($argsStr) {
     Log ">> exit=$LASTEXITCODE"
 }
 
+# ---- 门禁事件追加式历史（T-20261203-003 / W22）----
+# 背景：model_panel_binding.json 的 gate_rejected 是原地覆盖写，且该文件曾被 git 跟踪。
+# 2026-12-02 18:07:59 一次 `git reset --hard` 把它连同 11-09~11-30 四次周更的拒绝记录
+# 一起回滚到 11-08 版，B2 长期误显「上次门禁拒绝 2026-11-02」。
+# 这里另写一份只追加的 data/schedules/gate_history.jsonl（该目录已被 .gitignore:91-92 覆盖，
+# git 动不到），每次门禁拒绝 / promote 成功各追加一行，永不覆盖。
+# 写失败只告警，绝不阻断调度链（沿用本脚本既有 fail-soft 风格）。
+# 记录体走 base64 传参，避免 PowerShell 与 Python 之间的引号/中文/换行转义地狱。
+function Write-GateHistory($record) {
+    try {
+        $json = $record | ConvertTo-Json -Depth 5 -Compress
+        $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+        $script = Join-Path $proj "..\..\scripts\gate_history.py"
+        $script = [System.IO.Path]::GetFullPath($script)
+        if (-not (Test-Path $script)) {
+            Log "!! [门禁历史] 脚本不存在 $script —— 跳过追加（不阻断）"
+            return
+        }
+        $out = & $py -X utf8 $script append --b64 $b64 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Log "!! [门禁历史] 追加失败（exit=$LASTEXITCODE）：$($out -join ' ') —— 不阻断"
+        } else {
+            Log "[门禁历史] 已追加 event=$($record.event) layer=$($record.layer)"
+        }
+    } catch {
+        Log "!! [门禁历史] 追加异常: $_ —— 不阻断"
+    }
+}
+
 Push-Location $proj
 try {
     # ---- A股交易日判断（锁死交易时间：周末/法定节假日不执行任何模式）----
@@ -348,6 +377,15 @@ try {
                             } catch {
                                 Log "!! [策略层门禁] 写入 gate_rejected 失败: $_"
                             }
+                            # T-20261203-003：另写追加式历史（不覆盖，git 回滚抹不掉）
+                            Write-GateHistory ([ordered]@{
+                                event = "gate_rejected"
+                                layer = "strategy"
+                                candidate = (Split-Path $candModel -Leaf)
+                                reason = "V1.4策略层门禁FAIL（excess差>容差0.0002）"
+                                next_retrain = $nextMonday.ToString("yyyy-MM-dd")
+                                at = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+                            })
                             Run-Py "verify_model_panel_sync.py --warn-only"
                             $strategyGateSkip = $true
                         } else {
@@ -379,10 +417,27 @@ try {
                             } catch {
                                 Log "!! [自动上线] 写入 gate_rejected 失败: $_"
                             }
+                            # T-20261203-003：另写追加式历史（不覆盖，git 回滚抹不掉）
+                            Write-GateHistory ([ordered]@{
+                                event = "gate_rejected"
+                                layer = "model"
+                                candidate = (Split-Path $candModel -Leaf)
+                                reason = "auto_promote G0~G6模型层门禁FAIL"
+                                next_retrain = $nextMonday.ToString("yyyy-MM-dd")
+                                at = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+                            })
                             Run-Py "verify_model_panel_sync.py --warn-only"
                             Log "[模型-面板同步]（门禁拒绝后 warn-only，仅供信息，不阻断）"
                         } else {
                             Log "[自动上线] 模型层门禁（G0~G6）通过，候选已提升为正式模型（promote自动清除gate_rejected）"
+                            # T-20261203-003：promote 成功也追加一条，历史才完整（有拒绝无成功 = 链断）
+                            Write-GateHistory ([ordered]@{
+                                event = "promote"
+                                layer = "promote"
+                                candidate = (Split-Path $candModel -Leaf)
+                                reason = "auto_promote G0~G6模型层门禁PASS"
+                                at = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+                            })
                             # 仅 promote 成功后做硬校验：绑定必须与面板同版（gap=0），失败说明绑定写入异常
                             Run-Py "verify_model_panel_sync.py"
                             if ($LASTEXITCODE -ne 0) {

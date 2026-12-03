@@ -91,6 +91,23 @@ data/astock_kit_data/
 data/schedules/
 **/data/schedules/
 
+# ---- 运行态状态文件（每次运行都变，不得进版本控制）----
+# T-20261203-003 / W22：这些文件是程序每次运行都改写的状态，不是代码。
+# 2026-12-02 18:07:59 一次 `git reset --hard` 把 model_panel_binding.json 连同
+# 11-09~11-30 四次周更写入的 gate_rejected 一起回滚到 11-08 版，B2 长期误显
+# 「上次门禁拒绝 2026-11-02」。摘跟踪后 git 不再能回滚运行态。
+# 摘跟踪那一刻的真实值已逐字节快照到 docs/baseline/runtime_state_20261203/。
+# 门禁拒绝/promote 的追加式历史另存 data/schedules/gate_history.jsonl（已被上面两行覆盖）。
+# 注意：data/account_metrics/_bak_pre_fifo_20261203/g2_strategy_capital.json 是历史快照，
+#      留在版本控制里是对的，本组规则按精确路径匹配，不会误伤它。
+projects/Project_16_LightGBM股票大师/data/model_panel_binding.json
+projects/Project_16_LightGBM股票大师/data/g2_live_model.json
+projects/Project_16_LightGBM股票大师/data/strategy_capital.json
+projects/Project_23_每日模拟盘/state/chain_g2_state.json
+projects/Project_23_每日模拟盘/state/chain_v13_state.json
+projects/Project_23_每日模拟盘/state/g2_state.json
+projects/Project_23_每日模拟盘/state/v13_state.json
+
 # 夸克网盘备份运行时状态（state.json 每次跑都变 / work 临时区 / 日志）
 # 备份产物本身在网盘，不入 git；state 丢失只会退化为下次重新全量
 data/quark_backup/

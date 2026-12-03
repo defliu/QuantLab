@@ -14,14 +14,26 @@
   gate_rejected 的 next_retrain 过期后，失败原因永久冻结在最后一次门禁拒绝上，
   文案「本轮周更可能失败」在候选文件明明已经产出的情况下是失实的。
 
+【2026-12-03 第二批（T-20261203-003 / W22）：判据数据源改 append-only】
+  gate_rejected 是原地覆盖字段，且 model_panel_binding.json 曾被 git 跟踪 ——
+  2026-12-02 18:07:59 一次 `git reset --hard` 把 11-09~11-30 四次周更的拒绝记录
+  全抹回 11-08 版。因此判定**优先**读追加式历史 `data/schedules/gate_history.jsonl`
+  （只追加、永不被 git 动），只有它缺失/为空时才退回 binding 的 gate_rejected，
+  且退回时的措辞必须带「记录可能被 git 回滚过」的提醒，不再直接断言周更失败。
+
 判定改为三态（互斥）：
-  DESIGNED_WAIT  有 gate_rejected 且 today <= next_retrain
+  DESIGNED_WAIT  有门禁拒绝记录且 today <= next_retrain
                  -> WARN（exit 0）：门禁拒绝后的设计内等待，非故障。
-  CHAIN_BROKEN   有 gate_rejected、today > next_retrain，且 models/ 下存在 mtime 晚于
-                 gate_rejected.at 的 lgb_model_v3_retrain_*.txt
+  CHAIN_BROKEN   有门禁拒绝记录、today > next_retrain，且 models/ 下存在 mtime 晚于
+                 该拒绝时刻的 lgb_model_v3_retrain_*.txt
                  -> FAIL：重训跑了、候选产出了，但没走到门禁/promote，链路在门禁前中断。
-  NO_PROMOTE     无 gate_rejected，或候选全部早于 gate_rejected.at
+  NO_PROMOTE     无门禁拒绝记录，或候选全部早于拒绝时刻
                  -> FAIL：距上次 promote 已 N 天且无新候选产出。
+
+数据源优先级（T-20261203-003）：
+  1. data/schedules/gate_history.jsonl 的最后一条 V1.3 链记录（layer ∈ strategy/model/v13/promote）
+     —— 只追加，git reset 抹不掉。G2 链记录（layer=g2）不参与 V1.3 判定。
+  2. 退回 binding 的 gate_rejected，措辞加「可能被 git 回滚过，请比对 retrain_*.log」。
 
 绑定记录 data/model_panel_binding.json 由 promote_model.py 每次提升正式模型时写入：
   {formal_model, model_mtime, model_trees, panel_file,
@@ -48,10 +60,23 @@ PROD_MODEL = DC.model_file("_v3")
 PANEL = os.path.join(DATA, "feature_panel_v3.parquet")
 MODEL_DIR = DC.MODEL_DIR
 
+#: 追加式门禁历史（T-20261203-003）。`data/schedules/` 已被 .gitignore 覆盖。
+GATE_HISTORY = os.path.join(DATA, "schedules", "gate_history.jsonl")
+
 # 绑定键：新键优先，旧键过渡期兼容（2026-12-03）
 PANEL_DATE_KEY = "panel_date_at_promote"
 PANEL_DATE_LEGACY_KEY = "panel_max_date"
 RETRAIN_GLOB_PREFIX = "lgb_model_v3_retrain_"
+
+# V1.3 链的门禁层；G2 属独立链，不得混入（否则 G2 promote 会掩盖 V1.3 链断）
+V13_LAYERS = ("strategy", "model", "v13", "promote")
+
+# 退回 binding 时的措辞提醒（T-20261203-003）
+GIT_ROLLBACK_CAVEAT = (
+    "（注意：本结论读的是 model_panel_binding.json 的 gate_rejected 字段，该字段为原地覆盖写，"
+    "且该文件历史上曾被 git 跟踪、可能被 git 回滚过 —— 请比对 data/schedules/retrain_*.log "
+    "交叉验证真实发生过哪些门禁拒绝）"
+)
 
 # 三态
 STATE_CONSISTENT = "CONSISTENT"
@@ -71,10 +96,11 @@ def count_trees(path):
     return n
 
 
-def panel_max_date():
-    if not os.path.exists(PANEL):
+def panel_max_date(panel_path=None):
+    path = panel_path or PANEL
+    if not os.path.exists(path):
         return None
-    df = pd.read_parquet(PANEL, columns=["trade_date"])
+    df = pd.read_parquet(path, columns=["trade_date"])
     return pd.to_datetime(df["trade_date"]).max().date()
 
 
@@ -128,14 +154,103 @@ def parse_gate_rejected_at(gr):
     return None
 
 
-def classify_gate_state(b, today, candidates, gap, bind_panel):
+# ---------------------------------------------------------------------------
+# 追加式门禁历史（T-20261203-003）
+# ---------------------------------------------------------------------------
+def read_gate_history(path=None):
+    """读 gate_history.jsonl，返回可解析记录列表（最早在前）。坏行静默跳过。"""
+    target = path or GATE_HISTORY
+    if not os.path.exists(target):
+        return []
+    out = []
+    try:
+        with open(target, "r", encoding="utf-8", errors="replace") as f:
+            for raw in f:
+                raw = raw.strip()
+                if not raw:
+                    continue
+                try:
+                    rec = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict) and parse_gate_rejected_at(rec) is not None:
+                    out.append(rec)
+    except OSError:
+        return []
+    return out
+
+
+def is_v13_layer(rec):
+    return str(rec.get("layer") or "").lower() in V13_LAYERS
+
+
+def history_to_gate(records):
+    """把 jsonl 最后一条 V1.3 记录转成 classify_gate_state 认识的 gate 字典。
+
+    返回 (gate_dict|None, source_note)。
+    - 无记录 → (None, "")：调用方退回 binding 的 gate_rejected。
+    - 最后一条是 gate_rejected → 转成 {at, layer, candidate, reason, next_retrain, event, source}
+    - 最后一条是 promote → 返回带 event="promote" 的字典（**不是 None**），
+      表示「最近一次 V1.3 事件是成功 promote」——此时绝不能再拿 binding 里可能
+      已被 git 回滚的旧 gate_rejected 说事，也不该报链断。
+    """
+    if not records:
+        return None, ""
+    last = None
+    for rec in reversed(records):
+        if is_v13_layer(rec):
+            last = rec
+            break
+    if last is None:
+        # 只有 G2 链记录：对 V1.3 判定无信息，等同无历史
+        return None, ""
+
+    ev = str(last.get("event") or "")
+    note = "（来源 data/schedules/gate_history.jsonl，追加式历史，不受 git 回滚影响）"
+    if ev == "promote":
+        return {"event": "promote", "at": last.get("at"),
+                "layer": last.get("layer"), "candidate": last.get("candidate"),
+                "source": "gate_history.jsonl"}, note
+
+    return {
+        "event": ev or "gate_rejected",
+        "at": last.get("at"),
+        "layer": last.get("layer"),
+        "candidate": last.get("candidate"),
+        "reason": last.get("reason"),
+        "next_retrain": last.get("next_retrain"),
+        "source": "gate_history.jsonl",
+    }, note
+
+
+def classify_gate_state(b, today, candidates, gap, bind_panel, gate=None, source_note=""):
     """门禁/链状态三态判定。返回 (state, message)。
 
     candidates: list_retrain_candidates() 的结果。
+    gate: 来自 gate_history.jsonl 的门禁记录。
+          - None  → 无历史，退回 b['gate_rejected']（措辞带 git 回滚提醒）
+          - {"event": "promote", ...} → 最近一次 V1.3 事件是 promote 成功，无待处理拒绝
+          - 其它 → 当作 gate_rejected 使用
+    source_note: 数据来源说明，会拼进文案。
     注意 gap 只用于文案说明「面板向前推进了多少天」，不单独构成 FAIL。
     """
-    gr = b.get("gate_rejected") or {}
+    from_history = gate is not None
+    caveat = "" if from_history else GIT_ROLLBACK_CAVEAT
     gap_note = "（面板自那次 promote 已向前推进 %s 天，属时间推移，不代表模型落后）" % gap
+
+    # 最近一次 V1.3 事件是 promote 成功：没有待处理的门禁拒绝
+    if from_history and str(gate.get("event") or "") == "promote":
+        days = None
+        pd_ = parse_promote_time(b)
+        if pd_ is not None:
+            days = (today - pd_).days
+        msg = ("门禁历史显示最近一次 V1.3 事件是 %s promote 成功（候选 %s），此后无新的门禁拒绝 —— "
+               "面板自那次 promote 已向前推进 %s 天%s%s"
+               % (gate.get("at", "?"), gate.get("candidate", "?"),
+                  gap, gap_note, source_note))
+        return STATE_CONSISTENT, msg
+
+    gr = gate if gate is not None else (b.get("gate_rejected") or {})
 
     if not gr:
         days = None
@@ -144,7 +259,7 @@ def classify_gate_state(b, today, candidates, gap, bind_panel):
             days = (today - pd_).days
         msg = ("距上次 promote（%s，面板 %s）已 %s 天且无新候选产出 —— 周更重训可能未运行"
                % (b.get("promote_time", "?"), bind_panel, days if days is not None else "?"))
-        return STATE_NO_PROMOTE, msg
+        return STATE_NO_PROMOTE, msg + caveat + source_note
 
     next_retrain = gr.get("next_retrain")
     rejected_at = gr.get("at", "?")
@@ -165,7 +280,7 @@ def classify_gate_state(b, today, candidates, gap, bind_panel):
             "模型有意保持面板 %s 版，等待下次周更 %s%s"
             % (rejected_at, layer, candidate, reason, bind_panel, next_retrain, gap_note)
         )
-        return STATE_DESIGNED_WAIT, msg
+        return STATE_DESIGNED_WAIT, msg + source_note
 
     # 已过期望重训日：区分「链断（有候选）」与「无候选产出」
     rej_dt = parse_gate_rejected_at(gr)
@@ -178,7 +293,7 @@ def classify_gate_state(b, today, candidates, gap, bind_panel):
             "请查 run_scheduled.ps1 周更分支日志（data/schedules/retrain_*.log）%s"
             % (rejected_at, candidate, name, mtime.strftime("%Y-%m-%d %H:%M"), len(newer), gap_note)
         )
-        return STATE_CHAIN_BROKEN, msg
+        return STATE_CHAIN_BROKEN, msg + caveat + source_note
 
     days = None
     pd_ = parse_promote_time(b)
@@ -188,31 +303,41 @@ def classify_gate_state(b, today, candidates, gap, bind_panel):
         "距上次 promote（%s，面板 %s）已 %s 天，且无晚于 %s 的新候选产出 —— 周更重训可能未运行%s"
         % (b.get("promote_time", "?"), bind_panel, days if days is not None else "?", rejected_at, gap_note)
     )
-    return STATE_NO_PROMOTE, msg
+    return STATE_NO_PROMOTE, msg + caveat + source_note
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--warn-only", action="store_true",
                     help="仅报告不一致项、不改变退出码（供周更门禁拒绝后的信息提示，避免误报为系统故障）")
+    # 只读路径覆盖（T-20261203-003）：供三态实跑取证 / 回归用，生产不传即用默认路径。
+    ap.add_argument("--binding", default=None, help="覆盖 model_panel_binding.json 路径（只读）")
+    ap.add_argument("--panel", default=None, help="覆盖 feature_panel_v3.parquet 路径（只读）")
+    ap.add_argument("--model-dir", default=None, help="覆盖 models/ 目录（只读，用于候选扫描）")
+    ap.add_argument("--history", default=None, help="覆盖 gate_history.jsonl 路径（只读）")
     args = ap.parse_args()
     issues = []
 
-    if not os.path.exists(BINDING):
+    binding_path = args.binding or BINDING
+    panel_path = args.panel or PANEL
+    model_dir = args.model_dir or MODEL_DIR
+    history_path = args.history or GATE_HISTORY
+
+    if not os.path.exists(binding_path):
         print("!! 无模型-面板绑定记录 data/model_panel_binding.json —— 从未 promote 或记录丢失，需先 promote 一次")
         sys.exit(1)
     # T-20260923-005 尾巴：run_scheduled.ps1 的 Set-Content -Encoding UTF8 写 binding 带 BOM，
     # 必须用 utf-8-sig 读（否则 JSONDecodeError: Unexpected UTF-8 BOM）。
-    b = json.load(open(BINDING, encoding="utf-8-sig"))
+    b = json.load(open(binding_path, encoding="utf-8-sig"))
 
     if not os.path.exists(PROD_MODEL):
         print(f"!! 正式模型不存在: {PROD_MODEL}")
         sys.exit(1)
-    if not os.path.exists(PANEL):
-        print(f"!! 生产面板不存在: {PANEL}")
+    if not os.path.exists(panel_path):
+        print(f"!! 生产面板不存在: {panel_path}")
         sys.exit(1)
 
-    cur_panel = panel_max_date()
+    cur_panel = panel_max_date(panel_path)
     cur_trees = count_trees(PROD_MODEL)
     cur_mtime = os.path.getmtime(PROD_MODEL)
 
@@ -233,10 +358,22 @@ def main():
         gap = (cur_panel - bind_panel).days
         if gap > GAP_WARN_DAYS:
             print("说明: 面板自那次 promote 已向前推进 %d 天（该差值随时间单调增大，本身不是故障判据）" % gap)
-            candidates = list_retrain_candidates(MODEL_DIR)
-            state, state_msg = classify_gate_state(b, datetime.date.today(), candidates, gap, bind_panel)
+            candidates = list_retrain_candidates(model_dir)
+            # T-20261203-003：优先读追加式门禁历史，退回 binding 时措辞带 git 回滚提醒
+            history = read_gate_history(history_path)
+            gate, src_note = history_to_gate(history)
+            if history:
+                print("门禁历史: %s 共 %d 条可解析记录（含 G2 链）" % (history_path, len(history)))
+            else:
+                print("门禁历史: %s 不存在或为空 —— 退回 binding 的 gate_rejected 字段" % history_path)
+            state, state_msg = classify_gate_state(
+                b, datetime.date.today(), candidates, gap, bind_panel,
+                gate=gate, source_note=src_note)
             if state == STATE_DESIGNED_WAIT:
                 pass  # WARN，下面单独输出
+            elif state == STATE_CONSISTENT:
+                # 追加式历史显示最近一次 V1.3 事件是 promote 成功：不构成 issue
+                print(state_msg)
             else:
                 issues.append(state_msg)
         elif gap < 0:
