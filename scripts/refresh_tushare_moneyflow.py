@@ -20,6 +20,7 @@ import os
 import sys
 import shutil
 import subprocess
+import time
 import importlib
 
 try:
@@ -34,6 +35,30 @@ AMOUNT_COLS = ["buy_sm_amount", "sell_sm_amount", "buy_md_amount", "sell_md_amou
                "buy_lg_amount", "sell_lg_amount", "buy_elg_amount", "sell_elg_amount",
                "net_mf_amount"]
 IDX = ["ts_code", "trade_date"]
+
+# 备份轮转（2026-12-02）：每个数据集只留最近 N 份时间戳备份，与
+# scripts/migrate_astock_full_v2.py / refresh_daily_tushare.py 同口径。
+BAK_KEEP = 3
+
+
+def _rotate_baks(d_path, new_bak, keep=BAK_KEEP):
+    """删同数据集的旧时间戳备份，只留最近 keep 份（含本次新建的）。
+
+    只删 `<file>.bak_<时间戳>` 这种本脚本自己生成的命名；命名锚点
+    （如 `moneyflow.parquet.bad_div_20260903`）一律不碰。失败只告警。
+    """
+    import re
+    d = os.path.dirname(d_path)
+    base = os.path.basename(d_path)
+    pat = re.compile("^" + re.escape(base) + r"\.bak_\d{8}_\d{6}$")
+    try:
+        olds = [n for n in os.listdir(d) if pat.match(n) and n != os.path.basename(new_bak)]
+        olds.sort()
+        for n in olds[:max(0, len(olds) - max(0, keep - 1))]:
+            os.remove(os.path.join(d, n))
+            print("[MF] 备份轮转: 删除 %s（保留最近 %d 份）" % (n, keep))
+    except Exception as e:
+        print("[MF] WARN 备份轮转失败（不影响写盘）: %r" % (e,))
 
 
 def ensure_deps():
@@ -141,8 +166,14 @@ def main():
         merged = new
     merged = merged.sort_index()
 
+    # 备份改为带时间戳命名 + 轮转（2026-12-02）：此前固定用 `PARQUET + ".bak"`
+    # 无日期后缀，每次覆盖同一份，既无法追溯、也不随时间累积。改为
+    # `<file>.bak_YYYYmmdd_HHMMSS` 后按 BAK_KEEP 只留最近 N 份，
+    # 与 scripts/migrate_astock_full_v2.py / refresh_daily_tushare.py 同口径。
     if os.path.exists(PARQUET):
-        shutil.copy(PARQUET, PARQUET + ".bak")
+        bak = PARQUET + ".bak_" + time.strftime("%Y%m%d_%H%M%S")
+        shutil.copy2(PARQUET, bak)
+        _rotate_baks(PARQUET, bak, keep=BAK_KEEP)
     merged.to_parquet(PARQUET)
     new_latest = merged.index.get_level_values("trade_date").max().date()
     print("写入 %s（%d 行，最新 %s）" % (PARQUET, len(merged), new_latest))
