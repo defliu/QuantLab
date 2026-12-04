@@ -359,6 +359,25 @@ def check_b(fix):
             "最近: %s（最近交易日 %s）" % (ensd, latest))
     else:
         log("B", "B7 ENS 候选产物", "WARN", "最近: %s" % (ensd or "无"))
+    # B8 G2 live 指针可用性（2026-12-04 补：W22 摘跟踪后缺自愈，缺失会静默回退 3 个月前旧模型）
+    # source: pointer=正常 / selfheal=已从审计基线恢复 / fallback=回退 20260825 初始模型
+    try:
+        if PROJ not in sys.path:
+            sys.path.insert(0, PROJ)
+        import data_config as _dc
+        _mp, _mt, _src = _dc.g2_live_source()
+        _model = os.path.basename(_mp or "")
+        if _src == "pointer":
+            log("B", "B8 G2 live 指针", "PASS", "运行时指针正常（model=%s）" % _model)
+        elif _src == "selfheal":
+            log("B", "B8 G2 live 指针", "WARN",
+                "指针缺失/损坏，已从审计基线自愈恢复（model=%s）" % _model)
+        else:
+            log("B", "B8 G2 live 指针", "FAIL",
+                "指针与审计基线均不可用，已回退 20260825 初始模型（model=%s）—— G2 信号可能用旧模型，需人工核查"
+                % _model)
+    except Exception as e:
+        log("B", "B8 G2 live 指针", "WARN", "无法判定（%r）" % (e,))
 
 
 # ---------------- C 调度与任务健康 ----------------
