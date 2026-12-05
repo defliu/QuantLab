@@ -35,6 +35,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -356,7 +357,19 @@ def positions_payload(date_str, models):
 
 
 def _fmt_mode(r):
-    """把 passive/dry_run/mode 拼成人读串。"""
+    """把 passive/dry_run/mode 拼成人读串。
+
+    ★ 2026-12-06（W48-B）：`expect=p19_probe` 的槽位日志里既没有 passive= 也没有
+    dry_run=（P19 探针打的是 `[P19CB]` 方言），旧实现因此只剩 `-`，人读表看不出
+    「这一行装的是探针，不是执行壳」。判据优先于被动/主动推断：探针不交易，
+    标 passive/active 反而误导。
+
+    ⚠️ 但**不能无条件按 expect 覆盖**：11-26/11-27 的历史日志里该槽位是真 G2
+    执行壳（打 `dry_run=True` + `MODE=DRY_RUN`），若一律标 `P19探针` 就把历史
+    回放改失真了（W46 的回归基准正是那两天的逐字输出）。因此顺序是：
+    「日志里读得到 dry_run/passive」→ 按日志；「一条都没有且 expect=p19_probe」
+    → 才是探针。
+    """
     parts = []
     if r.get("dry_run") is True:
         parts.append("DRY_RUN")
@@ -366,7 +379,59 @@ def _fmt_mode(r):
         parts.append("passive")
     elif r.get("passive") is False:
         parts.append("active")
+    if not parts and r.get("expect") == "p19_probe":
+        return "P19探针"
     return "/".join(parts) if parts else "-"
+
+
+def _disp_w(s):
+    """终端显示宽度（中日韩全角算 2 列）。Python 的 %-Ns 只数字符，中文会错位。"""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in s)
+
+
+_BREAK_AFTER = "，；。、）)："
+
+
+def _wrap_disp(s, width):
+    """按**显示宽度**折行，优先断在中文标点后。
+
+    role 是给人读的长句（最长 80+ 字），直接按字符数折会把「11-25」这种词劈开，
+    也会因为中文占 2 列而把表撑爆。先按标点切成小块再贪心装箱，单块超宽才硬折。
+    """
+    chunks, cur = [], ""
+    for ch in s:
+        cur += ch
+        if ch in _BREAK_AFTER:
+            chunks.append(cur)
+            cur = ""
+    if cur:
+        chunks.append(cur)
+
+    out, line, line_w = [], "", 0
+    for ck in chunks:
+        ck_w = _disp_w(ck)
+        if ck_w > width:                      # 单块超宽：硬折
+            if line:
+                out.append(line)
+                line, line_w = "", 0
+            buf = ""
+            for ch in ck:
+                w = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+                if buf and line_w + w > width:
+                    out.append(buf)
+                    buf, line_w = "", 0
+                buf += ch
+                line_w += w
+            line = buf
+            continue
+        if line and line_w + ck_w > width:
+            out.append(line)
+            line, line_w = "", 0
+        line += ck
+        line_w += ck_w
+    if line:
+        out.append(line)
+    return out or ["-"]
 
 
 POS_RE = re.compile(r"POS(?:\s+(\w+))?\s+(\d{6}\.(?:SH|SZ|BJ))\s+vol=(\d+)\s+can=(\d+)\s+cost=([\d.]+)")
@@ -439,7 +504,8 @@ def main(argv):
     print("【在跑策略清单】")
     print("  %-9s %-32s %-17s %-16s %-10s %s" % (
         "客户端", "策略", "运行TAG", "盘上TAG", "模式", "状态"))
-    for r in inventory(date_str):
+    rows = inventory(date_str)
+    for r in rows:
         tag_disp = r["running"] or "-"
         disk_disp = r["disk"] or "-"
         if r["status"] == "UNLISTED":
@@ -448,6 +514,17 @@ def main(argv):
             r["client"], r["model"], tag_disp, disk_disp, _fmt_mode(r), r["status"]))
         if r["note"]:
             print("           └ %s" % r["note"])
+    print("")
+
+    # ★ 2026-12-06（W48-C）：`MODEL_META` 的 role 此前全仓库无打印点，W44 订正的
+    #   角色文字只在源码里可见。role 最长 80 列（显示宽度），塞进 6 列表会把表撑爆，
+    #   改为表下独立小节、按 96 显示列折行（当前最长 80 + 9 缩进 = 89 列，单行不折）。
+    #   仅人读，不参与 OK/STALE 判定。
+    print("【角色口径】（MODEL_META.role，人读；不参与判定）")
+    for r in rows:
+        print("  [%s] %s" % (r["client"], r["model"]))
+        for ln in _wrap_disp(r["role"] or "-", 96):
+            print("         " + ln)
     print("")
 
     print("【逐项核对】")
