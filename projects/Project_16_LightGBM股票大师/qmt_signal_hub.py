@@ -37,6 +37,10 @@ import socket
 import sys
 import threading
 try:
+    from urllib.parse import urlparse, parse_qs
+except ImportError:                                    # pragma: no cover
+    from urlparse import urlparse, parse_qs
+try:
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 except ImportError:                                    # pragma: no cover
     BaseHTTPRequestHandler = None
@@ -44,6 +48,44 @@ except ImportError:                                    # pragma: no cover
     from BaseHTTPServer import BaseHTTPRequestHandler, HTTPServer
 
 SCHEMA = "p16.signal.v1"
+
+# ★ 2026-12-05（T-20261205-001 / W31）：追盈峰值快照。
+#   沙箱内置策略的文件写已废止（m_nPythonOpFile=1，_atomic_write_json 是空壳），
+#   峰值无处落盘 ⇒ 追盈每天从成本重置，只有当日涨过 8% 才可能触发。
+#   改由 hub 侧存储：GET/POST /peak/<key>，只做存取、不做过期判定
+#   （过期由策略侧 PEAK_STALE_HOURS=24 判，否则「回补上一交易日」会被误拒）。
+_PEAK_STORE = None          # 延迟导入，缺失时端点回 503 而不是让 hub 起不来
+
+
+def _peak_store():
+    """按文件路径加载 peak_store.py。
+
+    不能用裸 `import peak_store`：测试用 `spec_from_file_location` 加载本模块时，
+    脚本目录不在 sys.path 上，裸 import 会 ModuleNotFoundError。
+    """
+    global _PEAK_STORE
+    if _PEAK_STORE is None:
+        import importlib.util
+        here = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(here, "peak_store.py")
+        spec = importlib.util.spec_from_file_location("p16_peak_store", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _PEAK_STORE = mod
+    return _PEAK_STORE
+
+
+def _peak_base_dir(state=None):
+    """峰值快照根目录：优先 --peak-dir，否则 P16/data/schedules/peak_snapshots。
+
+    默认路径落在 `data/schedules/` 下，该目录已被 .gitignore 排除（运行态不进版本控制）。
+    """
+    a = getattr(state, "args", None) if state is not None else None
+    d = getattr(a, "peak_dir", "") if a is not None else ""
+    if d:
+        return d
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(here, "data", "schedules", "peak_snapshots")
 
 # ★ 2026-10-30：QMT 客户端只把 **58610** 放进连接白名单（python_anti_plugin_monitor 会停掉
 # 连其他回环端口的策略，日志 "illegal ip"）。所以改成「一个 hub 服务多策略，用路径区分」：
@@ -521,6 +563,68 @@ def make_handler(state):
             except Exception:
                 pass
 
+        def _peak_base(self):
+            return _peak_base_dir(state)
+
+        def _handle_peak_get(self, key):
+            """GET /peak/<key>?account_id=..&date=YYYYMMDD → 当日峰值表。
+
+            只读，不判过期：过期由策略侧 PEAK_STALE_HOURS=24 判，
+            这里判会让「回补上一交易日」被误拒。
+            """
+            q = parse_qs(urlparse(self.path).query or "")
+            account_id = (q.get("account_id") or [""])[0].strip()
+            date = (q.get("date") or [""])[0].strip()
+            if not account_id or not date:
+                self._send(400, {"ok": False, "reason": "bad_request"})
+                return
+            try:
+                ps = _peak_store()
+                snap = ps.load(self._peak_base(), account_id, date)
+            except ValueError as e:                 # BadRequest（非法 account/date）
+                self._send(400, {"ok": False, "reason": "bad_request", "detail": str(e)[:80]})
+                return
+            except Exception as e:                  # 存储不可用不能拖垮 hub
+                log("[PEAK] GET 失败 route=%s err=%s" % (key, str(e)[:120]))
+                self._send(503, {"ok": False, "reason": "store_unavailable"})
+                return
+            if snap is None:
+                self._send(200, {"ok": False, "reason": "no_data"})
+                return
+            self._send(200, {"ok": True, "date": snap["date"], "peaks": snap["peaks"]})
+
+        def _handle_peak_post(self, key):
+            """POST /peak/<key> → 合并峰值（只升不降）。"""
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length) if length > 0 else b""
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+            except Exception as e:
+                self._send(400, {"ok": False, "reason": "bad_json:%s" % str(e)[:60]})
+                return
+            if not isinstance(body, dict):
+                self._send(400, {"ok": False, "reason": "bad_request"})
+                return
+            account_id = str(body.get("account_id") or "").strip()
+            date = str(body.get("date") or "").strip()
+            peaks = body.get("peaks")
+            if not account_id or not date or not isinstance(peaks, dict):
+                self._send(400, {"ok": False, "reason": "bad_request"})
+                return
+            asof = datetime.datetime.now().strftime("%Y%m%d %H:%M:%S")
+            try:
+                ps = _peak_store()
+                stored, rejected = ps.merge(self._peak_base(), account_id, date, peaks, asof,
+                                            strategy=str(body.get("strategy") or ""))
+            except ValueError as e:
+                self._send(400, {"ok": False, "reason": "bad_request", "detail": str(e)[:80]})
+                return
+            except Exception as e:
+                log("[PEAK] POST 失败 route=%s err=%s" % (key, str(e)[:120]))
+                self._send(503, {"ok": False, "reason": "store_unavailable"})
+                return
+            self._send(200, {"ok": True, "stored": stored, "rejected": rejected})
+
         def do_GET(self):
             raw = self.path.split("?")[0].rstrip("/")
             if raw in ("/health", "/ping"):
@@ -530,6 +634,10 @@ def make_handler(state):
                     out.append({"key": k, "ok": env is not None,
                                 "plan": state.resolve_plan_path(k), "reason": reason})
                 self._send(200, {"ok": any(x["ok"] for x in out), "schema": SCHEMA, "routes": out})
+                return
+            # /peak/<key>：追盈峰值快照读取（2026-12-05）
+            if raw.startswith("/peak/"):
+                self._handle_peak_get(raw[len("/peak/"):])
                 return
             # /signal 或 /signal/<key>
             if raw in ("/signal", "/"):
@@ -552,6 +660,10 @@ def make_handler(state):
 
         def do_POST(self):
             raw = self.path.split("?")[0].rstrip("/")
+            # /peak/<key>：追盈峰值快照上报（2026-12-05）
+            if raw.startswith("/peak/"):
+                self._handle_peak_post(raw[len("/peak/"):])
+                return
             if raw == "/report":
                 key = "g2"
             elif raw.startswith("/report/"):
@@ -643,6 +755,8 @@ def main():
                     help="ENS 建仓日 JSON（data/rebalance_g2_ens/g2_ens_hold_dates.json）")
     ap.add_argument("--allow-stale-date", action="store_true",
                     help="允许发布非当天计划（仅调试；生产必须关闭）")
+    ap.add_argument("--peak-dir", default="",
+                    help="追盈峰值快照根目录（空=项目 data/schedules/peak_snapshots，已被 .gitignore 排除）")
     args = ap.parse_args()
 
     if not args.strategy:
