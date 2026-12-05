@@ -147,6 +147,10 @@ def new_pending(m, vol=1000, oid="1001", **kw):
 def reset(m):
     m._g_pending.clear()
     m._g_today_fill_count = 0
+    # W34：本文件测的是 pending 状态机本身（重报/刷新价/耗尽），不是柜台就绪判定。
+    # 置「当日已有成交」= 柜台整体可交易，让 57 走原 MAX_RETRY 路径；
+    # 「当日零成交 + 57 + deal=0」的现象判据由 tests/test_g2sc_risk_fill_confirmed_20261205.py 覆盖。
+    m._g_day_fill_count = 1
     m._g_today_abandon_count = 0
     m._g_slippage_alert_count = 0
     m._g_deal_ok = None
