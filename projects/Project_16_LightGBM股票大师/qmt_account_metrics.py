@@ -150,6 +150,19 @@ FILE_TAG_MAP = [
     ("P16_V13_RISK", "V13"),
     # ★ 2026-11-02：10-29 起真正的执行壳（主号 live）。顺序敏感——
     #   "STRATEGY_P16_G2_EXEC" 是 "STRATEGY_P16_G2_EXEC_SBX" 的子串，SBX 必须在前。
+    #
+    # ★ 2026-12-05（W44，T-20261205-006）保留此条，双口径，别删：
+    #   1) 11-26 / 11-27 的历史 FormulaOutput 里这个文件名确实是 G2 沙箱执行壳
+    #      （有 [P16SIG][EXEC] INIT / PLAN 行），删掉历史 builds/holds 就归不了类；
+    #   2) 子串顺序保护：它在 "STRATEGY_P16_G2_EXEC" 之前，_test_exec_metrics.py
+    #      的「SBX 排在 G2_EXEC 之前」断言直接钉死这个顺序。
+    #   ⚠️ 但 2026-12-01 起 D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py
+    #   装的是 P19 可转债探针（BUILD_TAG=20261201-094043，全文 [P19CB] 标签），
+    #   所以 **builds["G2XSBX"] 从那以后是 P19 的版本号，不再代表 G2 执行壳**。
+    #   该标签不在 STRATEGY_TAGS（V13/V2/G2I/ENSI）里，也不在
+    #   push_strategy_metrics_card.ACTIVE_SHELL_SHORTS（G2X/V13X/G2I）里，
+    #   故不会污染经营指标卡片；只在 log.builds / log.holds 字典里留痕。
+    #   要读沙箱当前真实在跑什么，看 G2I（= SELFCONTAINED）的 builds。
     ("STRATEGY_P16_G2_EXEC_SBX", "G2XSBX"),
     ("STRATEGY_P16_G2_EXEC", "G2X"),
     ("STRATEGY_P16_V13_EXEC", "V13X"),
