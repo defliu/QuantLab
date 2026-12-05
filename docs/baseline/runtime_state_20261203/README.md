@@ -25,12 +25,13 @@
 | `P23_chain_v13_state.json` | `projects/Project_23_每日模拟盘/state/chain_v13_state.json` | 同上（`run_key=chain`，name=`v13`） |
 | `P23_g2_state.json` | `projects/Project_23_每日模拟盘/state/g2_state.json` | 同上（旧链，无 `run_key` 前缀；2026-11-05 起冻结为历史基线） |
 | `P23_v13_state.json` | `projects/Project_23_每日模拟盘/state/v13_state.json` | 同上（旧链，同上） |
+| `P16_qmt_trade_log.csv` | `projects/Project_16_LightGBM股票大师/data/qmt_trade_log.csv` | `qmt_signal_hub.py::append_ledger()`（执行壳 `/report/v13` 成交回写，读全量字节 → tmp + `os.replace`，写前 `copy2` 出 `.bak_hub_<date>` 且存在则不覆盖）；`qmt_config.py:134 append_trade_rows()`（外部腿追加，miniQMT 停用后不再触发）。**只增不删的审计凭据。** |
 
 `paper/engine.py:44` 决定文件名：`base = ("%s_%s" % (run_key, name)) if run_key else name`，`state_path = os.path.join(STATE_DIR, "%s_state.json" % base)`。
 
 ## 采集方式与校验
 
-逐字节复制（`Copy-Item`，非文本转换），7 个文件 sha256 与源文件逐一比对全部 MATCH：
+逐字节复制（`Copy-Item`，非文本转换），8 个文件 sha256 与源文件逐一比对全部 MATCH：
 
 | 文件 | 字节 | sha256（前 16 位） | 比对 |
 |---|---|---|---|
@@ -41,6 +42,15 @@
 | `P23_chain_v13_state.json` | 1068 | `8B63AF88DCB211DD` | MATCH |
 | `P23_g2_state.json` | 727 | `DF5D4E160FA0AAEA` | MATCH |
 | `P23_v13_state.json` | 1054 | `076178DC09A8A378` | MATCH |
+| `P16_qmt_trade_log.csv` | 15540 | `B1825D008961C8E6` | MATCH（2026-12-05 补账后重新采集，见下） |
+
+### 2026-12-05 追加：账本快照
+
+`P16_qmt_trade_log.csv` 于 **2026-12-05 16:44** 追加采集（T-20261205-002 / Work W33），与其余 7 个文件不同批。
+
+原因：账本在 2026-12-02 18:07:59 那次 `git reset --hard` 里被从 195 行回滚到 145 行，丢了 2026-11-09 ~ 2026-12-01 共 50 笔真实成交。2026-12-05 经 YG 批准，以 `qmt_trade_log.csv.bak_hub_20261201`（194 行完整态）为基底，并入当前文件独有的 2026-12-03 那 7 行，再补回 2026-12-01 11:12:11 的 1 笔（`301129.SZ SELL 700@18.93`），恢复为 **202 行**（201 条数据 + 表头），SHA256 `B1825D008961C8E636BAD63C49BCA831F3655E3F203B39C39A12CC96E283D4A6`，随后与其余 7 个文件一样被 `git rm --cached` 摘出跟踪。
+
+因此本文件记录的是**补账完成后**的状态，不是 2026-12-03 13:50 的原始残缺态（后者留在 `D:\QuantLab_bak\qmt_trade_log_pre_restore_20261205_155854\qmt_trade_log.csv.current`，SHA256 `BEA63B530DCC2934B0BBE574683259246CE75F24426B8203086082F9C956E69E`，152 行）。
 
 注意：源文件在磁盘上是 CRLF（`core.autocrlf=true`），快照是同一份磁盘字节，因此快照同样是 CRLF。与 git blob 内的 LF 版本字节数不同是正常的，内容等价。
 
