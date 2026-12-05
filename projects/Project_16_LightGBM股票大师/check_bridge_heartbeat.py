@@ -54,11 +54,20 @@ HUB_PORT = 58610             # 白名单内唯一可用的回环端口（改前�
 MODEL_RE = re.compile(r"\\python\\([A-Za-z0-9_]+)\.py_\d+")
 
 # 逻辑名 -> (客户端目录, 模型名, hub 路由 key, 计划目录, 计划文件名模板)
+#
+# ★ 2026-12-05（W44，T-20261205-006）移除 "G2-sbx" 槽位。
+#   原槽位登记的是 (D:\QMT交易端模拟, STRATEGY_P16_G2_EXEC_SBX, g2sbx, ...\sbx, ...)，
+#   即「沙箱外部腿执行壳」。该壳已于 2026-11-25 被自闭环信号版顶替，且
+#   D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py 自 2026-12-01 起装的是
+#   P19 可转债探针（BUILD_TAG=20261201-094043，全文 [P19CB] 标签）。
+#   check_shell() 的判据是 [P16SIG][EXEC] 方言 + 计划文件闸，喂给它自闭环壳只会
+#   产出「永远无 INIT + 永远计划未生成」的结构性假警，故整条移出而非改模型名。
+#   沙箱壳的存活改由下方 SELF_CONTAINED["G2I-sbx"] 的 HEART 巡检覆盖（它能证明
+#   客户端活着、内置风控在跑）；hub 的 g2sbx 路由仍由 /report/g2sbx 成交回报使用，
+#   路由是否注册由 main() 打印的 [HUB] 路由=... 一行体现。
 SHELLS = {
     "G2-main": (r"D:\国金QMT交易端模拟", "STRATEGY_P16_G2_EXEC", "g2",
                 os.path.join(PROJ, "data", "rebalance_g2"), "rebalance_g2_%s.plan.json"),
-    "G2-sbx": (r"D:\QMT交易端模拟", "STRATEGY_P16_G2_EXEC_SBX", "g2sbx",
-               os.path.join(PROJ, "data", "rebalance_g2", "sbx"), "rebalance_g2_%s.json"),
     "V13-main": (r"D:\国金QMT交易端模拟", "STRATEGY_P16_V13_EXEC", "v13",
                  os.path.join(PROJ, "data", "rebalance_v13"), "rebalance_v13_%s.plan.json"),
 }
@@ -69,6 +78,13 @@ SHELLS = {
 # 是当前唯一能反映「内置风控是否还活着」的数据源；EXEC 壳（外部腿）没有这条输出。
 #
 # 逻辑名 -> (客户端目录, 模型名, HEART 标签)
+#
+# ★ 2026-12-05（W44）：SHELLS 移除 "G2-sbx" 后，hub 的 g2sbx 路由不再由 check_shell
+#   做存活判定。该路由现在的唯一用途是承接自闭环壳的 POST /report/g2sbx（沙箱账本
+#   落盘 + 回补建仓日），不参与信号分发；它是否注册由 main() 打印的
+#   [HUB] <port> 路由={...} 一行体现（缺 g2sbx 会在该行直接看出来）。
+#   /report 失败本身由壳自己打 [P16G2I][REPORT] fills=N -> {"ok": false, ...} 并下轮
+#   重试，属「有日志可查但本脚本不判」的范围，补判需另开任务（W44 只收登记表漂移）。
 SELF_CONTAINED = {
     "G2I-sbx": (r"D:\QMT交易端模拟", "STRATEGY_P16_G2_SELFCONTAINED", "P16G2I"),
 }

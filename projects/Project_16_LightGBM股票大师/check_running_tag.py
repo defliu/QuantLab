@@ -55,6 +55,9 @@ TARGETS = [
     ("STRATEGY_P16_G2_EXEC", r"D:\国金QMT交易端模拟"),
     ("STRATEGY_P16_V13_EXEC", r"D:\国金QMT交易端模拟"),
     ("STRATEGY_P16_G2_SELFCONTAINED", r"D:\QMT交易端模拟"),
+    # ★ 2026-12-05（W44）：保留此条，双口径。理由见 MODEL_META 里同名的长注释：
+    #   历史日志（11-26/11-27）里它是真的 G2 执行壳；12-01 起盘上换成 P19 探针。
+    #   删掉会让历史回放丢模型，也会打红 _test_running_tag.py 的 T11。
     ("STRATEGY_P16_G2_EXEC_SBX", r"D:\QMT交易端模拟"),
 ]
 
@@ -66,7 +69,19 @@ MODEL_META = {
     #   不是 67014907（那是主号）。此前此处写错，导致凡按本表展示账号的地方
     #   （含盘后报告持仓分组）把主号与沙箱并成同一账号。仅人读元数据，不参与判定。
     "STRATEGY_P16_G2_SELFCONTAINED": ("沙箱", "70180771", "G2 全内置信号版（被动）", "passive"),
-    "STRATEGY_P16_G2_EXEC_SBX": ("沙箱", "70180771", "G2 执行壳灰度（DRY_RUN）", "dry_run"),
+    # ★ 2026-12-05（W44，T-20261205-006）角色订正。原写「G2 执行壳灰度（DRY_RUN）」已失真：
+    #   - 2026-11-25 起沙箱外部腿执行壳被自闭环信号版顶替（见 SELF_CONTAINED 槽位与
+    #     scripts\qmt_signal_hub.ps1 的 /report/g2sbx 说明）；
+    #   - 2026-12-01 起 D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py 装的是
+    #     **P19 可转债探针**（BUILD_TAG=20261201-094043，全文 [P19CB] 标签，W29 已查明）。
+    #   该条目仍留在 TARGETS 里，是因为（a）11-26/11-27 的历史日志里这个模型名确实是
+    #   G2 执行壳（有 [P16SIG][EXEC] INIT/PLAN），删了会让历史回放丢模型；
+    #   （b）_test_running_tag.py 的 T11 断言它必须在 TARGETS 内以防漏检。
+    #   ⚠️ 因此它的 status=OK 只代表「盘上 TAG == 日志 TAG」，**不代表 G2 沙箱执行壳在跑**。
+    #   要看沙箱真实在跑什么，读同表上一行 STRATEGY_P16_G2_SELFCONTAINED。
+    "STRATEGY_P16_G2_EXEC_SBX": ("沙箱", "70180771",
+                                 "历史槽位：2026-12-01 起该文件名装 P19 可转债探针（G2 沙箱执行壳已于 11-25 停用）",
+                                 "p19_probe"),
 }
 
 # 已拍板不纳入管理 / 待撤下的模型：反向扫描时跳过，不报 UNLISTED。
