@@ -192,6 +192,18 @@ def main():
     st_codes = sorted(set(st_row[st_row["is_st"].astype(float) == 1]["ts_code"]))
     print("[snap] ST codes=%d" % len(st_codes))
 
+    # ---- 2026-12-05 体积瘦身（T-20261205-004，A1）：主数组剔除「当前 ST 且已在过滤帧」的票 ----
+    # 零行为影响依据：运行时 build_from_qmt -> filter_universe 先按 enabled_codes(=本主数组)
+    # isin、再按 st_codes 剔除（vendor/g2_features_qmt.py:376-385），且横截面特征
+    # (turnover_rank/rel_mom_20 median/industry_mom20) 在过滤后的行集上计算（同文件 :243-245）。
+    # 因此这些票本来就在 st 剔除步骤被丢掉，从主数组移除后行集与横截面完全不变。
+    # ST 尾块（_g_st_codes）仍保留全量名单，_st_guard 对买入侧的 ST 拦截不受影响。
+    _st_set = set(st_codes)
+    _n_codes_before = len(codes)
+    codes = [c for c in codes if c not in _st_set]
+    print("[snap] 主数组剔 ST 重叠: %d -> %d（剔 %d 只；ST 尾块仍保留 %d 只）" % (
+        _n_codes_before, len(codes), _n_codes_before - len(codes), len(st_codes)))
+
     # ---- 逐字段最后有效值（H2 规则），仅过滤帧 ----
     sub = df[df["ts_code"].isin(codes)].sort_values("trade_date")
     cols = ["pe_ttm", "pb", "dv_ttm", "adj_factor"]
