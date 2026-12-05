@@ -18,6 +18,11 @@
   4. 柜台为空
   5. 两者都有但不一致（含「柜台有账本无」的反方向漏记）
 另加：开关一键退回纯账本口径、柜台读不到时 fail-safe 保留原样（查不到 ≠ 空仓）。
+
+2026-12-05（T-20261205-003 / W35）补：柜台侧**口径**修正。原实现读 `accounts`（账号级，
+G2 + V1.3 之和），把 G2 的 301120.SZ / 603045.SH / 603681.SH 误报成「V13 漏记」。
+现按优先级取：① `accounts − 其他策略账本(as-of)`（柜台真值且策略级）→ ② `strategies`
+（账本回放，兜底）→ ③ `accounts` 原样（旧口径）。新增 7 例覆盖相减/截断/降级。
 """
 import importlib.util
 import sys
@@ -310,7 +315,7 @@ def test_counter_stale_archive_treated_as_missing(rd, monkeypatch, tmp_path):
 
 
 def test_counter_fresh_archive_read_ok(rd, monkeypatch, tmp_path):
-    """新鲜存档（当日）→ 正常读出，且 can 原样保留。"""
+    """新鲜存档（当日）→ 正常读出，且 can 原样保留；source 必须标出取的是哪一档。"""
     real = tmp_path / "real"
     real.mkdir()
     (real / "positions_qmt_20261204.json").write_text(
@@ -319,8 +324,169 @@ def test_counter_fresh_archive_read_ok(rd, monkeypatch, tmp_path):
         encoding="utf-8")
     monkeypatch.setattr(rd.C, "TRADE_LOG", str(tmp_path / "qmt_trade_log.csv"))
     monkeypatch.setattr(rd, "COUNTER_CLIENT", r"D:\国金QMT交易端模拟")
+    monkeypatch.setattr(rd, "COUNTER_OTHER_LEDGERS", [("G2", _write_g2(tmp_path, []))])
     rd._COUNTER_CACHE.clear()
     pos, meta = rd._counter_positions(TODAY)
-    assert meta["found"] is True and meta["source"] == "positions_qmt_archive"
+    assert meta["found"] is True
+    assert meta["source"] == "positions_qmt_archive:accounts-minus-other"
     assert pos["600487.SH"]["vol"] == 300
     assert pos["600487.SH"]["can"] == 0, "当日快照的 T+1 锁定必须保留"
+
+
+# ================================================================ W35 柜台口径（三态）
+def _write_g2(tmp_path, rows, name="g2_trade_log.csv"):
+    """写一份 G2 账本（列序与 D:/QMT_POOL/g2_bridge/g2_trade_log.csv 一致）。
+
+    rows: [(time, code, side, vol, price), ...]
+    """
+    p = tmp_path / name
+    lines = ["time,account_id,code,side,vol,price,order_id,remark,reason"]
+    for t, c, s, v, px in rows:
+        lines.append("%s,%s,%s,%s,%s,%s,,exec:test,exec_shell" % (t, ACCOUNT, c, s, v, px))
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return str(p)
+
+
+def _archive(tmp_path, positions, ts="2026-12-04 14:30:00",
+             strategies=None, date_s="20261204"):
+    """写一份持仓存档（accounts 恒为对象形态；strategies 可选，值为裸数字）。"""
+    import json
+    real = tmp_path / "real"
+    real.mkdir(exist_ok=True)
+    payload = {
+        "date": date_s,
+        "generated_at": ts,
+        "source": "exec_shell POS self-report（FormulaOutput）",
+        "found": True,
+        "models": {},
+        "accounts": {r"D:\国金QMT交易端模拟": {
+            "account": ACCOUNT, "label": "主号", "ts": ts, "n": len(positions),
+            "positions": {c: {"vol": int(v[0]), "can": int(v[1]), "cost": float(v[2])}
+                          for c, v in positions.items()}}},
+    }
+    if strategies is not None:
+        payload["strategies"] = strategies
+    p = real / ("positions_qmt_%s.json" % date_s)
+    p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return p
+
+
+@pytest.fixture
+def sandbox(rd, monkeypatch, tmp_path):
+    """把存档目录 / 客户端路径 / G2 账本全部指到临时目录（不碰生产）。"""
+    monkeypatch.setattr(rd.C, "TRADE_LOG", str(tmp_path / "qmt_trade_log.csv"))
+    monkeypatch.setattr(rd, "COUNTER_CLIENT", r"D:\国金QMT交易端模拟")
+    rd._COUNTER_CACHE.clear()
+
+    def _apply(positions, g2_rows=None, strategies=None, ts="2026-12-04 14:30:00",
+               g2_path=None, date_s="20261204"):
+        _archive(tmp_path, positions, ts=ts, strategies=strategies, date_s=date_s)
+        if g2_path is None:
+            g2_path = _write_g2(tmp_path, g2_rows or [])
+        monkeypatch.setattr(rd, "COUNTER_OTHER_LEDGERS", [("G2", g2_path)])
+        rd._COUNTER_CACHE.clear()
+        return rd._counter_positions(TODAY)
+    return _apply
+
+
+def test_shared_code_subtracted_by_volume(rd, sandbox):
+    """两策略同持一只票 → **按代码减量**，不是按票整只剔除。
+
+    账号级 000657.SZ 800 = V13 400 + G2 400；减掉 G2 后本策略应为 400。
+    """
+    pos, meta = sandbox(
+        {"000657.SZ": (800, 800, 39.33)},
+        g2_rows=[("2026-12-03 09:50:10", "000657.SZ", "BUY", 400, 39.5)])
+    assert meta["source"] == "positions_qmt_archive:accounts-minus-other"
+    assert pos["000657.SZ"]["vol"] == 400, "同票必须减量而不是整只剔除"
+    assert pos["000657.SZ"]["can"] == 400
+
+
+def test_g2_fully_sold_same_day_leaves_v13_leg(rd, sandbox):
+    """G2 当日先买后卖（净 0）→ 不得把 V13 同票的腿减掉。
+
+    反例：按票剔除会把 603045.SH 误删；按净持仓减量才是对的。
+    """
+    pos, meta = sandbox(
+        {"603045.SH": (1000, 1000, 30.46)},
+        g2_rows=[("2026-12-04 09:50:11", "603045.SH", "BUY", 1000, 30.41),
+                 ("2026-12-04 13:40:35", "603045.SH", "SELL", 1000, 28.33)])
+    assert meta["source"] == "positions_qmt_archive:accounts-minus-other"
+    assert pos["603045.SH"]["vol"] == 1000, "G2 净持仓为 0，不该减掉本策略的腿"
+
+
+def test_g2_overweight_removes_code(rd, sandbox):
+    """G2 持仓 ≥ 账号级 → 减到 0 或负，该票不出现在本策略口径里。"""
+    pos, meta = sandbox(
+        {"603681.SH": (2400, 2400, 13.24)},
+        g2_rows=[("2026-12-01 09:50:11", "603681.SH", "BUY", 2400, 13.24)])
+    assert meta["source"] == "positions_qmt_archive:accounts-minus-other"
+    assert "603681.SH" not in pos
+
+
+def test_asof_cutoff_excludes_trades_after_snapshot(rd, sandbox):
+    """as-of 截断严格按快照时刻：14:30 快照不得把 15:30 的 G2 成交算进来。
+
+    若按「当日 23:59:59」截断，G2 那笔 400 会被减掉，V13 的 400 凭空消失。
+    """
+    pos, meta = sandbox(
+        {"600487.SH": (700, 700, 43.19)},
+        g2_rows=[("2026-12-04 15:30:00", "600487.SH", "BUY", 400, 43.5)],
+        ts="2026-12-04 14:30:00")
+    assert pos["600487.SH"]["vol"] == 700, "快照之后的成交不得参与相减"
+
+
+def test_asof_cutoff_includes_trades_before_snapshot(rd, sandbox):
+    """快照时刻之前的 G2 成交必须参与相减（对照组，防止把截断写成永不过滤）。"""
+    pos, meta = sandbox(
+        {"600487.SH": (700, 700, 43.19)},
+        g2_rows=[("2026-12-04 10:00:00", "600487.SH", "BUY", 400, 43.5)],
+        ts="2026-12-04 14:30:00")
+    assert pos["600487.SH"]["vol"] == 300
+
+
+def test_g2_ledger_missing_falls_back_to_strategies(rd, sandbox, capsys):
+    """G2 账本不可读 → 走第 2 档 strategies（账本回放）并打 WARN，不静默降级。"""
+    pos, meta = sandbox(
+        {"000657.SZ": (800, 800, 39.33)},
+        strategies={"V1.3": {"ledger": "x", "ok": True,
+                             "positions": {"000657.SZ": 400}},
+                    "G2": {"ledger": "y", "ok": True, "positions": {}}},
+        g2_path=str(rd.__dict__.get("_NOPE", "") or "Z:/definitely/not/here.csv"))
+    assert meta["source"] == "positions_qmt_archive:strategies"
+    assert pos["000657.SZ"]["vol"] == 400
+    text = capsys.readouterr().out
+    assert "WARN][柜台] 账号级不可用 → 退回账本级 strategies.V1.3" in text
+    assert "账本残缺/被回滚时会引入幽灵腿" in text
+
+
+def test_strategies_bare_numbers_parsed(rd, sandbox):
+    """`strategies` 下是**裸数字**（`{"603045.SH": 1000}`），不是 {vol,can,cost} 对象。"""
+    pos, meta = sandbox(
+        {"999999.SZ": (1, 1, 1.0)},
+        strategies={"V1.3": {"positions": {"603045.SH": 1000, "301120.SZ": "2900"}}},
+        g2_path="Z:/definitely/not/here.csv")
+    assert meta["source"] == "positions_qmt_archive:strategies"
+    assert pos["603045.SH"] == {"vol": 1000, "can": 1000, "cost": 0.0}
+    assert pos["301120.SZ"]["vol"] == 2900, "字符串形态也要能解析"
+
+
+def test_no_accounts_falls_through_to_pos_log(rd, sandbox, monkeypatch):
+    """存档连 accounts 都没有 → 返回空 source，交给 FormulaOutput 兜底。"""
+    pos, meta = sandbox({"600487.SH": (300, 300, 43.19)})
+    # 直接验证：accounts 缺失时 _counter_pos_from_payload 返回空 source
+    p2, src2, _note = rd._counter_pos_from_payload({"accounts": {}}, TODAY, TODAY, "")
+    assert (p2, src2) == ({}, "")
+
+
+def test_ledger_net_holdings_none_when_missing(rd, tmp_path):
+    """账本读不到必须返回 None（不是 {}）—— 「不可用」与「空仓」不能混淆。"""
+    assert rd._ledger_net_holdings(str(tmp_path / "nope.csv"), TODAY) is None
+
+
+def test_ledger_net_holdings_truncates_by_ts(rd, tmp_path):
+    """`_ledger_net_holdings` 按时刻截断：cut 之后的成交不计入。"""
+    p = _write_g2(tmp_path, [("2026-12-04 10:00:00", "600487.SH", "BUY", 400, 43.5),
+                             ("2026-12-04 15:00:00", "600487.SH", "SELL", 400, 44.0)])
+    assert rd._ledger_net_holdings(p, TODAY, "2026-12-04 14:30:00") == {"600487.SH": 400}
+    assert rd._ledger_net_holdings(p, TODAY, "2026-12-04 15:30:00") == {}
