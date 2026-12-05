@@ -404,22 +404,27 @@ def main():
     problems = []
     _to_seen = set()   # 同客户端两壳共用日志，超时按客户端去重
     for name, plan_path, log_dir, route_key, model, dry in M.SHELLS:
+        _dialect = M.SHELL_DIALECT.get(model, "p16sig")
         plan = M._load_plan(plan_path)
         # 只统计到 15:10 为止：hub 15:10 定时停，之后执行壳的 fetch 失败/窗口外 SKIP
         # 是设计行为，不该算进当日故障口径。
         # ★ `_scan_log` 已按归属态给**每条事件**配上真实时间戳（续行继承首行），
         #   所以这里的 `e[2][11:16]` 就是 HH:MM。旧实现对续行切 `line[:19]` 得到
         #   `[P16SIG][EXEC] FILL`，`[11:16]` 取到 `EC] F`，字符串比较恒 False ⇒ 续行全丢。
-        _evts = [e for e in M._scan_log(log_dir, model) if e[2][11:16] <= "15:10"]
+        _evts = [e for e in M._scan_log(log_dir, model, _dialect) if e[2][11:16] <= "15:10"]
         # ★ 2026-12-01：计划落盘前的 `REJECT fetch ... 404` 是执行壳设计内等待
         #   （hub 尚无当日计划 → 404），不是故障。单独计「计划前等待」，
         #   只有落盘后仍取不到信号才叫「取信号失败」。
         _cut = _plan_mtime(plan_path)
         _pre_wait, _sig_fail, _evts = _split_reject(_evts, _cut)
-        tag, orders, fills, counts, foreign = M._summarize_events(_evts)
+        tag, orders, fills, counts, foreign = M._summarize_events(_evts, _dialect)
+        # 自闭环壳（`[P16G2I]`）：腿数来自 SIG-PLAN，INIT 与 BUILD 是两条独立事件
+        _sig_orders = counts.get("_SIG_ORDERS")
+        _init_ok = bool(tag) or bool(counts.get("_INIT_SEEN"))
         _wait_txt = (" ｜ 计划前等待 %d" % _pre_wait) if _pre_wait else ""
         lines.append("【%s】%s计划 %s ｜ %s%s ｜ 成交 %d 腿 ｜ 窗口外SKIP %d / TRIM %d / 取信号失败 %d%s%s%s" % (
-            name, ("INIT %s " % tag) if tag else "**无 INIT** ", M._fmt_plan(plan),
+            name, ("INIT %s " % tag) if tag else ("INIT " if _init_ok else "**无 INIT** "),
+            M._fmt_plan(plan, _sig_orders),
             "DRY " if dry else "", M._fmt_orders(counts, len(orders)), len(fills),
             counts.get("SKIP", 0), counts.get("TRIM", 0), _sig_fail, _wait_txt,
             (" ｜ 他人成交留痕 %d 条" % foreign) if foreign else "",
@@ -454,8 +459,12 @@ def main():
             problems.append("%s 计划文件缺失" % name)
         elif not dry:
             problems.append("%s 计划为 0 腿（文件存在但 orders 为空）" % name)
-        if not tag:
-            problems.append("%s 无 INIT（策略未启动/未加载）" % name)
+        if not _init_ok:
+            _hint = M._artifact_hint(log_dir, model, M.SHELL_PREFIX.get(model, "[P16SIG][EXEC]"))
+            if _hint:
+                problems.append("%s %s" % (name, _hint))
+            else:
+                problems.append("%s 无 INIT（策略未启动/未加载）" % name)
         lines.append("")
 
     lines.append("【对账】")
