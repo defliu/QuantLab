@@ -61,6 +61,10 @@ ALL_REMARKS = ORDER_REMARK_ALL + EXTERNAL_REMARK_ALL
 # pending 超时与重试（买卖统一：300秒/3次，防「30秒即放弃永不补单」）
 PENDING_TIMEOUT = 300
 MAX_RETRY = 3
+REJECT_BACKOFF_SECONDS = (60, 120, 180, 300)   # W34:用完取末档,直到窗口结束
+RISK_MAX_ATTEMPTS = 5   # 同 code 同规则当日最多尝试(含柜台拒绝),防无限重打
+COUNTER_PROBE_INTERVAL = 30.0   # 探测节流秒;只查 account,禁 passorder 试单
+RISK_WINDOW_END_HM = "14:57"    # 风控窗口终点
 
 # 订单状态码（对齐 QMT撤单重委托方案调研.md 标准表）：
 # 活跃={48未报,49待报,50已报,51已报待撤,52部成待撤,55部成}；终态={53部撤,54已撤,56全成,57废单}
@@ -91,6 +95,13 @@ G2_CODES = ()
 # 快照缺失/过期的票运行中以当日 high 重锚（偏保守，方案 §5.6）。
 PEAK_SNAPSHOT = {}
 PEAK_SNAPSHOT_DATE = "20261015"
+# ★ 2026-12-05 W30：PEAK 跨日化契约（hub /peak/g2sbx）。
+# ★ T-20260928-002 边界：这些峰值只用于追盈 trailing，不得用于止损的跨日追认；
+#   止损永远只认当日成本锚，禁止拿历史峰值反推「曾经该止损」。
+PEAK_POST_HM = "14:57"
+PEAK_HTTP_PATH = "/peak/g2sbx"
+# T+1 补报：上报失败的日子留在内存里，次日重试仍按原交易日 date 上报；最多保留 5 天防无限堆积。
+PEAK_PENDING_MAX_DAYS = 5
 
 # 反查参数
 LOOKUP_RETRIES = 6
@@ -118,6 +129,7 @@ _g_last_bind_try = 0.0   # 被动模式延迟绑定白名单的上次尝试时�
 _g_today = ""
 _g_today_order_count = 0
 _g_today_fill_count = 0
+_g_day_fill_count = 0   # W34
 _g_today_abandon_count = 0
 _g_today_risk_count = 0
 _g_positions = {}
@@ -130,6 +142,12 @@ _g_whitelist = set()       # 自闭环白名单（G2_CODES 归一化，init 填�
 _g_peak_snap = {}          # L3 追盈峰值快照（PEAK_SNAPSHOT 归一化）
 _g_last_heart_ts = 0.0      # print 心跳节流（60秒，tick 级 handlebar 全量打印会刷爆日志）
 _g_report_pending = []      # 成交回报队列（POST hub /report/g2sbx，失败下轮重试）
+_g_risk_attempts = {}       # 当日风控尝试计数 {code|rule: n}，防柜台持续拒绝时无限重打（W30）
+_g_counter_ready = True     # 柜台交易是否就绪（-61/120141 置 False，轻量 account 查询探测解除）
+_g_counter_probe_ts = 0.0   # 上次柜台就绪探测时刻（COUNTER_PROBE_INTERVAL 节流）
+_g_peak_posted_date = ""    # 当日峰值已 POST 上报标记（同日去重，W30 PEAK 跨日化）
+_g_peak_fail_noted = set()  # 已告警过的峰值上报失败日期（hub 15:10-次日09:15 不在，每天只告警一次防刷屏）
+_g_peak_pending = {}        # 未上报成功的峰值 {date: {code: peak}}，跨日保留做 T+1 补报（内存态，重启即丢）
 
 # deal 明细接口三态可用性 + 当日滑点/跳空告警计数（2026-10-02 第3项）
 _g_deal_ok = None          # None=尚未探测 / True=可用 / False=永久不可用
@@ -746,6 +764,169 @@ def _post_fills(fills):
         return str(e)[:120]
 
 
+def _peak_url():
+    """hub PEAK 端点：SIGNAL_REPORT_URL 形如 http://127.0.0.1:58610/report/g2sbx。"""
+    return SIGNAL_REPORT_URL.rsplit("/report/", 1)[0] + PEAK_HTTP_PATH
+
+
+def _peak_dates_to_try(date):
+    """GET 候选日期：当日优先；当日无数据时回退上一交易日。
+
+    夜间 21:10 构建重启时，当日峰值已在 14:57 上报，走当日分支即可；
+    早盘重启（当日尚未上报）必须回退到 T-1 的按日快照，否则跨日恢复形同虚设。
+    asof 仍由 PEAK_STALE_HOURS=24 复核，陈旧数据不会被误用（T-20260928-002）。
+    """
+    out = [date]
+    try:
+        prev = [d for d in (_g_trade_dates or []) if d < date]
+        if prev:
+            out.append(prev[-1])
+    except Exception:
+        pass
+    return out
+
+
+def _peak_get(date):
+    """GET 某日峰值表。返回 {qmt_code: peak}（可能为空 dict）；无数据/失败返回 None。"""
+    try:
+        import json as _json
+        try:
+            from urllib.request import urlopen
+        except ImportError:
+            from urllib2 import urlopen
+        url = "%s?account_id=%s&date=%s" % (_peak_url(), ACCOUNT_ID, date)
+        resp = urlopen(url, timeout=SIGNAL_REPORT_TIMEOUT)
+        body = resp.read()
+        resp.close()
+        data = _json.loads(body.decode("utf-8", "replace"))
+        if not data.get("ok"):
+            _reason = str(data.get("reason", "") or "")
+            # no_data 是「当日还没有任何峰值」的正常态（首次部署/早盘），交给上一交易日回退处理，不刷告警
+            if _reason != "no_data":
+                print("[P16G2I][PEAK-RESTORE-FAIL] hub ok=false reason=%s date=%s" % (
+                    _reason, date))
+            return None
+        out = {}
+        for c, item in (data.get("peaks") or {}).items():
+            qc = _to_qmt_code_any(str(c))
+            if not qc:
+                continue
+            try:
+                pv = float((item or {}).get("peak", 0) or 0)
+            except Exception:
+                continue
+            if pv <= 0:
+                continue
+            asof = str((item or {}).get("asof", "") or "")
+            if not asof:
+                print("[P16G2I][PEAK-RESTORE-SKIP] %s 缺 asof，无法复核新鲜度" % qc)
+                continue
+            try:
+                age_h = (datetime.now() - datetime.strptime(asof, "%Y%m%d %H:%M:%S")).total_seconds() / 3600.0
+            except Exception:
+                print("[P16G2I][PEAK-RESTORE-SKIP] %s asof 解析失败: %r" % (qc, asof))
+                continue
+            if age_h > PEAK_STALE_HOURS:
+                print("[P16G2I][PEAK-RESTORE-SKIP] %s asof=%s age=%.1fh > %gh" % (
+                    qc, asof, age_h, PEAK_STALE_HOURS))
+                continue
+            out[qc] = pv
+        return out
+    except Exception as e:
+        print("[P16G2I][PEAK-RESTORE-FAIL] %s date=%s" % (e, date))
+        return None
+
+
+def _peak_fetch(date):
+    """init 拉取 hub 跨日追盈峰值（W30）。返回 {qmt_code: peak}，全部失败返回 None。
+
+    GET /peak/g2sbx?account_id=&date=；当日无数据自动回退上一交易日（早盘重启场景）。
+    404/超时/ok:false/解析失败打 [PEAK-RESTORE-FAIL] 并回退原有静态快照。
+    逐码按 PEAK_STALE_HOURS 复核 asof。
+    ★ T-20260928-002 边界：峰值只用于追盈 trailing，不得用于止损跨日追认。
+    """
+    for _d in _peak_dates_to_try(date):
+        out = _peak_get(_d)
+        if out:
+            if _d != date:
+                print("[P16G2I][PEAK-RESTORE-PREV] date=%s 无当日数据，回退上一交易日 %s"
+                      "（asof 仍按 %gh 复核）" % (date, _d, PEAK_STALE_HOURS))
+            return out
+    return None
+
+
+def _peak_post(date, peaks):
+    """POST 一批峰值到 hub；成功返回 True，失败返回 False（不抛异常）。"""
+    global _g_peak_fail_noted
+    try:
+        import json as _json
+        try:
+            from urllib.request import Request, urlopen
+        except ImportError:
+            from urllib2 import Request, urlopen
+        payload = _json.dumps({
+            "account_id": ACCOUNT_ID,
+            "strategy": "Project_16_g2",
+            "date": date,
+            "peaks": peaks,
+        }).encode("utf-8")
+        req = Request(_peak_url(), data=payload,
+                      headers={"Content-Type": "application/json"})
+        resp = urlopen(req, timeout=SIGNAL_REPORT_TIMEOUT)
+        body = resp.read()
+        resp.close()
+        data = _json.loads(body.decode("utf-8", "replace"))
+        if data.get("ok"):
+            print("[P16G2I][PEAK-POST] %s peaks=%d stored=%s rejected=%s" % (
+                date, len(peaks), data.get("stored", ""), data.get("rejected", "")))
+            return True
+        if date not in _g_peak_fail_noted:
+            _g_peak_fail_noted.add(date)
+            print("[P16G2I][PEAK-POST-FAIL] %s ok=false %s（同日不再重复告警，继续重试）" % (
+                date, body.decode("utf-8", "replace")[:120]))
+    except Exception as e:
+        if date not in _g_peak_fail_noted:
+            _g_peak_fail_noted.add(date)
+            print("[P16G2I][PEAK-POST-FAIL] %s %s（同日不再重复告警，继续重试）" % (date, e))
+    return False
+
+
+def _peak_report(date):
+    """收盘后一次性上报当日峰值到 hub（同日去重；失败入 pending，T+1 补报）。
+
+    失败告警按 date 只打一次：hub 在 15:10-次日 09:15 不在线属预期，
+    重试继续但不再逐轮刷 [PEAK-POST-FAIL]（W32 契约：静默降级）。
+    T+1 补报：失败的日子留在 _g_peak_pending，次日重试时 date 仍传原交易日，
+    hub 按日分文件存储，不会把 T 日峰值串写进 T+1。
+    """
+    global _g_peak_posted_date
+    # 1) 先补历史欠账（date 传原交易日，符合 hub 契约）
+    for _d in sorted(list(_g_peak_pending.keys())):
+        if _d == date:
+            continue
+        if _peak_post(_d, _g_peak_pending[_d]):
+            _g_peak_pending.pop(_d, None)
+    if _g_peak_posted_date == date:
+        return
+    peaks = {}
+    for code, info in _g_positions.items():
+        try:
+            pv = float(info.get("peak", 0) or 0)
+        except Exception:
+            continue
+        if pv > 0:
+            peaks[code] = round(pv, 4)
+    if not peaks:
+        return
+    if _peak_post(date, peaks):
+        _g_peak_posted_date = date
+        _g_peak_pending.pop(date, None)
+        return
+    _g_peak_pending[date] = peaks
+    while len(_g_peak_pending) > PEAK_PENDING_MAX_DAYS:
+        _g_peak_pending.pop(sorted(_g_peak_pending.keys())[0], None)
+
+
 def _report_fill(rec, action, vol, price):
     """成交回报：只报 FILLED 且价量有效的记录；失败入队下轮重试（hub 去重键防双写）。
 
@@ -827,6 +1008,7 @@ def _write_fill(C, date, sid, info, code, action, vol, status, sysid, reason,
     参考价=触发时现价（_resolve_px 传入 info['trigger_price']），滑点基准必须用它而非委托价，
     否则市价单的「委托价=触发价」会把真实跳空亏损算成 0 滑点（掩盖问题）。
     返回写入记录的 dict（调用方可继续打日志）。"""
+    global _g_day_fill_count
     ref_price = float(info.get("trigger_price", 0) or info.get("price", 0) or 0)
     oids = list(info.get("order_ids", []))
     oid_now = info.get("order_id", "")
@@ -855,6 +1037,8 @@ def _write_fill(C, date, sid, info, code, action, vol, status, sysid, reason,
     }
     if extra:
         rec.update(extra)
+    if status == "FILLED":   # W34 唯一计数点
+        _g_day_fill_count += 1
     # 自闭环版（2026-10-20，T-20261020-001）：fills 文件回写已废止（沙箱禁 open，
     # _atomic_write_json 是空壳），若不在此 print，成交记录会**彻底消失**——
     # 外部 sync_*/对账/飞书成交卡全部断供（V13 早已有 [P16V13][FILL]，G2/ENS 漏了）。
@@ -872,7 +1056,7 @@ def _lookup_order(C, code, vol, action, sid="", active_only=True):
     全局函数优先、小写'stock'、m_strOrderID优先、量容差相对化(0.10)。
     active_only=True: 跳过终态(54,55,57)，用于下单反查/重报反查。
     active_only=False: 不过滤终态，用于跟踪/撤单确认/超时确认。
-    候选排序: sid(userOrderId)精确匹配 > remark含ORDER_REMARK > 时间最新（软优先不硬过滤）。
+    候选排序: 活跃态优先 > sid > remark > 时间最新（防盯死同 remark/量的旧57单）。
     """
     f_get = globals().get("get_trade_detail_data")
     if f_get is None:
@@ -908,7 +1092,9 @@ def _lookup_order(C, code, vol, action, sid="", active_only=True):
                 def _key(o):
                     uid = str(getattr(o, "m_strUserOrderId", "") or "")
                     remark = str(getattr(o, "m_strRemark", "") or "")
+                    o_st = int(getattr(o, "m_nOrderStatus", 0) or 0)
                     return (
+                        1 if o_st not in CONFIRM_DEAD_STATUS else 0,
                         1 if sid and uid == sid else 0,
                         1 if any(rk in remark for rk in ORDER_REMARK_ALL) else 0,
                         str(getattr(o, "m_strInsertTime", "") or ""),
@@ -1043,6 +1229,7 @@ def _execute_order(C, order, date):
         "order_ids": [oid] if oid else [],
         "sysid": sysid,
         "status": "PENDING",
+        "window_end": SIGNAL_DEADLINE_HM,
     }
 
 
@@ -1088,6 +1275,7 @@ def _process_cancels(C, cancel_data, date):
                             info.get("sysid", ""),
                             info.get("risk_reason", "filled before cancel"),
                             matched=m)
+                _risk_settle(info, "FILLED", total_deal)
                 _g_pending.pop(sid, None)
                 print("[P16G2I][CANCEL-TOO-LATE] %s 已全部成交 deal=%d" % (sid, total_deal))
                 continue
@@ -1105,6 +1293,131 @@ def _process_cancels(C, cancel_data, date):
 
 
 # ============================================================
+# 风控终态结算 / 柜台就绪探测（2026-12-05 W30）
+# ============================================================
+def _order_error_text(matched):
+    """拼出订单对象上的错误文本（字段名跨 QMT 版本不一致，逐个兜底）。"""
+    if matched is None:
+        return ""
+    parts = []
+    for attr in ("m_strStatusMsg", "m_strErrorMsg", "m_strErrMsg", "m_strError",
+                 "m_strXTTrade", "m_nErrorID", "m_nErrorCode", "m_nErrCode"):
+        try:
+            val = getattr(matched, attr, "")
+        except Exception:
+            continue
+        if val is None or val == "":
+            continue
+        parts.append("%s=%s" % (attr, val))
+    return " ".join(parts)
+
+
+def _is_counter_down_order(matched):
+    """判定委托失败是否属「柜台未就绪」（可恢复），而非参数/风控类废单。"""
+    if matched is None:
+        return False
+    for attr in ("m_nErrorID", "m_nErrorCode", "m_nErrCode"):
+        try:
+            if int(getattr(matched, attr, 0) or 0) < 0:
+                return True
+        except Exception:
+            pass
+    text = _order_error_text(matched)
+    if "-61" in text or "120141" in text or "证券交易未初始化" in text:
+        return True
+    return False
+
+
+def _note_order_error(matched):
+    """把订单错误文本记进柜台就绪状态；返回文本供日志复用。"""
+    global _g_counter_ready
+    text = _order_error_text(matched)
+    if _is_counter_down_order(matched):
+        if _g_counter_ready:
+            print("[P16G2I][COUNTER-DOWN] 检测到柜台未就绪（-61/120141），暂停风控评估并探测恢复 | %s" % text[:160])
+        _g_counter_ready = False
+    return text
+
+
+def _is_counter_not_ready_phenomenon(info, matched):
+    # 现象判据:57废单+deal0+当日零成交(与错误文本解耦,沙箱内读不到 -61/120141)
+    try:
+        return (int(getattr(matched, "m_nOrderStatus", 0) or 0) == 57 and
+                int(_extract_deal_volume(matched, fallback_vol=0) or 0) == 0 and
+                not (info.get("filled_so_far", 0) or _g_day_fill_count))
+    except Exception:
+        return False
+
+
+def _probe_counter_ready(C):
+    # 仅提示,权威是现象判据;禁 passorder 试单
+    try:
+        r = (globals().get("get_trade_detail_data")
+             or getattr(C, "get_trade_detail_data"))(ACCOUNT_ID, "stock", "account")[0]
+        return any(float(getattr(r, a, 0) or 0) > 0 for a in ("m_dBalance", "m_dAvailable"))
+    except Exception:
+        return False
+
+
+def _risk_attempt_count(code, rule):
+    """当日尝试数 = 本规则精确计数 + 重启后按当日 RSK 委托恢复的兜底计数。"""
+    exact = int(_g_risk_attempts.get("%s|%s" % (code, rule), 0) or 0)
+    restored = int(_g_risk_attempts.get("%s|*" % code, 0) or 0)
+    return exact + restored
+
+
+def _risk_attempt_inc(code, rule):
+    key = "%s|%s" % (code, rule)
+    n = int(_g_risk_attempts.get(key, 0) or 0) + 1
+    _g_risk_attempts[key] = n
+    return _risk_attempt_count(code, rule)
+
+
+def _risk_settle(info, outcome, filled):
+    """风控卖单终态结算：只有真实成交/未知才写 risk_sold；全废/全撤/放弃则回收。
+
+    outcome: FILLED=成交收尾 / CLOSED=废单撤单放弃 / UNKNOWN=查不到状态。
+    UNKNOWN 必须保留 risk_sold：真单可能仍在柜台，重复卖出会造成超卖。
+    回收后由 RISK_MAX_ATTEMPTS 兜底，允许当日重新评估但不会无限重打。
+    """
+    if not info.get("is_risk"):
+        return
+    code = info.get("code", "")
+    if not code:
+        return
+    if outcome == "UNKNOWN":
+        _g_risk_sold.add(code)
+        return
+    vol = int(info.get("vol", 0) or 0)
+    got = int(filled or 0)
+    if outcome == "FILLED" or (vol > 0 and got >= vol):
+        _g_risk_sold.add(code)
+    else:
+        _g_risk_sold.discard(code)
+
+
+def _hms(ts=None):
+    try:
+        return time.strftime("%H:%M:%S", time.localtime(time.time() if ts is None else ts))
+    except Exception:
+        return _now_str()[11:19]
+
+
+def _arm_backoff(info, now, window_end, vol, gate):
+    bn = info["backoff_n"] = int(info.get("backoff_n", 0) or 0) + 1
+    nts = now + REJECT_BACKOFF_SECONDS[min(bn - 1, 3)]
+    lt = time.localtime(now)
+    cap = now - lt.tm_hour * 3600 - lt.tm_min * 60 - lt.tm_sec + int(window_end[:2]) * 3600 + int(window_end[3:5]) * 60
+    if 0 < cap < nts:
+        nts = cap
+    info["repost_at"] = nts
+    info["next_try_ts"] = nts if gate else 0
+    info["time"] = now
+    print("[P16G2I][COUNTER-WAIT] code=%s vol=%d try=%d next=%s window_end=%s" % (
+        info.get("code", ""), vol, int(info.get("try_n", 1) or 1), _hms(nts), window_end))
+
+
+# ============================================================
 # pending 状态机
 # ============================================================
 def _handle_rejected_retry(C, date, sid, info, now, deal_vol):
@@ -1112,7 +1425,7 @@ def _handle_rejected_retry(C, date, sid, info, now, deal_vol):
     2026-09-02 P0 修复：55=部成(活跃态，原单仍在成交)曾被误当废单直接重报 → 原单+重报单双成交
     = 双倍建仓（实锤 600262 3000→6400）。对齐 timeout_retry 纪律：死透(53/54/57或查不到)才重报。
     注意调用方已限定 status==57；此处二次确认是双保险，防模拟端状态码语义漂移。"""
-    global _g_today_fill_count, _g_today_abandon_count
+    global _g_today_fill_count, _g_today_abandon_count, _g_counter_ready
     code = info["code"]
     action = info["action"]
     vol = info.get("vol", 0)
@@ -1123,11 +1436,13 @@ def _handle_rejected_retry(C, date, sid, info, now, deal_vol):
     dead = False
     saw_order = False
     filled_now = 0
+    last_m = None
     for _ in range(4):
         time.sleep(0.5)
         _oid2, m2 = _lookup_order(C, code, cur_vol, action, sid=sid, active_only=False)
         if m2 is None:
             continue
+        last_m = m2
         saw_order = True
         st2 = int(getattr(m2, "m_nOrderStatus", 0) or 0)
         dv2 = _extract_deal_volume(m2, fallback_vol=cur_vol)
@@ -1147,6 +1462,7 @@ def _handle_rejected_retry(C, date, sid, info, now, deal_vol):
                     info.get("sysid", ""),
                     info.get("risk_reason", "filled, original still active"),
                     matched=m2)
+        _risk_settle(info, "FILLED", total_deal)
         _g_pending.pop(sid, None)
         _g_today_fill_count += 1
         return
@@ -1158,34 +1474,71 @@ def _handle_rejected_retry(C, date, sid, info, now, deal_vol):
 
     filled_so_far = info.get("filled_so_far", 0) + deal_vol
     info["filled_so_far"] = filled_so_far
-    if retry >= MAX_RETRY:
+    # W34:未就绪→退避,不占 MAX_RETRY,不 ABANDON,直到窗口结束
+    _phenomenon = _is_counter_not_ready_phenomenon(info, last_m)
+    _backoff = bool(_phenomenon or _is_counter_down_order(last_m) or (not _g_counter_ready))
+    _wend = info.get("window_end") or RISK_WINDOW_END_HM
+    if _backoff:
+        _note_order_error(last_m)
+        if _phenomenon:
+            _g_counter_ready = False
+        _tn = info["try_n"] = int(info.get("try_n", 0) or (int(info.get("backoff_n", 0) or 0) + 1))
+        if _hms(now)[:5] >= _wend:
+            print("[P16G2I][COUNTER-WAIT-END] %s %s window_end=%s try=%d" % (sid, code, _wend, _tn))
+            _write_fill(C, date, sid, info, code, action, filled_so_far, "REJECTED",
+                        info.get("sysid", ""),
+                        "%s counter_not_ready_until_window_end" % info.get("risk_reason", ""))
+            _risk_settle(info, "CLOSED", filled_so_far)
+            _g_pending.pop(sid, None)
+            _g_today_abandon_count += 1
+            return
+        _ra = float(info.get("repost_at", 0) or 0)
+        if _ra <= 0:
+            _arm_backoff(info, now, _wend, cur_vol, True)
+            return
+        if now < _ra:
+            info["next_try_ts"] = _ra
+            info["time"] = now
+            return
+        info["next_try_ts"] = 0
+    if retry >= MAX_RETRY and not _backoff:
         print("[P16G2I][ABANDON] %s %s 废单retry=%d filled=%d" % (sid, code, retry, filled_so_far))
         _write_fill(C, date, sid, info, code, action, filled_so_far, "ABANDONED",
                     info.get("sysid", ""),
                     info.get("risk_reason", "rejected status=57, retry exhausted"))
+        _risk_settle(info, "CLOSED", filled_so_far)
         _g_pending.pop(sid, None)
         _g_today_abandon_count += 1
         return
     remaining = vol - filled_so_far
     if remaining <= 0:
+        _risk_settle(info, "CLOSED", filled_so_far)
         _g_pending.pop(sid, None)
         return
     # 重试前刷新最新价：市价单用陈旧触发价虽不影响成交价，但会让滑点基准失真、且限价兜底场景会挂错价
     retry_px = _refresh_last_price(C, code, float(info.get("price", 0) or 0))
     info["last_price"] = retry_px
     ret = _do_passorder(C, action, code, remaining, retry_px)
-    print("[P16G2I][REJECTED-RETRY-%d] %s %s %d股 px=%.3f ret=%s" % (
-        retry + 1, sid, code, remaining, retry_px, ret))
+    if _backoff:
+        _tn = info["try_n"] = int(info.get("try_n", 1) or 1) + 1
+        print("[P16G2I][COUNTER-REPOST] %s %s %d股 px=%.3f ret=%s try=%d" % (
+            sid, code, remaining, retry_px, ret, _tn))
+    else:
+        print("[P16G2I][REJECTED-RETRY-%d] %s %s %d股 px=%.3f ret=%s" % (
+            retry + 1, sid, code, remaining, retry_px, ret))
     oid3, m3 = _lookup_order(C, code, remaining, action, sid=sid)
     sysid3 = ""
     if m3:
         sysid3 = str(getattr(m3, "m_strSysid", "") or "")
     _acc_order_id(info, oid3 or _extract_order_id(m3))
     info["time"] = now
-    info["retry"] = retry + 1
+    if not _backoff:
+        info["retry"] = retry + 1
     info["cur_vol"] = remaining
     info["order_id"] = oid3 or ""
     info["sysid"] = sysid3
+    if _backoff:
+        _arm_backoff(info, now, _wend, remaining, False)
 
 
 def _handle_timeout_retry(C, date, sid, info, now):
@@ -1239,6 +1592,7 @@ def _handle_timeout_retry(C, date, sid, info, now):
                     info.get("sysid", ""),
                     info.get("risk_reason", "filled before cancel"),
                     matched=m2)
+        _risk_settle(info, "FILLED", total_deal)
         _g_pending.pop(sid, None)
         _g_today_fill_count += 1
         return
@@ -1252,11 +1606,13 @@ def _handle_timeout_retry(C, date, sid, info, now):
         _write_fill(C, date, sid, info, code, action, filled_so_far, "ABANDONED",
                     info.get("sysid", ""),
                     info.get("risk_reason", "timeout, retry exhausted"))
+        _risk_settle(info, "CLOSED", filled_so_far)
         _g_pending.pop(sid, None)
         _g_today_abandon_count += 1
         return
     remaining = vol - filled_so_far
     if remaining <= 0:
+        _risk_settle(info, "CLOSED", filled_so_far)
         _g_pending.pop(sid, None)
         return
     retry_px = _refresh_last_price(C, code, float(info.get("price", 0) or 0))
@@ -1302,6 +1658,7 @@ def _handle_cancel_confirm(C, date, sid, info, now):
                         info.get("sysid", ""),
                         info.get("risk_reason", "filled while canceling"),
                         matched=m)
+            _risk_settle(info, "FILLED", total_deal)
             _g_pending.pop(sid, None)
             _g_today_fill_count += 1
             print("[P16G2I][CANCEL-CONFIRM-FILLED] %s %s deal=%d" % (sid, code, total_deal))
@@ -1311,13 +1668,16 @@ def _handle_cancel_confirm(C, date, sid, info, now):
                         info.get("sysid", ""),
                         info.get("risk_reason", "cancel confirmed"),
                         matched=m)
+            _risk_settle(info, "CLOSED", filled_so_far + dv)
             _g_pending.pop(sid, None)
             print("[P16G2I][CANCEL-CONFIRMED] %s %s status=%d" % (sid, code, st))
             return
         if st == 57:
+            _note_order_error(m)
             _write_fill(C, date, sid, info, code, action, filled_so_far + dv, "REJECTED",
                         info.get("sysid", ""), "cancel rejected status=%d" % st,
                         matched=m)
+            _risk_settle(info, "CLOSED", filled_so_far + dv)
             _g_pending.pop(sid, None)
             print("[P16G2I][CANCEL-REJECTED] %s %s status=%d" % (sid, code, st))
             return
@@ -1335,6 +1695,7 @@ def _handle_cancel_confirm(C, date, sid, info, now):
     _write_fill(C, date, sid, info, code, action, filled_so_far, "UNCONFIRMED",
                 info.get("sysid", ""),
                 "cancel state unknown (may be canceled or filled), rely on positions")
+    _risk_settle(info, "UNKNOWN", filled_so_far)
     _g_pending.pop(sid, None)
 
 
@@ -1349,6 +1710,9 @@ def _check_pending_orders(C, date):
     now = time.time()
     for sid in list(_g_pending.keys()):
         info = _g_pending[sid]
+        # W30：柜台退避期内（且未被撤单）不轮询、不重报，等到窗口到期再复查
+        if (not info.get("cancel_requested")) and now < float(info.get("next_try_ts", 0) or 0):
+            continue
         action = info["action"]
         code = info["code"]
         vol = info.get("vol", 0)
@@ -1389,6 +1753,7 @@ def _check_pending_orders(C, date):
             print("[P16G2I][FILLED] %s %s deal=%d" % (sid, code, total_deal))
             _write_fill(C, date, sid, info, code, action, total_deal, "FILLED",
                         sysid, info.get("risk_reason", "deal confirmed"), matched=matched)
+            _risk_settle(info, "FILLED", total_deal)
             _g_pending.pop(sid, None)
             _g_today_fill_count += 1
             continue
@@ -1398,6 +1763,7 @@ def _check_pending_orders(C, date):
         # 55 走 1d/1a 等原单自然成交满；只有 status=57(真废单终态) 才重报。
         if status == 57:
             print("[P16G2I][REJECTED] %s %s status=57废单 deal=%d" % (sid, code, deal_vol))
+            _note_order_error(matched)
             _handle_rejected_retry(C, date, sid, info, now, deal_vol)
             continue
         # 1c) 撤类终态(53,54) → CANCELED 收尾（vol=total_deal，防漏计最后成交）
@@ -1407,6 +1773,7 @@ def _check_pending_orders(C, date):
                         sysid,
                         info.get("risk_reason", "canceled by QMT, status=%d" % status),
                         matched=matched)
+            _risk_settle(info, "CLOSED", total_deal)
             _g_pending.pop(sid, None)
             continue
         # 1d) 有成交未满 → PARTIAL_FILLED 进度回写（filled_so_far不变，deal_vol是累计值）
@@ -1486,13 +1853,25 @@ def _check_risk_signals(C, date):
     """内置实时风控（自闭环版）：白名单∩账户position纳管（成本锚=position.m_dOpenPrice，逐tick自愈）
     → get_full_tick → 三规则判断 → 触发即卖出走pending。
     白名单外持仓绝不纳管绝不触碰（资金红线）；持仓消失自动出管。"""
-    global _g_today_risk_count
+    global _g_today_risk_count, _g_counter_ready, _g_counter_probe_ts
     # 1) 账户持仓纳管（白名单过滤：白名单外持仓绝不触碰——资金分配红线）
     f_get = globals().get("get_trade_detail_data")
     if f_get is None:
         f_get = getattr(C, "get_trade_detail_data", None)
     if f_get is None:
         return
+    # 1.0) 柜台就绪门控（W30）：-61/120141 后暂停评估，按 30s 节流轻量探测，绝不连打废单。
+    if not _g_counter_ready:
+        _pnow = time.time()
+        if _pnow - _g_counter_probe_ts < COUNTER_PROBE_INTERVAL:
+            return
+        _g_counter_probe_ts = _pnow
+        if _probe_counter_ready(C):
+            _g_counter_ready = True
+            print("[P16G2I][COUNTER-READY] 柜台交易已就绪，恢复风控评估")
+        else:
+            print("[P16G2I][RISK-DEFER] 柜台未就绪，风控评估延后（%ds 后重探）" % int(COUNTER_PROBE_INTERVAL))
+            return
     try:
         positions = f_get(ACCOUNT_ID, "stock", "position")
         acct_pos = {}
@@ -1554,8 +1933,13 @@ def _check_risk_signals(C, date):
     if not ticks:
         return
     now = time.time()
+    # W30：risk_sold 改为终态才写，退避/待成交期间靠 pending 栅栏防同票重复下单。
+    _pend_codes = set()
+    for _pi in _g_pending.values():
+        if _pi.get("is_risk"):
+            _pend_codes.add(_pi.get("code", ""))
     for code, info in _g_positions.items():
-        if code in _g_risk_sold:
+        if code in _g_risk_sold or code in _pend_codes:
             continue
         cost = info.get("cost", 0.0)
         if cost <= 0:
@@ -1588,14 +1972,20 @@ def _check_risk_signals(C, date):
                     info["peak"], TRAILING_PCT * 100, trail_line)
         if action == "HOLD":
             continue
-        # 触发 → passorder 卖出 → 成功才记防重复标记（下单失败当日可重试，防裸奔）
+        # 触发 → passorder 卖出（W30：受理 ret=0 不等于成交，risk_sold 改由 pending 终态结算）
+        _n_try = _risk_attempt_count(code, action)
+        if _n_try >= RISK_MAX_ATTEMPTS:
+            print("[P16G2I][RISK-ATTEMPT-CAP] %s %s 当日已尝试%d次，停止重打" % (
+                action, code, _n_try))
+            continue
         sid_pre = "P16_%s_RSK%04d" % (date, _g_today_risk_count + 1)
+        _risk_attempt_inc(code, action)
         ret = _do_passorder(C, "SELL", code, can_use, last)
         if ret is None or ret != 0:
             print("[P16G2I][RISK-FAIL] %s %s %s 卖%d股 ret=%s 未记 risk_sold（下轮重试） | %s" % (
                 action, sid_pre, code, can_use, ret, note))
             continue
-        _g_risk_sold.add(code)
+        _g_counter_ready = True   # 受理成功 = 柜台可交易（-61 后自动解除门控）
         _g_today_risk_count += 1
         sid = "P16_%s_RSK%04d" % (date, _g_today_risk_count)
         print("[P16G2I][RISK] %s %s %s 卖%d股 ret=%s | %s" % (action, sid, code, can_use, ret, note))
@@ -1619,6 +2009,9 @@ def _check_risk_signals(C, date):
             "order_ids": [],
             "sysid": "",
             "status": "PENDING",
+            "is_risk": True,
+            "next_try_ts": 0,
+            "window_end": RISK_WINDOW_END_HM,
             "risk_reason": action,
         }
         # 立即回写一条 RISK 触发记录，外部可实时感知（后续 FILLED/CANCELED 覆盖同 sid）
@@ -1875,6 +2268,9 @@ def _rebuild_state(C):
     3) L3 PEAK_SNAPSHOT 初始化各票追盈峰值（只升不降 + stale 检测 T-20260928-002）；
     4) 当日 order 表反查 remark=ORDER_REMARK → 重建 risk_sold 去重 + RSK 序号水位（防重启重复卖出）。"""
     global _g_passive, _g_risk_sold, _g_today_risk_count, _g_whitelist, _g_peak_snap
+    global _g_counter_ready, _g_risk_attempts, _g_day_fill_count
+    _g_counter_ready = True
+    _g_day_fill_count = 0
     f_get = globals().get("get_trade_detail_data")
     if f_get is None:
         f_get = getattr(C, "get_trade_detail_data", None)
@@ -1981,31 +2377,43 @@ def _rebuild_state(C):
               "（白名单内持仓出现即自动纳管）" % len(_g_whitelist))
     else:
         print("[P16G2I][INIT] 白名单∩position 纳管 %d/%d 只" % (managed, len(_g_whitelist)))
-    # 3) L3 追盈峰值快照（只升不降 + stale 检测 T-20260928-002：快照超 PEAK_STALE_HOURS 不恢复）
-    _pk_stale = False
-    try:
-        if PEAK_SNAPSHOT_DATE:
-            _snap_dt = datetime.strptime(str(PEAK_SNAPSHOT_DATE), "%Y%m%d")
-            _age_h = (datetime.now() - _snap_dt).total_seconds() / 3600.0
-            if _age_h > PEAK_STALE_HOURS:
-                _pk_stale = True
-                print("[P16G2I][INIT] PEAK_SNAPSHOT STALE %.1fh ago (>%gh), skip restore "
-                      "to avoid retroactive trailing (T-20260928-002)" % (_age_h, PEAK_STALE_HOURS))
-    except Exception:
-        _pk_stale = True
-    if not _pk_stale:
-        for sc, sp in PEAK_SNAPSHOT.items():
-            qc = _to_qmt_code_any(sc)
-            if not qc:
-                continue
-            try:
-                pv = float(sp or 0.0)
-            except Exception:
-                continue
-            _g_peak_snap[qc] = pv
+    # 3) 追盈峰值：优先 hub 当日跨日峰值（W30），失败回退静态 PEAK_SNAPSHOT。
+    #    T-20260928-002：峰值只用于追盈 trailing，绝不用于止损跨日追认。
+    _hub_peaks = _peak_fetch(_g_today)
+    if _hub_peaks:
+        _n_peak = 0
+        for qc, pv in _hub_peaks.items():
             if qc in _g_positions and pv > float(_g_positions[qc].get("peak", 0.0) or 0.0):
                 _g_positions[qc]["peak"] = pv
-    # 4) 当日 order 反查 remark=ORDER_REMARK → 重建 risk_sold + RSK 序号水位
+            if pv > float(_g_peak_snap.get(qc, 0) or 0):
+                _g_peak_snap[qc] = pv
+            _n_peak += 1
+        print("[P16G2I][INIT] PEAK 跨日恢复 %d 只（只升不降，仅追盈 trailing）" % _n_peak)
+    else:
+        _pk_stale = False
+        try:
+            if PEAK_SNAPSHOT_DATE:
+                _snap_dt = datetime.strptime(str(PEAK_SNAPSHOT_DATE), "%Y%m%d")
+                _age_h = (datetime.now() - _snap_dt).total_seconds() / 3600.0
+                if _age_h > PEAK_STALE_HOURS:
+                    _pk_stale = True
+                    print("[P16G2I][INIT] PEAK_SNAPSHOT STALE %.1fh ago (>%gh), skip restore "
+                          "to avoid retroactive trailing (T-20260928-002)" % (_age_h, PEAK_STALE_HOURS))
+        except Exception:
+            _pk_stale = True
+        if not _pk_stale:
+            for sc, sp in PEAK_SNAPSHOT.items():
+                qc = _to_qmt_code_any(sc)
+                if not qc:
+                    continue
+                try:
+                    pv = float(sp or 0.0)
+                except Exception:
+                    continue
+                _g_peak_snap[qc] = pv
+                if qc in _g_positions and pv > float(_g_positions[qc].get("peak", 0.0) or 0.0):
+                    _g_positions[qc]["peak"] = pv
+    # 4) 当日 order 反查 remark=ALL_REMARKS → 仅已成/部成重建 risk_sold；全部委托计入尝试数
     orders = f_get(ACCOUNT_ID, "stock", "order")
     risk_orders = 0
     if orders:
@@ -2018,14 +2426,20 @@ def _rebuild_state(C):
                 if not ocode:
                     continue
                 ocode = _to_qmt_code_any(ocode)
-                _g_risk_sold.add(ocode)
                 risk_orders += 1
+                _ak = "%s|*" % ocode
+                _g_risk_attempts[_ak] = int(_g_risk_attempts.get(_ak, 0) or 0) + 1
+                # W30：受理/废单不得写 risk_sold；只有实际成交（部成/全成）才算已卖。
+                odeal = int(getattr(o, "m_nDealVolume", 0) or 0)
+                ost = int(getattr(o, "m_nOrderStatus", 0) or 0)
+                if odeal > 0 or ost == 56:
+                    _g_risk_sold.add(ocode)
             except Exception:
                 continue
     if risk_orders > 0:
         _g_today_risk_count = risk_orders
-        print("[P16G2I][INIT] 当日order反查重建 risk_sold=%d只 RSK水位=%d" % (
-            len(_g_risk_sold), _g_today_risk_count))
+        print("[P16G2I][INIT] 当日order反查 risk_sold=%d只 RSK水位=%d attempts=%d" % (
+            len(_g_risk_sold), _g_today_risk_count, len(_g_risk_attempts)))
 
 
 def init(C):
@@ -2702,6 +3116,8 @@ def _late_bind_whitelist(C):
 def handlebar(C):
     """每分钟触发：信号闸门→指令→下单→反查→pending→快照→心跳。"""
     global _g_last_cmd_seq, _g_today, _g_last_position_refresh, _g_last_asset_refresh, _g_slippage_alert_count
+    global _g_counter_ready, _g_counter_probe_ts, _g_peak_posted_date, _g_peak_fail_noted
+    global _g_day_fill_count, _g_today_fill_count
     # ★ 信号闸门段对 _g_signal_* 有赋值 -> 必须显式声明 global，
     #   否则 Python 判其为局部变量，读取处抛 UnboundLocalError（冒烟实测）。
     global _g_signal_done, _g_signal_stage, _g_signal_prob, _g_signal_bought, _g_signal_seq
@@ -2735,6 +3151,13 @@ def handlebar(C):
         _g_signal_stage = ""
         _g_signal_prob.clear()
         _g_signal_bought.clear()      # 当日已买集合按日清零（防陈旧误跳过）
+        _g_risk_attempts.clear()      # W30：风控尝试计数按交易日重置
+        _g_counter_ready = True       # 柜台就绪状态按交易日重置
+        _g_counter_probe_ts = 0.0
+        _g_day_fill_count = 0     # W34
+        _g_today_fill_count = 0
+        _g_peak_posted_date = ""      # 当日峰值上报去重标志复位
+        _g_peak_fail_noted.clear()    # 告警去重集合按日复位（_g_peak_pending 刻意不清：跨日保留做 T+1 补报）
         print("[P16G2I][NEW-DAY] date=%s pending清空 risk_sold清空 slippage_alert清零 signal复位" % today)
 
     # 交易时段判断：09:30-11:30 或 13:00-15:00
@@ -2785,6 +3208,13 @@ def handlebar(C):
     except Exception:
         print("[P16G2I][HANDLEBAR-ERR-RISK] %s" % traceback.format_exc())
 
+    # 2.5) 收盘峰值上报（W30 跨日化）：14:57 后一次性 POST，当日去重；exit 兜底。
+    if hour_min >= PEAK_POST_HM:
+        try:
+            _peak_report(_g_today)
+        except Exception:
+            print("[P16G2I][HANDLEBAR-ERR-PEAK] %s" % traceback.format_exc())
+
     # 3) print 心跳（含持仓/资产快照的 print 留痕；原文件快照链路已废止）
     try:
         _write_heartbeat(_g_today, _g_last_cmd_seq)
@@ -2798,6 +3228,10 @@ def exit(C):
     print("[P16G2I][EXIT] date=%s 委托=%d 成交=%d 放弃=%d 最终pending=%d" % (
         _g_today, _g_today_order_count, _g_today_fill_count,
         _g_today_abandon_count, pending_count))
+    try:
+        _peak_report(_g_today)
+    except Exception:
+        pass
     # 写心跳
     try:
         _write_heartbeat(_g_today, _g_last_cmd_seq)
