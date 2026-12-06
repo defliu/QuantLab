@@ -7,7 +7,7 @@
   （可选 --start/--end 覆盖训练窗起点等）
 
 口径（与 factor_health.py 对齐，防过拟合纪律内置）：
-  - Universe: 小盘域 circ_mv 0~30亿 + pe_ttm>0 + pb>0 + 非ST + 非停牌
+  - Universe: 小盘域 circ_mv 0~30亿 + pe_ttm>0 + pb>0 + 非ST + 非停牌 + 仅沪深（剔北交所 .BJ）
   - 调仓频率: 月频（月末最后交易日）
   - 前向收益: 期 i T+1 开盘买入 -> 期 i+1 T+1 开盘卖出（Spearman IC）
   - S1 只淘汰不入选: |全期IC|<0.02 或 训练段与全期反号 -> 弃
@@ -46,6 +46,18 @@ FWD = 1
 _MIN_IC_N = 30
 OUTDIR = os.path.join(HERE, "ic_screen")
 
+# 交易所白名单：只收 .SH / .SZ，北交所 .BJ 不进 Universe（2026-12-06，W50 / T-20261206-007）
+#
+# 为什么剔 BJ（证据见 docs/reports/数据侧5项摸底_20261206.md §2）：
+#   主库存的是**不复权原始价 + 后复权因子 adj_factor**，复权在读取时算。
+#   北交所 adj_factor 存在 10~1073 级别的错值（920227.BJ 曾为 1073.1522），
+#   2026-10-27 / 2026-11-23 两次修正使 12 只票的 hfq 收益率各出现 1 天
+#   -73%~-99.9% 的假跌幅（真实 pct_chg 只有 -4.5%~+8.8%）；且北交所 30% 涨跌幅
+#   带宽、因子来源与沪深不同源。
+# 口径：白名单而非黑名单，fail-closed —— 未知后缀不会静默进池。
+# 与 factors/factor_audit.py 的 EXCHANGE_WHITELIST 同口径（两处独立副本，改动需同步）。
+EXCHANGE_WHITELIST = (".SH", ".SZ")
+
 _log = []
 def log(*args):
     s = " ".join(str(a) for a in args)
@@ -83,6 +95,11 @@ def load_panel(start=START_DATE, end=END_DATE):
     is_st = daily["is_st"].astype(bool)
     suspend = daily["suspend_type"].fillna("N")
     panel = panel.loc[~is_st & ~suspend.isin(["S", "R", "R&S"])]
+    # 交易所白名单（2026-12-06）：剔除北交所 .BJ，原因见文件头 EXCHANGE_WHITELIST 注释。
+    # 放在 ST/停牌过滤之后，用 panel.index 而不是 idx —— idx 是过滤前的旧索引。
+    _codes = panel.index.get_level_values("ts_code")
+    _keep = np.array([str(c).endswith(EXCHANGE_WHITELIST) for c in _codes], dtype=bool)
+    panel = panel.loc[_keep]
     return panel
 
 
