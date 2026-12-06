@@ -40,6 +40,22 @@ MIN_LISTED = 250
 MIN_AMOUNT = 50_000      # 千元 = 5000 万元
 LIQ_WIN = 20
 
+# 交易所白名单：合格池只收 .SH / .SZ，北交所 .BJ 一律不进（2026-12-06，W50 / T-20261206-004）
+#
+# 为什么剔 BJ（证据见 docs/reports/数据侧5项摸底_20261206.md §2）：
+#   主库存的是**不复权原始价 + 后复权因子 adj_factor**，复权在读取时算
+#   （见 data/astock_reader.py:98-109）。北交所 adj_factor 存在 10~1073 级别的错值
+#   （920227.BJ 曾被写成 1073.1522，12 只票共 10,171 行 adj_factor > 10），
+#   2026-10-27 与 2026-11-23 两次「修正」把因子从 1073 直接打回 1.14 量级，
+#   使 12 只票的 hfq 收益率各出现 1 天 -73%~-99.9% 的假跌幅（真实 pct_chg 只有
+#   -4.5%~+8.8%）。此外北交所是 30% 涨跌幅带宽、因子来源与沪深不同源。
+#
+# 口径说明：这里用**白名单**（只保留 .SH / .SZ）而不是黑名单（排除 .BJ）。
+#   白名单是 fail-closed：今后出现任何未知后缀（新板、港股通、测试代码）都不会
+#   静默以错误口径进池，必须显式加进白名单才算数。
+# 边界：本次只改「池子入选」，不改主库、不改 adj_factor（修因子值是另开的独立任务）。
+EXCHANGE_WHITELIST = (".SH", ".SZ")
+
 
 @dataclass
 class Panel:
@@ -62,8 +78,17 @@ def load_panel(src: str = DEFAULT_SRC,
                start: str = "2010-01-01",
                min_listed: int = MIN_LISTED,
                min_amount: float = MIN_AMOUNT,
-               with_low: bool = True) -> Panel:
-    """载入日线面板并构建合格池。合格池 = 非ST ∧ 上市≥N日 ∧ 20日均额≥阈值 ∧ 有价。"""
+               with_low: bool = True,
+               exchange_whitelist: Optional[Sequence[str]] = EXCHANGE_WHITELIST) -> Panel:
+    """载入日线面板并构建合格池。
+
+    合格池 = 非ST ∧ 上市≥N日 ∧ 20日均额≥阈值 ∧ 有价 ∧ 交易所∈白名单。
+    交易所白名单默认 (".SH", ".SZ")，即北交所 .BJ 不进池（原因见 EXCHANGE_WHITELIST
+    注释）；传 None 关闭该过滤，等价于 2026-12-06 之前的旧行为（含北交所）。
+
+    注意：过滤只作用于 `Panel.univ`，宽表的 columns 仍保留全部票（含 BJ），
+    以免下游按列数/列对齐的代码（market_cap_tiers、基准计算）发生维度变化。
+    """
     cols = ["close", "vol", "amount", "adj_factor", "is_st", "listed_days", "circ_mv"]
     if with_low:
         cols.append("low")
@@ -81,6 +106,13 @@ def load_panel(src: str = DEFAULT_SRC,
 
     liq = amt.rolling(LIQ_WIN, min_periods=15).mean()
     univ = (st.fillna(1) == 0) & (lis >= min_listed) & (liq >= min_amount) & close.notna()
+    if exchange_whitelist:
+        # 逐列（按 ts_code）交易所白名单；DataFrame & Series 按列对齐广播
+        _allowed = pd.Series(
+            [str(c).endswith(tuple(exchange_whitelist)) for c in close.columns],
+            index=close.columns,
+        )
+        univ = univ & _allowed
     return Panel(close=close, low=low, vol=vol, amount=amt, circ_mv=mv, univ=univ)
 
 
