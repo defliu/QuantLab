@@ -21,6 +21,9 @@ passorder」，心跳该看的东西全变了。
   5. 自闭环策略的 `[P16xxx][HEART]`（2026-12-03 新增，T-20261017-001）：`passive=True`、
      HEART 停更 >5 分钟、`risk_sold` 近 35 分钟正增量，任一出现即告警。EXEC 壳（外部腿）
      不打 HEART，按「无 HEART 源」SKIP，不误报。
+  6. 自闭环壳 `[P16G2I][REPORT] fills=N -> {"ok": false}`（2026-12-06 新增，W48-A）：
+     `/report/g2sbx` 是沙箱账本的**唯一持久化通道**，回写失败意味着 hold_dates 没落盘，
+     下次重启会退回构建期快照。当日出现 ok:false（或未恢复的 REPORT-FAIL）即告警。
 
 **ENS 不再监控**：它的 xtquant 外部腿在 2.1.33 上已不可用（`XtMiniQmt.exe` 不再自带），
 本条只留一行 SKIP 说明，不当故障报。
@@ -77,16 +80,17 @@ SHELLS = {
 #   [P16G2I][HEART] ... risk_sold=N risk_count=N ... passive=False
 # 是当前唯一能反映「内置风控是否还活着」的数据源；EXEC 壳（外部腿）没有这条输出。
 #
-# 逻辑名 -> (客户端目录, 模型名, HEART 标签)
+# 逻辑名 -> (客户端目录, 模型名, HEART 标签, hub 路由 key)
 #
 # ★ 2026-12-05（W44）：SHELLS 移除 "G2-sbx" 后，hub 的 g2sbx 路由不再由 check_shell
 #   做存活判定。该路由现在的唯一用途是承接自闭环壳的 POST /report/g2sbx（沙箱账本
 #   落盘 + 回补建仓日），不参与信号分发；它是否注册由 main() 打印的
 #   [HUB] <port> 路由={...} 一行体现（缺 g2sbx 会在该行直接看出来）。
 #   /report 失败本身由壳自己打 [P16G2I][REPORT] fills=N -> {"ok": false, ...} 并下轮
-#   重试，属「有日志可查但本脚本不判」的范围，补判需另开任务（W44 只收登记表漂移）。
+#   重试。★ 2026-12-06（W48-A）：该失败已由下方 check_report_fills() 判，见 SELF_CONTAINED
+#   之后的新增巡检段——账本没落盘属真风险，不再只留日志。
 SELF_CONTAINED = {
-    "G2I-sbx": (r"D:\QMT交易端模拟", "STRATEGY_P16_G2_SELFCONTAINED", "P16G2I"),
+    "G2I-sbx": (r"D:\QMT交易端模拟", "STRATEGY_P16_G2_SELFCONTAINED", "P16G2I", "g2sbx"),
 }
 
 HEART_STALE_MIN = 5          # HEART 每 60s 一条；>5 分钟视为停更
@@ -98,6 +102,13 @@ HEART_RE = re.compile(
     r"\[(?P<tag>P16[A-Z0-9]+)\]\[HEART\] (?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})"
     r".*?risk_sold=(?P<risk_sold>\d+).*?passive=(?P<passive>True|False)"
 )
+
+# /report 回执行：`[P16G2I][REPORT] fills=1 -> {"ok": true, "appended": 1, ...}`
+# 注意 hub 的失败回执也是 HTTP 200 + body ok:false（503 才会抛异常走 REPORT-FAIL），
+# 所以只判 HTTP 状态码不够，必须读 body。
+REPORT_RE = re.compile(
+    r"\[(?P<tag>P16[A-Z0-9]+)\]\[REPORT\] fills=(?P<fills>\d+) -> (?P<body>.*)$")
+REPORT_OK_RE = re.compile(r'"ok"\s*:\s*(true|false)', re.I)
 
 # 干跑钩子：--now / --date 只改本进程的取值，不改变默认调度行为。
 _NOW_OVERRIDE = None
@@ -402,6 +413,68 @@ def check_heartbeat(name, client_dir, model, tag, now, state, persist=True):
         last.group("ts"), risk_sold, age_min)
 
 
+def check_report_fills(name, client_dir, model, tag, route, now):
+    """`/report/g2sbx` 账本回写结果巡检（2026-12-06，W48-A）。返回 (level, msg)。
+
+    **为什么必须判**：自闭环壳的账本唯一持久化通道就是 POST /report/g2sbx——
+    QMT 内置 `open()` 全封、客户端每日重启，`_g_hold_dates` 只有构建期快照一份。
+    hub 回 `{"ok": false}`（如 ledger_aborted / account_mismatch）时壳只打一行日志
+    并下轮重试，没有任何外部脚本读它 ⇒ 账本可能整日没落盘而巡检全绿。
+    后果：次日重启后 hold_dates 退回快照值，已卖票被当持仓（永不再买）、
+    新买票无持有期（不进风控）。
+
+    判据：
+      · 当日截至 now 的 `[TAG][REPORT] ... "ok": false` 次数 > 0 → ALERT；
+      · 同日 `[TAG][REPORT-FAIL]`（HTTP 层异常，壳已入队重试）计入失败总数，
+        文案里单列，便于区分「hub 拒收」与「hub 连不上」；
+      · 有 ok:true 且无失败 → OK（贴成功笔数，证明通道确实在走）；
+      · 当日无该模型日志 / 无任何 REPORT 行 → SKIP（未成交即不会回报，属正常）。
+
+    只认「截至 now 已发生」的行，干跑回放历史日期时不会被收盘后的重试掩盖。
+    """
+    date = now.strftime("%Y%m%d")
+    txt, logp = _read_log(client_dir, date)
+    lines = _model_lines(txt, model)
+    if not lines:
+        return "SKIP", "今日无该模型日志（未加载）: %s" % os.path.basename(logp)
+
+    n_ok = 0
+    n_bad = 0
+    n_transport = 0
+    last_bad = ""
+    for ln in lines:
+        ts = _parse_ts(ln[:19])
+        if ts is not None and ts > now:
+            continue
+        m = REPORT_RE.search(ln)
+        if m and m.group("tag") == tag:
+            om = REPORT_OK_RE.search(m.group("body"))
+            if om and om.group(1).lower() == "false":
+                n_bad += 1
+                last_bad = ln[11:19]
+            elif om:
+                n_ok += 1
+            continue
+        if "[%s][REPORT-FAIL]" % tag in ln:
+            n_transport += 1
+            last_bad = ln[11:19]
+
+    if not (n_ok or n_bad or n_transport):
+        return "SKIP", "今日无 [%s][REPORT] 回执（无成交或未上报）" % tag
+
+    if n_bad or n_transport:
+        detail = []
+        if n_bad:
+            detail.append("hub 拒收 %d 次" % n_bad)
+        if n_transport:
+            detail.append("连接失败 %d 次" % n_transport)
+        return "ALERT", (
+            "沙箱账本回写失败 %d 次（%s，最后 %s，成功 %d 次），"
+            "下次重启 hold_dates 可能回退到快照值——查 hub /report/%s 与 qmt_signal_hub 日志"
+            % (n_bad + n_transport, "/".join(detail), last_bad or "-", n_ok, route))
+    return "OK", "账本回写 %d 次全部 ok（hub /report 正常）" % n_ok
+
+
 def main():
     ap = argparse.ArgumentParser(description="P16 链路健康巡检（hub / 执行壳 / 自闭环 HEART）")
     ap.add_argument("--dry-run", action="store_true",
@@ -471,6 +544,12 @@ def main():
         print("  [%s] %-9s %s" % (level, hb_name, msg))
         if level == "ALERT":
             alerts.append("%s: %s" % (hb_name, msg))
+        # ---- 账本回写（2026-12-06，W48-A）----
+        level, msg = check_report_fills(hb_name, hb_spec[0], hb_spec[1], hb_spec[2],
+                                        hb_spec[3], _now())
+        print("  [%s] %-9s %s" % (level, hb_name + "/报告", msg))
+        if level == "ALERT":
+            alerts.append("%s/报告: %s" % (hb_name, msg))
     if args.dry_run:
         print("  [DRY] 不写 HEART 状态文件、不发飞书")
     else:
@@ -484,7 +563,8 @@ def main():
            "\n\n排查方向：hub 未听 → `scripts/qmt_signal_hub.ps1 -Mode Start`；" \
            "路由无信号 → 看计划文件日期/是否当天生成；" \
            "无 INIT → 客户端里该策略未启动；计划未生成 → 看 09:36/09:40 计划任务日志；" \
-           "passive=True / HEART 停更 / risk_sold 增长 → 看该客户端 FormulaOutput 日志上方 WARN/ERR。"
+           "passive=True / HEART 停更 / risk_sold 增长 → 看该客户端 FormulaOutput 日志上方 WARN/ERR；" \
+           "账本回写失败 → 看 hub 日志的 ledger_aborted/account_mismatch，账本没落盘时次日 hold_dates 会退快照。"
     if args.dry_run:
         print("[DRY] 告警正文（未发送）：\n" + body)
         try:
