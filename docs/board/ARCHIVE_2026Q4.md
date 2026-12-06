@@ -5,10 +5,11 @@
 > 二、进行中/待办条目正文：主看板只留摘要，正文逐字保留在此，按任务 ID 检索。
 > 状态以主看板为准；本文件是证据快照。
 
-## 一、已完成 / 已关闭条目（158 条，原文）
+## 一、已完成 / 已关闭条目（159 条，原文）
 
 | ID | 任务 | 优先级 | 状态/说明 |
 | --- | --- | --- | --- |
+| **T-20261206-010** | **repowiki 补两卡：任务治理三层结构与 engram 写入规范（W62 / W65）** | **P2（✅ 分支 `docs/repowiki-knowledge-20261206`；未 push / 未合 master / 未修 9 个历史漂移）** | **交付**：新增 `.qoder/repowiki/zh/content/项目管理/任务治理与知识库三层结构.md`（64 行）与 `engram记忆写入规范.md`（47 行）；`lock.json` 同步（`count` 244→246，两卡指纹）。**口径修正**：W62 首版两卡计数口径与缺空行已校正（commit `5b83641`）。**边界**：只新增卡 + 刷新自身指纹，未触碰 9 项历史漂移。 |
 | **T-20261206-011** | **踩坑总索引建立与行号锚点修补（W59 / W63）** | **P2（✅ 分支 `docs/pitfall-index-20261206`；未 push / 未合 master）** | **交付**：新建 `docs/rules/踩坑总索引.md`（528 行，66 条主题 / 5 大类，归并 5 源 362 条原始记录），作为「遇问题先查这里」的唯一导航入口，不替代权威规则（权威源仍是 `AGENTS.md` 与代码）。**修补**：行号锚点与引用歧义逐条校正，编制说明条数 56→66 改正；对照报告 `docs/reports/踩坑总索引行号锚点修补_20261206.md`（82 行）。**边界**：只新增文件 + 修索引自身锚点，未改 `全局复利与踩坑日志.md`、`全局控制台.md`、`AGENTS.md`。 |
 | **T-20261206-012** | **知识体系治理规则硬化：开工检索清单 + engram 落库模板 + 收尾勾选（W56）** | **P2（✅ 分支 `docs/governance-20261206`；未 push / 未合 master）** | **背景**：知识库规则此前是「建议」而非「动作」，执行率不可观测。**改动**：`AGENTS.md` +15 行（开工必读检索清单、收尾勾选三项）、`docs/rules/项目治理与知识库.md` +15 行（engram 落库模板：类型 / 判据 / 反例三字段）、报告 `docs/reports/知识体系治理_规则硬化_20261206.md`（74 行）。**边界**：只加规则文本，不改任何代码、数据、定时任务。 |
 | **T-20261206-006** | **✅ 已完成：repowiki 补卡「计划任务环境变量与渠道判定」（S4U 下夸克 CLI 需 `DSH_HOME` 锚点）（W57）** | **P2（✅ 分支 `docs/repowiki-dsh-anchor-20261206`；未 push / 未合 master / 未修 9 个历史漂移）** | **背景**：W52 定性 `Quant_QuarkShare_Update` / `Quant_QuarkBackup_Daily` 的 `Result=2` 第二段根因是 `quark-drive.cjs:45` 的 `Lw()` 只按 `DSH_SESSION_ID` / `DSH_HOME` 是否存在选渠道，S4U 任务无这些变量 → 退 `openclaw` → `code:-103 未登录`；YG 已批准补卡。**方案**：选 B 新建卡而非追加原卡——实测 `append` 对 `环境搭建与部署配置.md`（89,087 B / CRLF=739）会按 `newline="\n"` 把整卡重写成 LF，产生 89 KB 假 diff，且刷指纹会把该卡从 9 个 `[MODIFIED]` 洗成 8 个，违反「不修历史漂移」红线。**新卡**：`.qoder/repowiki/zh/content/部署与运维/计划任务环境变量与渠道判定.md`（7,912 B / 102 行 / 无 BOM / LF-only），含现象 / 判据 / 修法 / 验证方法（清空 `DSH_*` 应报 `-103`，只补 `DSH_HOME` 应 `code:0`）/ 影响范围 / prov 块（`校验: VERIFIED`）。**验证**：`repowiki_provenance.py check` 改前 = 改后 = **9 项 `[MODIFIED]`**（RC=1），集合逐条相同、`added=0`；`lint --cutoff 2026-11-20` → `[OK] 244 篇卡片无证据缺口` RC=0；`append` 输出 `[APPEND] 已追加 4579 字符 …（指纹已刷新）` RC=0，`lock.json` `count=244`。**遗留**：新卡 LF-only，共享 `core.autocrlf=true` 下次 checkout 可能变第 10 个 `[MODIFIED]`；`知识库导航.md` 未登记（改它同样会洗漂移）；`last_append.drift_forced=true`。**报告**：`docs/reports/repowiki补卡_DSH锚点_20261206.md`。 |
