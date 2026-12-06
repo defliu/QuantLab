@@ -1,5 +1,5 @@
 {
-  "count": 243,
+  "count": 245,
   "files": {
     "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/技术栈.md": {
       "mtime": 1796067054,
@@ -1201,6 +1201,16 @@
       "sha256": "6ff05e23025cd821f5cafc579b1f338d3fc209e140af5217f4b4b222c39d2dbd",
       "size": 14136
     },
+    "zh/content/项目管理/engram记忆写入规范.md": {
+      "mtime": 1796564092,
+      "sha256": "68e42f7f3bbcd5c8d23b21ebbb20ade1a1f286ced5c500daf21348307e8e7114",
+      "size": 3840
+    },
+    "zh/content/项目管理/任务治理与知识库三层结构.md": {
+      "mtime": 1796564092,
+      "sha256": "6527a0a06bfa672722a7aeb960970c2a771dc610d524767601cfc69665dfef7b",
+      "size": 7238
+    },
     "zh/content/项目管理/控制台看板与研究流程.md": {
       "mtime": 1796066702,
       "sha256": "11bc6c836449c8e97d07393feac5dac7780add25424124328e5b6abe5f7f389f",
@@ -1218,9 +1228,9 @@
     }
   },
   "last_append": {
-    "at": "2026-12-02T00:30:00",
+    "at": "2026-12-06T21:34:52",
     "drift_forced": true,
-    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md"
+    "file": "zh/content/项目管理/engram记忆写入规范.md"
   },
   "root": "repowiki",
   "schema": 1,
