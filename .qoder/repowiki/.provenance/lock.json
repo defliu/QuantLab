@@ -1,5 +1,5 @@
 {
-  "count": 244,
+  "count": 246,
   "files": {
     "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/技术栈.md": {
       "mtime": 1796067054,
@@ -1206,6 +1206,16 @@
       "sha256": "6ff05e23025cd821f5cafc579b1f338d3fc209e140af5217f4b4b222c39d2dbd",
       "size": 14136
     },
+    "zh/content/项目管理/engram记忆写入规范.md": {
+      "mtime": 1796565015,
+      "sha256": "daed623e7d96664a4f2fb38757ed29d92bead44742f0403cf05aec89b932bfab",
+      "size": 3841
+    },
+    "zh/content/项目管理/任务治理与知识库三层结构.md": {
+      "mtime": 1796565025,
+      "sha256": "8456e6d5adf49afbacb9894285ed1568019ee0d0c67ca5db29b832ad004bf8c5",
+      "size": 7538
+    },
     "zh/content/项目管理/控制台看板与研究流程.md": {
       "mtime": 1796066702,
       "sha256": "11bc6c836449c8e97d07393feac5dac7780add25424124328e5b6abe5f7f389f",
@@ -1223,9 +1233,9 @@
     }
   },
   "last_append": {
-    "at": "2026-12-06T20:56:36",
+    "at": "2026-12-06T21:34:52",
     "drift_forced": true,
-    "file": "zh/content/部署与运维/计划任务环境变量与渠道判定.md"
+    "file": "zh/content/项目管理/engram记忆写入规范.md"
   },
   "root": "repowiki",
   "schema": 1,
