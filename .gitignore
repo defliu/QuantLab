@@ -263,3 +263,8 @@ projects/Project_16_LightGBM股票大师/build/strategy_p16_*_[0-9][0-9][0-9][0-
 # 本地工具缓存（本轮未出现，预防性拦截，避免下次又变成噪声）
 .mypy_cache/
 .ruff_cache/
+
+# 看板瘦身（2026-12-06 T-20261206-004）前的原始快照：只用于本地回滚，
+# 正文已全文并入 docs/board/ARCHIVE_2026Q4.md 与新版看板，不再重复入库。
+# 回滚路径与 sha256 见 docs/reports/知识体系治理_看板瘦身与踩坑日志解冻_20261206.md。
+docs/board/_pre_slim_20261206/
