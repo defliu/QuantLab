@@ -190,10 +190,17 @@ def main(argv=None):
         print("  合并后 %d 行；2026Q3 覆盖 %d/%d = %.2f%%" % (len(merged), q3_codes, univ, 100.0 * q3_codes / univ))
         # 校验：新增行里不得有重复键
         dup_add = int(add.duplicated(subset=["ts_code", "end_date"]).sum())
+        # 校验：合并前后重复键数必须完全相同（纯追加不得改变既有多版本基线）
+        dup_before = int(old.duplicated(subset=["ts_code", "end_date"]).sum())
+        dup_after = int(merged.duplicated(subset=["ts_code", "end_date"]).sum())
         print("  新增行内重复键 = %d（必须 0）" % dup_add)
+        print("  重复键数 before=%d after=%d（必须相同）" % (dup_before, dup_after))
         if dup_add:
             print("  [ABORT] 新增行存在重复键，停止")
             return 3
+        if dup_before != dup_after:
+            print("  [ABORT] 合并后重复键数变化，停止")
+            return 10
 
         result[t] = {
             "before": len(old),
@@ -201,6 +208,8 @@ def main(argv=None):
             "after": len(merged),
             "q3_codes": int(q3_codes),
             "coverage_pct": round(100.0 * q3_codes / univ, 2),
+            "dup_before": dup_before,
+            "dup_after": dup_after,
         }
 
         if not args.apply:
@@ -230,6 +239,14 @@ def main(argv=None):
         except (pa.ArrowInvalid, pa.ArrowNotImplementedError) as e:
             print("  [ABORT] schema cast 失败：%s" % e)
             return 7
+        # 写盘前硬断言：cast 后必须与生产表 schema 完全一致（W53 任务书要求）
+        if not tbl.schema.equals(old_schema):
+            print("  [ABORT] schema 与生产表不一致（cast 未生效）")
+            for f_old, f_new in zip(old_schema, tbl.schema):
+                if not f_old.equals(f_new):
+                    print("    %s: %s -> %s" % (f_old.name, f_old.type, f_new.type))
+            return 8
+        print("  [SCHEMA] cast 生效，schema.equals(old) = True")
         pq.write_table(tbl, tmp)
         chk = pq.ParquetFile(tmp).metadata.num_rows
         if chk != len(merged):
@@ -237,8 +254,13 @@ def main(argv=None):
             os.remove(tmp)
             return 6
         os.replace(tmp, prod)
-        after = pq.ParquetFile(prod).metadata.num_rows
-        print("  [REPLACED] %s rows=%d bytes=%d" % (prod, after, os.path.getsize(prod)))
+        after_pf = pq.ParquetFile(prod)
+        after = after_pf.metadata.num_rows
+        if not after_pf.schema_arrow.equals(old_schema):
+            print("  [ABORT] 落盘后 schema 与备份不一致")
+            return 9
+        print("  [REPLACED] %s rows=%d bytes=%d sha256=%s" % (
+            prod, after, os.path.getsize(prod), sha256(prod)))
 
     out = os.path.join(CACHE, "q3_merge_result_20261206.json")
     with open(out, "w", encoding="utf-8") as f:
