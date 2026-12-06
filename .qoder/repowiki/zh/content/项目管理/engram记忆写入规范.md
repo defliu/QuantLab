@@ -3,6 +3,7 @@
 > 定位：engram（MCP 工具，项目作用域 `quantlab`，DB `~/.engram/engram.db`）的落库标题与检索口径，以及 2026-12-06 的本机复验记录。
 > 关联：`docs/rules/项目治理与知识库.md`（分支 `docs/governance-20261206`）、W56 报告 `docs/reports/知识体系治理_规则硬化_20261206.md`。
 > 边界：本文只写可执行口径，不新造封装工具。
+
 ### 一、落库：标题必须是「英文 ASCII 锚点 + 中文正文」
 
 engram 底层是 SQLite FTS5，标题与正文一起进索引。标题里没有 ASCII 锚点，后续按英文词检索就召回不到。
