@@ -188,3 +188,13 @@ CHECK_RC=1
 | 不 push、不合 master | ✅ 仅在本地分支提交 |
 | 分支 `docs/repowiki-dsh-anchor-20261206` | ✅ |
 | 用 `repowiki_provenance.py append` 改卡，不手写 provenance | ✅ `append` rc=0，指纹由工具刷新 |
+
+---
+
+## 八、提交
+
+- 分支：`docs/repowiki-dsh-anchor-20261206`（基于 `f62c33d`）
+- 主提交：`2a51df9` `docs(repowiki): 补卡 计划任务环境变量与渠道判定（DSH_HOME 锚点，W57）`（本报告补记单独提交，最终头以 `git log -1` 为准）
+- 文件（4 个，+301/−3）：新卡 102 行、`lock.json`（`count` 243→244 + 新卡指纹 + `last_append`）、本报告 190 行、看板 1 行（`T-20261206-006`）。
+- 提交后 `check` 仍为 9 项 `[MODIFIED]`（RC=1，`added=0`），`lint --cutoff 2026-11-20 --strict` → `[OK] 244 篇卡片无证据缺口` RC=0。
+- 未 push、未合 master；主树 `f62c33d` 上两个 quark `.ps1` 的 ` M` 原样保留。
