@@ -59,6 +59,12 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
 $env:PYTHONIOENCODING = "utf-8"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
+# 2026-12-06（配置新夸克 CLI 时发现）：CLI 的「渠道标识」靠环境变量判定
+#   （quark-drive.cjs 内 Lw()：DSH_SESSION_ID 或 DSH_HOME 存在 => deepseek 渠道）。
+# 计划任务以 S4U 启动时这两个变量都不存在，渠道退化成 openclaw，
+# 读不到 deepseek 目录下的授权，命令直接报「未登录，请先执行 login 命令完成登录授权」。
+# 这里补一个锚点变量（值不参与业务逻辑，只用于命中判定），保证渠道稳定为 deepseek。
+if (-not $env:DSH_HOME) { $env:DSH_HOME = "C:\QuantLab\data\quark_share_update\.channel-anchor" }
 
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $log) | Out-Null
 

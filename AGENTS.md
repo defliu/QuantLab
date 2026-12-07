@@ -12,6 +12,17 @@
 - 查「当时为什么拍板 / 某坑结论 / 参数来历」走 `python scripts/trae_memory_search.py -q "<关键词>"`，再用 `--id` 展开；TRAE 会话资产是历史快照，不是权威结论，数字 / 状态必须复核。
 - engram 持久记忆按 Memory Protocol 使用：会话开始 `mem_current_project` + `mem_search`，做出决策 / 修 bug / 发现约定立即 `mem_save`，压缩 / 结束用 `mem_context` / 会话摘要恢复。中文检索必须用英文锚点标题，禁止 CLI 裸存。
 
+## 0A. 开工前检索清单（硬动作，2026-12-06 立）
+
+> 先把已有结论找出来，再动手。本清单是可勾选项，不是「注意 / 重视」；每条都给了命令或路径。凡涉及**外部服务 / 第三方工具 / 数据源 / 定时任务**的任务，五处必须全部实际查一遍并把命中结果记进开工记录，不许凭印象说「查过了」。2026-12-06 夸克 50MB 事故就是四处 0 命中判错后从零验证两小时，事后发现看板与 TRAE 早有记录，工具本身是好的、是没调用。
+
+- [ ] **① 看板**：`Select-String -Path 全局控制台.md -Pattern "<关键词>"`（POSIX shell 用 `grep -n "<关键词>" 全局控制台.md`）。命中行号即读上下文，别只看命中行。
+- [ ] **② 踩坑索引**：`Select-String -Path docs\rules\踩坑总索引.md -Pattern "<关键词>"`（另一 Bot 在建，路径先按此写；文件不存在记为「索引尚未建立」，不算跳过）。
+- [ ] **③ TRAE 记忆**：`D:\Python311\python.exe scripts/trae_memory_search.py -q "<关键词>"`，有命中用 `--id <session_id>` 展开全文。中文查不到改英文锚点（quark / 50MB / download / TOP_N / xtquant 等）。实测例：`-q "夸克 50MB 下载"` 返回 2 条（session `6ade51c6…`）。
+- [ ] **④ engram**：`mem_search` 传**单个英文锚点词**逐个查（如 `Quark`、`ghost`、`passorder`、`STOP_LOSS`），不要传多词长串。**2026-12-06 实测**：`Quark`→2 条、`ghost`→1 条、`夸克`→1 条；而 `Quark 50MB download limit`→0、`夸克 下载`→0、`夸克 quark 下载 50MB 上限`→0。故 FTS5 是按查询词 AND 匹配，长串只要一个 token 不匹配就全 0；单中文词并非必 miss，但召回不稳。落库标题嵌 ASCII 单词锚点、检索用单词，两条一起才算闭环。会话开始先 `mem_current_project` 确认项目。
+- [ ] **⑤ repowiki 与 PROJECT_MEMORY**：读 `.qoder\repowiki\zh\content\知识库导航.md` 找主题文档 / 知识卡；再读目标项目 `PROJECT_MEMORY.md`（如 `projects\Project_16_LightGBM股票大师\PROJECT_MEMORY.md`）。
+- [ ] **判断标准（硬）**：如果这次要动手的事涉及外部服务 / 第三方工具 / 数据源 / 定时任务，**且上述五处全部 0 命中**，才允许从零验证；只要任一处有命中，必须先读已有记录再决定是否动手，禁止跳过。其余类型任务至少完成 ① ③ ⑤。
+
 ## 1. 项目定位与目录分层
 
 - 本项目是 A 股量化研究与实盘框架，覆盖因子研究、回测验证、风控、miniQMT 实盘交易完整链路。
@@ -27,6 +38,10 @@
 - 改已封存卡片一律走 `D:\Python311\python.exe scripts/repowiki_provenance.py append --card <相对路径> --heading <日期 更新：标题> --body <片段文件>`；禁止编辑器直改。工具写入前比 `sha256`，不符即 `[CONFLICT]` 中止；`--allow-drift` 只在必要时用，会在 `lock.json` 留痕。生成器新建 / 大改先 `seal` 认领再 `append`。收尾必须 `lint --cutoff <YYYY-MM-DD> --strict` 与 `check` 双 rc=0。该机制只保证口径与来源交代，不替代回测复算与审计。
 - `.qoder/repowiki/.provenance/lock.json` 不得手改，只能由真实卡 append 工具刷新。封存卡中的旧行号引用用 append 注记说明漂移，不直接改旧链接。
 - 任务完成必须明确汇报完成状态、commit、验证结果、遗留尾巴，并区分本任务相关与无关历史遗留。
+- 任务收尾三条硬勾选（2026-12-06 立，把「收尾同步」从原则变成动作）：
+  - [ ] **新坑入库**：本次是否产生了新的坑 / 新结论？有则必须写进 `全局复利与踩坑日志.md`（含触发条件、现象、根因、规避），不得留在会话里。
+  - [ ] **踩坑索引**：本次结论是否需要进 `docs\rules\踩坑总索引.md`？需要则在收尾时把条目（关键词 + 一句话 + 日志锚点）登记进去，索引文件不存在就建，别让检索落空。
+  - [ ] **可复用产物**：本次是否产生了可复用的命令 / 脚本？有则说明落在哪个路径（一次性探针进 `scripts\oneoff\`，规则长文进 `docs\rules\`，报告进 `docs\reports\`），没落盘等于没产出。
 
 ## 3. 当前看板、Git 与工作区治理
 
