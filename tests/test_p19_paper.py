@@ -402,15 +402,17 @@ def test_skip_em_keeps_versioned_event_cache(tmp_path, monkeypatch):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     cache_path = data_dir / "em_cb_list_20261201.parquet"
-    pd.DataFrame(
+    cache_path.write_bytes(b"parquet fixture")
+    cache = pd.DataFrame(
         {
             "SECUCODE": ["123092.SZ"],
             "SECURITY_CODE": ["123092"],
             "NOTICE_DATE_SH": ["2026-11-19 00:00:00"],
             "EXECUTE_REASON_SH": [5],
         }
-    ).to_parquet(cache_path, index=False)
+    )
     monkeypatch.setattr(refresh, "PROJECT_DIR", str(tmp_path))
+    monkeypatch.setattr(refresh.pd, "read_parquet", lambda path: cache)
 
     loaded = refresh._load_em_cache()
 
