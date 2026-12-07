@@ -13,6 +13,7 @@ data/cache/
 projects/Project_16_LightGBM股票大师/data/cache/
 *.log
 *.parquet
+!projects/Project_19_可转债双低/data/em_cb_list_*.parquet
 
 # 系统
 .DS_Store
