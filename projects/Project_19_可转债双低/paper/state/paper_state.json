@@ -2,80 +2,80 @@
   "schema": "p19.paper.v1",
   "inception_date": "20261130",
   "initial_nav": 100000.0,
-  "last_date": "20261207",
+  "last_date": "20261208",
   "cash": 10681.78,
   "positions": {
     "127061.SZ": {
       "qty": 50,
       "cost": 84.811,
       "open_date": "20261201",
-      "last_close": 83.299
+      "last_close": 85.564
     },
     "113056.SH": {
       "qty": 40,
       "cost": 119.2839,
       "open_date": "20261201",
-      "last_close": 117.75
+      "last_close": 118.179
     },
     "113062.SH": {
       "qty": 40,
       "cost": 122.7245,
       "open_date": "20261201",
-      "last_close": 123.331
+      "last_close": 123.892
     },
     "127040.SZ": {
       "qty": 40,
       "cost": 113.7537,
       "open_date": "20261201",
-      "last_close": 112.3
+      "last_close": 112.7
     },
     "127045.SZ": {
       "qty": 40,
       "cost": 111.0022,
       "open_date": "20261201",
-      "last_close": 109.599
+      "last_close": 110.955
     },
     "113052.SH": {
       "qty": 40,
       "cost": 111.2813,
       "open_date": "20261201",
-      "last_close": 111.096
+      "last_close": 111.147
     },
     "110095.SH": {
       "qty": 40,
       "cost": 104.0198,
       "open_date": "20261201",
-      "last_close": 98.589
+      "last_close": 100.336
     },
     "113631.SH": {
       "qty": 40,
       "cost": 122.2745,
       "open_date": "20261201",
-      "last_close": 121.992
+      "last_close": 123.817
     },
     "127110.SZ": {
       "qty": 30,
       "cost": 129.7099,
       "open_date": "20261201",
-      "last_close": 135.669
+      "last_close": 136.145
     },
     "118034.SH": {
       "qty": 40,
       "cost": 108.8018,
       "open_date": "20261201",
-      "last_close": 104.067
+      "last_close": 105.312
     },
     "127056.SZ": {
       "qty": 40,
       "cost": 112.4235,
       "open_date": "20261201",
-      "last_close": 111.102
+      "last_close": 111.632
     },
     "113058.SH": {
       "qty": 40,
       "cost": 116.0232,
       "open_date": "20261201",
-      "last_close": 113.927
+      "last_close": 115.003
     },
     "113681.SH": {
       "qty": 30,
@@ -87,43 +87,43 @@
       "qty": 40,
       "cost": 110.8992,
       "open_date": "20261201",
-      "last_close": 110.298
+      "last_close": 110.613
     },
     "127047.SZ": {
       "qty": 40,
       "cost": 121.9944,
       "open_date": "20261201",
-      "last_close": 118.326
+      "last_close": 119.017
     },
     "113691.SH": {
       "qty": 40,
       "cost": 119.0238,
       "open_date": "20261201",
-      "last_close": 114.422
+      "last_close": 116.739
     },
     "113054.SH": {
       "qty": 40,
       "cost": 118.0236,
       "open_date": "20261201",
-      "last_close": 115.127
+      "last_close": 115.925
     },
     "127050.SZ": {
       "qty": 40,
       "cost": 121.2132,
       "open_date": "20261201",
-      "last_close": 123.65
+      "last_close": 124.918
     },
     "127084.SZ": {
       "qty": 30,
       "cost": 132.3465,
       "open_date": "20261201",
-      "last_close": 128.901
+      "last_close": 130.523
     },
     "123150.SZ": {
       "qty": 30,
       "cost": 129.0258,
       "open_date": "20261201",
-      "last_close": 128.411
+      "last_close": 130.865
     }
   },
   "pending": null,
@@ -182,6 +182,14 @@
       "nav": 98893.93,
       "cash": 10681.78,
       "market_value": 88212.15,
+      "n_positions": 20,
+      "note": ""
+    },
+    {
+      "date": "20261208",
+      "nav": 99728.1,
+      "cash": 10681.78,
+      "market_value": 89046.32,
       "n_positions": 20,
       "note": ""
     }
