@@ -61,13 +61,33 @@ if (Test-Path $snapSrc) {
 }
 # ---- V1.3 快照留档（2026-09-20 立，T-20260920-001 扩展）：latest_features.parquet 为 16:30 merge 产物，夜间脚本不改动 ----
 # compare_v13_daily.py（20:12 调度）用它重放 deploy_predict.py --model v3 对比当日 V1.3 候选（data/selections/<runDay>_model_top10.csv）
+# 2026-12-07 增「源未变化则跳过」（W71，YG 拍板方案一：保留链路，只加跳过条件）：
+#   latest_features.parquet 自 2026-10-23 xtdata 断供后长期不变，旧逻辑每日无条件复制，
+#   导致 31 个 snapshot_v13_* 全是同一份 10-23 内容（sha256 均 A028BB38…），
+#   留档彻底失去「当日输入可复现」的意义。现以「目标已存在 且 max(trade_date) 相同 且
+#   sha256 相同」为跳过条件：源一旦推进（面板末行镜像更新）即恢复每日留档。
+#   不删历史 snapshot_v13_*，不删本段 —— 方案一保留链路。
 $snapFail13 = 0
 $snapSrc13 = "$dir\data_live\latest_features.parquet"
 $snapDst13 = "$dir\data_live\snapshot_v13_${runDay}.parquet"
 if (Test-Path $snapSrc13) {
-    Copy-Item -LiteralPath $snapSrc13 -Destination $snapDst13 -Force
-    if ($LASTEXITCODE -ne 0) { $snapFail13 = 1 }
-    Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] 快照留档 v13 latest_features.parquet -> snapshot_v13_${runDay}.parquet exit=$LASTEXITCODE" -Encoding UTF8
+    $srcHash13 = (Get-FileHash -LiteralPath $snapSrc13 -Algorithm SHA256).Hash
+    $sameAsDst = $false
+    if (Test-Path $snapDst13) {
+        $dstHash13 = (Get-FileHash -LiteralPath $snapDst13 -Algorithm SHA256).Hash
+        if ($dstHash13 -eq $srcHash13) {
+            # sha 相同已蕴含 max(trade_date) 相同；再读一次日期只为日志可读
+            $d13 = & $py -c "import pandas as pd,sys; a=pd.read_parquet(sys.argv[1],columns=['trade_date'])['trade_date'].max(); b=pd.read_parquet(sys.argv[2],columns=['trade_date'])['trade_date'].max(); print(a.strftime('%Y-%m-%d') if a==b else ('DIFF:%s|%s' % (a,b)))" $snapSrc13 $snapDst13 2>$null
+            if ($LASTEXITCODE -eq 0 -and ("$d13".Trim()) -match '^\d{4}-\d{2}-\d{2}$') { $sameAsDst = $true } else { $d13 = "sha 相同但日期读取异常，强制重拷" }
+        }
+    }
+    if ($sameAsDst) {
+        Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] [SKIP] v13 快照未变化（max(trade_date)=$d13，sha256=$($srcHash13.Substring(0,16))，snapshot_v13_${runDay}.parquet 已是最新）" -Encoding UTF8
+    } else {
+        Copy-Item -LiteralPath $snapSrc13 -Destination $snapDst13 -Force
+        if ($LASTEXITCODE -ne 0) { $snapFail13 = 1 }
+        Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] 快照留档 v13 latest_features.parquet -> snapshot_v13_${runDay}.parquet exit=$LASTEXITCODE sha256=$($srcHash13.Substring(0,16))" -Encoding UTF8
+    }
 } else {
     $snapFail13 = 1
     Add-Content -Path $log -Value "[$(Get-Date -Format 'HH:mm:ss')] [WARN] latest_features.parquet 不存在，V1.3 快照留档跳过（复跑对比将降级为健康校验）" -Encoding UTF8

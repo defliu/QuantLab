@@ -62,8 +62,13 @@ def main():
     ok("panel.incr_after_main", 'incr = incr[incr["trade_date"] > main_max]' in pv)
 
     ml = _src("merge_live_features.py")
-    ok("merge.amount_qian", 'incr["amount"].astype(float) / 1000.0' in ml)
-    ok("merge.incr_after_main", 'incr = incr[incr["trade_date"] > main_max]' in ml)
+    # 2026-12-07 YG 拍板：latest_features 改为 feature_panel_v3 末行镜像，
+    # 原「主库+增量库合并重算」逻辑已整体移除（xtdata 链 2026-11-30 永久拆除）。
+    ok("merge.no_xtdata_incr", 'incremental_daily.parquet' not in ml)
+    ok("merge.panel_source", "feature_panel_v3.parquet" in ml)
+    ok("merge.no_recompute", "def compute_price_features" not in ml)
+    ok("merge.no_asof_fill", "merge_asof" not in ml and ".fillna(" not in ml)
+    ok("merge.default_panel_max", 'default=None' in ml and "面板最大 trade_date" in ml)
 
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     return 1 if FAIL else 0
