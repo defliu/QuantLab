@@ -36,6 +36,7 @@ PY = sys.executable
 DATA = os.path.join(PROJ, "data")
 CACHE = os.path.join(DATA, "cache")
 DATA_LIVE = os.path.join(PROJ, "data_live")
+QMT_POOL = "D:/QMT_POOL"
 REPORT = os.path.join(CACHE, "nightly_check_%s.md" % time.strftime("%Y%m%d"))
 
 # P0-2: 三桥心跳状态目录（V13 前缀为 heart_v13_）
@@ -663,7 +664,7 @@ def check_e():
 def check_f(fix):
     print("\n==== F 环境与资源 ====")
     # F1 磁盘
-    for path, name in [("D:/", "D盘"), ("D:/QMT_POOL", "QMT_POOL")]:
+    for path, name in [("D:/", "D盘"), (QMT_POOL, "QMT_POOL")]:
         try:
             import shutil
             total, used, free = shutil.disk_usage(path)
@@ -671,20 +672,25 @@ def check_f(fix):
             log("F", "F1 磁盘 %s" % name, "PASS" if free_gb > 10 else "WARN", "剩余 %.1f GB" % free_gb)
         except Exception as e:
             log("F", "F1 磁盘 %s" % name, "WARN", repr(e))
-    # F2 QMT_POOL 清理（>14 天的 *_nav*.txt / 旧日志）
-    if fix and os.path.isdir("D:/QMT_POOL"):
-        removed = 0
+    # F2 QMT_POOL 旧文件盘点（交易数据永久保存红线：只读，不删除）
+    if os.path.isdir(QMT_POOL):
+        stale = []
         now = time.time()
-        for f in os.listdir("D:/QMT_POOL"):
-            fp = os.path.join("D:/QMT_POOL", f)
+        for f in os.listdir(QMT_POOL):
+            fp = os.path.join(QMT_POOL, f)
             try:
                 if os.path.isfile(fp) and now - os.path.getmtime(fp) > 14 * 86400 and \
                         (f.endswith(".txt") or f.endswith(".log") or f.endswith(".json")):
-                    os.remove(fp)
-                    removed += 1
+                    stale.append(f)
             except Exception:
                 pass
-        log("F", "F2 QMT_POOL清理", "PASS", "清理 %d 个旧文件" % removed)
+        if stale:
+            log("F", "F2 QMT_POOL旧文件", "WARN",
+                "%d 个 >14 天 txt/log/json 待人工确认（未删除，红线只增不删）：%s%s"
+                % (len(stale), ", ".join(sorted(stale)[:5]),
+                   " ..." if len(stale) > 5 else ""))
+        else:
+            log("F", "F2 QMT_POOL旧文件", "PASS", "无 >14 天 txt/log/json（只读盘点）")
     # F3 脚本冒烟（P1-8：补 ENS 链 + 心跳告警链）
     bad = []
     for s in ["refresh_panel_v3.py", "refresh_panel_enh.py", "review_full.py", "rebalance_daily.py",
