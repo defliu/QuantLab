@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-08 17:54:39",
+  "generated_at": "2026-12-09 17:56:33",
   "requested_start": "20260925",
-  "requested_end": "20261208",
+  "requested_end": "20261209",
   "stock_start": "20250101",
   "warnings": [
     "eastmoney list fetch failed, fallback local: eastmoney RPT_BOND_CB_LIST 第 2 页首行与历史页重复（分页未推进）"
@@ -9,13 +9,13 @@
   "calendar_start": "20190101",
   "calendar_end": "20271231",
   "cb_basic_rows": 1183,
-  "cb_daily_merged_from_snapshot": 821127,
-  "cb_daily_rows": 821441,
-  "cb_daily_max": "20261208",
+  "cb_daily_merged_from_snapshot": 821441,
+  "cb_daily_rows": 821755,
+  "cb_daily_max": "20261209",
   "cb_daily_failed_dates": [],
   "stock_is_st_carry_forward": true,
-  "stock_rows": 475555,
-  "stock_max": "20261208",
+  "stock_rows": 476570,
+  "stock_max": "20261209",
   "stock_codes": 1019,
   "em_fetch_ok": false,
   "em_source": "em_cb_list_20261201.parquet",
