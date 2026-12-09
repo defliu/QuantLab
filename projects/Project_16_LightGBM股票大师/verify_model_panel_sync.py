@@ -41,6 +41,19 @@ DATA = DC.DATA_DIR
 BINDING = os.path.join(DATA, "model_panel_binding.json")
 PROD_MODEL = DC.model_file("_v3")
 PANEL = os.path.join(DATA, "feature_panel_v3.parquet")
+GATE_HISTORY = os.path.join(DATA, "schedules", "gate_history.jsonl")
+V13_LAYERS = ("strategy", "model", "v13", "promote")
+GAP_WARN_DAYS = 7
+GIT_ROLLBACK_CAVEAT = (
+    "【重要】model_panel_binding.json 的 gate_rejected 字段是原地覆盖写，"
+    "历史上曾被 git 回滚，不能单独作为链断证据；请比对 "
+    "data/schedules/retrain_*.log 交叉验证真实发生过哪些门禁拒绝。"
+)
+STATE_CONSISTENT = "CONSISTENT"
+STATE_DESIGNED_WAIT = "DESIGNED_WAIT"
+STATE_CHAIN_BROKEN = "CHAIN_BROKEN"
+STATE_NO_PROMOTE = "NO_PROMOTE"
+STATE_HISTORY_MISSING = "HISTORY_MISSING"
 
 
 def count_trees(path):
@@ -57,6 +70,100 @@ def panel_max_date():
         return None
     df = pd.read_parquet(PANEL, columns=["trade_date"])
     return pd.to_datetime(df["trade_date"]).max().date()
+
+
+def parse_promote_time(binding):
+    try:
+        return datetime.datetime.strptime(str(binding.get("promote_time") or ""), "%Y%m%d_%H%M%S").date()
+    except ValueError:
+        return None
+
+
+def parse_gate_rejected_at(record):
+    raw = str(record.get("at") or "")
+    for date_format in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.datetime.strptime(raw, date_format)
+        except ValueError:
+            continue
+    return None
+
+
+def read_gate_history(path=None):
+    target = path or GATE_HISTORY
+    if not os.path.exists(target):
+        return []
+    records = []
+    try:
+        with open(target, "r", encoding="utf-8", errors="replace") as history_file:
+            for raw_line in history_file:
+                raw_line = raw_line.strip()
+                if not raw_line:
+                    continue
+                try:
+                    record = json.loads(raw_line)
+                except ValueError:
+                    continue
+                if isinstance(record, dict) and parse_gate_rejected_at(record) is not None:
+                    records.append(record)
+    except OSError:
+        return []
+    return records
+
+
+def history_to_gate(records):
+    if not records:
+        return None
+    for record in reversed(records):
+        if str(record.get("layer") or "").lower() not in V13_LAYERS:
+            continue
+        return record
+    return None
+
+
+def classify_gate_state(binding, today, gap, bind_panel, gate):
+    if gate is None:
+        message = (
+            "门禁历史缺失，诊断不可信，需人工比对 data/schedules/retrain_*.log；"
+            "本次不使用 model_panel_binding.json 的 gate_rejected 判定链断。%s"
+            % GIT_ROLLBACK_CAVEAT
+        )
+        return STATE_HISTORY_MISSING, message
+
+    if str(gate.get("event") or "") == "promote":
+        promote_date = parse_promote_time(binding)
+        days = (today - promote_date).days if promote_date is not None else "?"
+        return STATE_CONSISTENT, (
+            "门禁历史显示最近一次 V1.3 事件是 promote 成功（候选 %s）；"
+            "距上次 promote %s 天，面板自 promote 起推进 %s 天。"
+            % (gate.get("candidate", "?"), days, gap)
+        )
+
+    rejected_at = gate.get("at", "?")
+    layer = gate.get("layer", "unknown")
+    candidate = gate.get("candidate", "")
+    reason = gate.get("reason", "")
+    try:
+        next_retrain = datetime.date.fromisoformat(str(gate.get("next_retrain"))[:10])
+    except (TypeError, ValueError):
+        next_retrain = None
+    if next_retrain is not None and today <= next_retrain:
+        return STATE_DESIGNED_WAIT, (
+            "门禁于 %s 在 %s 层拒绝候选 %s（%s）；模型有意保持面板 %s 版，"
+            "等待下次周更 %s。"
+            % (rejected_at, layer, candidate, reason, bind_panel, next_retrain)
+        )
+
+    rejected_time = parse_gate_rejected_at(gate)
+    if rejected_time is not None:
+        return STATE_CHAIN_BROKEN, (
+            "已过期望重训日 %s 仍无新 promote；上次门禁拒绝为 %s（候选 %s）。请人工检查周更链。"
+            % (next_retrain or "?", rejected_at, candidate)
+        )
+    return STATE_NO_PROMOTE, (
+        "距上次 promote（%s，面板 %s）已多日，且无有效门禁历史可判断。"
+        % (binding.get("promote_time", "?"), bind_panel)
+    )
 
 
 def check_gate_rejected(b, gap, bind_panel):
@@ -131,14 +238,17 @@ def main():
         issues.append("绑定记录缺失 panel_max_date")
     else:
         gap = (cur_panel - bind_panel).days
-        if gap > 7:
-            is_wait, msg = check_gate_rejected(b, gap, bind_panel)
-            if is_wait:
+        if gap > GAP_WARN_DAYS:
+            gate = history_to_gate(read_gate_history())
+            state, msg = classify_gate_state(b, datetime.date.today(), gap, bind_panel, gate)
+            if state == STATE_DESIGNED_WAIT:
                 expected_wait_msgs.append(msg)
-            elif msg:
-                issues.append(f"面板最新日 {cur_panel} 比绑定 {bind_panel} 超前 {gap} 天(>7) —— {msg}")
+            elif state == STATE_HISTORY_MISSING:
+                issues.append(f"面板最新日 {cur_panel} 比绑定 {bind_panel} 超前 {gap} 天(>{GAP_WARN_DAYS}) —— {msg}")
+            elif state == STATE_CONSISTENT:
+                print(msg)
             else:
-                issues.append(f"面板最新日 {cur_panel} 比绑定 {bind_panel} 超前 {gap} 天(>7) —— 已多日未周更重训 promote（模型与数据必须同版联动）")
+                issues.append(f"面板最新日 {cur_panel} 比绑定 {bind_panel} 超前 {gap} 天(>{GAP_WARN_DAYS}) —— {msg}")
         elif cur_panel < bind_panel:
             issues.append(f"面板最新日 {cur_panel} 小于绑定 {bind_panel}（面板回退/异常）")
 
