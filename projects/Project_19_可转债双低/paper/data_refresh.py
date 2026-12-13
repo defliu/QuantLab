@@ -341,6 +341,19 @@ def _latest_em_file() -> str:
     return candidates[-1] if candidates else ""
 
 
+def _load_em_cache(path: str = "") -> pd.DataFrame | None:
+    if not path:
+        path = _latest_em_file()
+    if path:
+        return pd.read_parquet(path)
+    path = os.path.join(PROJECT_DIR, "data", "em_cb_list.json")
+    if not os.path.exists(path):
+        return None
+    with open(path, "r", encoding="utf-8") as handle:
+        records = json.load(handle)
+    return pd.DataFrame(records)
+
+
 def _missing_trade_dates(
     daily: pd.DataFrame, calendar: list[str], start: str, end: str
 ) -> list[str]:
@@ -463,22 +476,25 @@ def refresh(
     print("[refresh] strong-redeem events", flush=True)
     cb_call = pd.read_parquet(os.path.join(ASTOCK_CB_DIR, "cb_call.parquet"))
     strong = pd.read_parquet(os.path.join(ASTOCK_CB_DIR, "强赎.parquet"))
-    em_path = _latest_em_file()
     em_list = None
     if not skip_em:
         try:
             em_list = fetch_em_list()
-            em_path = os.path.join(
+            cache_path = os.path.join(
                 PROJECT_DIR, "data", "em_cb_list_%s.parquet" % end
             )
-            em_list.to_parquet(em_path, index=False)
+            em_list.to_parquet(cache_path, index=False)
             meta["em_fetch_ok"] = True
         except Exception as exc:  # noqa: BLE001
             warnings.append("eastmoney list fetch failed, fallback local: %s" % exc)
-    if em_list is None and em_path:
-        em_list = pd.read_parquet(em_path)
+    if em_list is None:
+        em_cache_path = _latest_em_file()
+        em_list = _load_em_cache(em_cache_path)
         meta["em_fetch_ok"] = False
-        meta["em_path"] = em_path
+        if em_list is not None:
+            meta["em_source"] = os.path.basename(
+                em_cache_path or "em_cb_list.json"
+            )
     events = build_event_map(cb_call, strong, em_list)
     events.to_parquet(os.path.join(data_dir, "events.parquet"), index=False)
     meta["event_rows"] = int(len(events))
