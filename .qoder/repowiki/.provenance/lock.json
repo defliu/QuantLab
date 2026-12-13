@@ -2,9 +2,9 @@
   "count": 243,
   "files": {
     "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/技术栈.md": {
-      "mtime": 1796067054,
-      "sha256": "cdc4107a0235f64589603c6ce9fcbaeee39fbb8c95736baa5c3854ea382008c2",
-      "size": 1489
+      "mtime": 1797205363,
+      "sha256": "dea16f3cc8b37255045c18d45d1d4db8d807aa78dffd0d590411cabc186d3814",
+      "size": 2545
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/架构设计.md": {
       "mtime": 1796067054,
@@ -1218,9 +1218,9 @@
     }
   },
   "last_append": {
-    "at": "2026-12-09T14:03:24",
+    "at": "2026-12-14T07:42:43",
     "drift_forced": false,
-    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md"
+    "file": "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/技术栈.md"
   },
   "root": "repowiki",
   "schema": 1,
