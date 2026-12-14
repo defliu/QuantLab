@@ -6,13 +6,16 @@
 以及「vendor 是否真的注入了」。
 """
 import importlib.util
+import ast
 import io
 import os
 import sys
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROD = os.path.join(HERE, "build", "strategy_p16_g2_exec.py")
+ROOT = os.path.dirname(HERE)
+P16_DIR = os.path.join(ROOT, "projects", "Project_16_LightGBM股票大师")
+PROD = os.path.join(P16_DIR, "build", "strategy_p16_g2_exec.py")
 
 spec = importlib.util.spec_from_file_location("p16_exec_prod", PROD)
 mod = importlib.util.module_from_spec(spec)
@@ -52,7 +55,7 @@ check("P0 产物可 import（GBK + coding 声明）", mod is not None)
 check("P0 vendor 已注入 fetch", callable(getattr(mod, "fetch", None)))
 check("P0 vendor 已注入 already_applied", callable(getattr(mod, "already_applied", None)))
 # 产物可能被 builder --live 覆盖成 False；「默认必须 True」这条应该钉在**源码**上
-_src = io.open(os.path.join(HERE, "strategy_p16_g2_exec.py"), encoding="utf-8").read()
+_src = io.open(os.path.join(P16_DIR, "strategy_p16_g2_exec.py"), encoding="utf-8").read()
 check("P0 源码 DRY_RUN 默认为 True（--live 才覆盖）", "DRY_RUN = True" in _src)
 check("P0 产物 dry_run 取值只可能是 True/False", mod.DRY_RUN in (True, False))
 check("P0 BUILD_TAG 已替换成时间戳", mod.BUILD_TAG != "00000000-000000")
@@ -585,7 +588,7 @@ def _load17(name, path):
     return m
 
 
-_rg2 = _load17("p16_rg2_t17", os.path.join(HERE, "rebalance_g2.py"))
+_rg2 = _load17("p16_rg2_t17", os.path.join(P16_DIR, "rebalance_g2.py"))
 w = _rg2._build_stop_watch({"600000.SH": {"vol": 300, "cost": 10.0, "src": "trade_log"}},
                            {"600000.SH": "20261029"}, "20261103")
 check("T17q G2 watch armed（10-29 买入至 11-03 已满 2 交易日）",
@@ -599,7 +602,7 @@ w = _rg2._build_stop_watch({"600000.SH": {"vol": 300, "cost": 10.0}},
 check("T17q G2 day-1 不 armed", len(w) == 1 and w[0]["armed"] is False, str(w))
 
 import datetime as _dt17
-_rd = _load17("p16_rd_t17", os.path.join(HERE, "rebalance_daily.py"))
+_rd = _load17("p16_rd_t17", os.path.join(P16_DIR, "rebalance_daily.py"))
 _rows17 = [
     {"code": "600000.SH", "side": "BUY", "vol": "300", "price": "10.0",
      "time": "2026-10-29 09:52:00"},
@@ -617,7 +620,7 @@ check("T17r V13 FIFO 净仓（300-100=200）且成本 10.0",
       and w[0]["buy_date"] == "20261029", str(w))
 check("T17r V13 armed（买入起满 2 交易日）", w[0]["armed"] is True and w[0]["held_days"] >= 2, str(w))
 
-_hub = _load17("p16_hub_t17", os.path.join(HERE, "qmt_signal_hub.py"))
+_hub = _load17("p16_hub_t17", os.path.join(P16_DIR, "qmt_signal_hub.py"))
 _plan17 = {
     "date": "20261103", "account_id": "67014907", "capital": 100000.0, "orders": [],
     "stop_watch": [
@@ -633,7 +636,7 @@ check("T17s hub 透传 stop_watch 且丢脏条目",
 check("T17s hub 信封 schema/sid 不回归",
       _env17["schema"] == "p16.signal.v1" and _env17["signal_id"].startswith("g2-20261103-"))
 
-_mir = _load17("p16_mirror_t17", os.path.join(HERE, "qmt_signal_mirror.py"))
+_mir = _load17("p16_mirror_t17", os.path.join(P16_DIR, "qmt_signal_mirror.py"))
 w2, drop2 = _mir._scale_watch(_plan17["stop_watch"], 0.2)   # 300*0.2=60 → 0 整百丢弃
 check("T17t mirror 缩放为 0 丢腿留因", w2 == [] and drop2 and drop2[0]["code"] == "600000.SH",
       str((w2, drop2)))
@@ -1056,9 +1059,50 @@ finally:
     mod._g.clear()
     mod._g.update(_g19_snap)
 
-print("")
-if fails:
-    print("FAILED %d: %s" % (len(fails), " | ".join(fails)))
-    sys.exit(1)
-print("ALL PASS")
-sys.exit(0)
+def test_p16_exec_shell():
+    assert not fails, " | ".join(fails)
+
+
+def test_p16_exec_products_match_source_risk_controls():
+    risk_names = (
+        "TAKE_PROFIT_PCT",
+        "TRAILING_PCT",
+        "TRAIL_ACTIVATE_PCT",
+        "STOP_LOSS_PCT",
+    )
+    source_path = os.path.join(P16_DIR, "strategy_p16_g2_exec.py")
+    product_paths = (
+        os.path.join(P16_DIR, "build", "strategy_p16_g2_exec.py"),
+        os.path.join(P16_DIR, "build", "strategy_p16_v13_exec.py"),
+    )
+
+    def parse(path, encoding):
+        with io.open(path, encoding=encoding) as handle:
+            return ast.parse(handle.read(), filename=path)
+
+    def module_values(tree):
+        values = {}
+        functions = set()
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id in risk_names:
+                        values[target.id] = ast.literal_eval(node.value)
+            if isinstance(node, ast.FunctionDef) and node.name in ("tp_plan", "stop_plan"):
+                functions.add(node.name)
+        return values, functions
+
+    source_values, _ = module_values(parse(source_path, "utf-8"))
+    assert set(source_values) == set(risk_names)
+    for product_path in product_paths:
+        product_values, product_functions = module_values(parse(product_path, "gbk"))
+        assert product_values == source_values
+        assert product_functions == {"tp_plan", "stop_plan"}
+
+
+if __name__ == "__main__":
+    print("")
+    if fails:
+        print("FAILED %d: %s" % (len(fails), " | ".join(fails)))
+        raise SystemExit(1)
+    print("ALL PASS")
