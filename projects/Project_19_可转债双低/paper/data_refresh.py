@@ -166,12 +166,14 @@ def fetch_stock_daily_day(trade_date: str) -> pd.DataFrame:
 def fetch_em_list(page_size: int = 500, max_pages: int = 20) -> pd.DataFrame:
     """东财转债列表全量快照（含强赎/到期赎回公告日）。
 
-    2026-12-01 事故：sortColumns 未指定唯一键时 pageIndex 可能不推进，
-    `len(rows) < page_size` 永远不成立 -> while True 无限翻页、内存暴涨。
-    现加两道闸：页数上限 + 连续重复页检测，任一命中即中止。
+    2026-12-14 实测：RPT_BOND_CB_LIST 会忽略 pageIndex，第 1/2/3 页均返回
+    相同首 500 行。改用 SECURITY_CODE 升序游标翻页；任一页不推进、
+    空页早停或总行数与 count 不一致都直接失败，禁止静默退回旧快照。
     """
     frames = []
     page = 1
+    cursor = ""
+    first_total = None
     seen_first: set[str] = set()
     while True:
         if page > max_pages:
@@ -183,9 +185,10 @@ def fetch_em_list(page_size: int = 500, max_pages: int = 20) -> pd.DataFrame:
                 "reportName": "RPT_BOND_CB_LIST",
                 "columns": "ALL",
                 "pageSize": page_size,
-                "pageIndex": page,
+                "pageIndex": "1",
                 "sortColumns": "SECURITY_CODE",
                 "sortTypes": "1",
+                "filter": '(SECURITY_CODE > "%s")' % cursor if cursor else "",
                 "source": "WEB",
                 "client": "WEB",
             }
@@ -194,10 +197,35 @@ def fetch_em_list(page_size: int = 500, max_pages: int = 20) -> pd.DataFrame:
             payload = json.loads(response.read().decode("utf-8"))
         result = payload.get("result") or {}
         rows = result.get("data") or []
+        total = int(result.get("count") or 0)
+        collected = sum(len(frame.index) for frame in frames)
+        if first_total is None:
+            first_total = total
+        elif total != first_total - collected:
+            raise RuntimeError(
+                "eastmoney RPT_BOND_CB_LIST 第 %d 页剩余条数不匹配："
+                "接口 count=%d，预期 %d"
+                % (page, total, first_total - collected)
+            )
         if not rows:
+            if len(frames) and collected < first_total:
+                raise RuntimeError(
+                    "eastmoney RPT_BOND_CB_LIST 第 %d 页为空但仍有 %d 条未返回"
+                    % (page, first_total - collected)
+                )
             break
+        security_code = str(rows[0].get("SECURITY_CODE") or "")
+        if not security_code:
+            raise RuntimeError(
+                "eastmoney RPT_BOND_CB_LIST 第 %d 页缺少 SECURITY_CODE" % page
+            )
+        if cursor and security_code <= cursor:
+            raise RuntimeError(
+                "eastmoney RPT_BOND_CB_LIST 第 %d 页游标未推进（%s <= %s）"
+                % (page, security_code, cursor)
+            )
         first_key = str(
-            rows[0].get("SECUCODE") or rows[0].get("SECURITY_CODE") or rows[0]
+            rows[0].get("SECUCODE") or security_code or rows[0]
         )
         if first_key in seen_first:
             raise RuntimeError(
@@ -207,11 +235,22 @@ def fetch_em_list(page_size: int = 500, max_pages: int = 20) -> pd.DataFrame:
         frames.append(pd.DataFrame(rows))
         if len(rows) < page_size:
             break
+        cursor = str(rows[-1].get("SECURITY_CODE") or "")
+        if not cursor:
+            raise RuntimeError(
+                "eastmoney RPT_BOND_CB_LIST 第 %d 页末行缺少 SECURITY_CODE" % page
+            )
         page += 1
         time.sleep(0.2)
     if not frames:
         raise RuntimeError("eastmoney RPT_BOND_CB_LIST returned no rows")
-    return pd.concat(frames, ignore_index=True)
+    frame = pd.concat(frames, ignore_index=True)
+    if len(frame.index) != first_total:
+        raise RuntimeError(
+            "eastmoney RPT_BOND_CB_LIST 行数不匹配：返回 %d，首页 count=%d"
+            % (len(frame.index), first_total)
+        )
+    return frame
 
 
 def load_local_cb_daily() -> pd.DataFrame:
