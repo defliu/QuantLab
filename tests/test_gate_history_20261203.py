@@ -7,9 +7,9 @@ git 跟踪；2026-12-02 18:07:59 一次 `git reset --hard` 把它连同 11-09~11
 
 本测试锁定三件事：
   1. `scripts/gate_history.py` 只追加、不重写、坏行容忍、必填字段补齐。
-  2. `verify_model_panel_sync.py` 优先读 jsonl；jsonl 缺失/为空才退回 binding，
-     且退回时输出必须带「可能被 git 回滚过」的 caveat，不得直接断言周更失败。
-  3. `classify_gate_state` 保持 5 位置参数向后兼容（W21 的调用方式不能破）。
+  2. `verify_model_panel_sync.py` 优先读 jsonl；jsonl 缺失/无 V1.3 记录时
+     显式报 HISTORY_MISSING，不退回 binding 判定链断。
+  3. `classify_gate_state` 使用当前 5 位置参数契约，gate 由调用方传入。
 
 全部用 tmp_path 合成，不读写真仓库运行态文件。
 """
@@ -191,17 +191,15 @@ def _cand(model_dir, name, mtime_dt):
 
 
 def test_history_to_gate_returns_none_when_empty(V, tmp_path):
-    gate, note = V.history_to_gate([])
+    gate = V.history_to_gate([])
     assert gate is None
-    assert note == ""
 
 
 def test_history_to_gate_ignores_g2_only(V, tmp_path):
-    """只有 G2 链记录时对 V1.3 判定无信息，应退回 binding。"""
+    """只有 G2 链记录时对 V1.3 判定无信息，应显式视为历史缺失。"""
     recs = [{"event": "gate_rejected", "layer": "g2", "at": "2026-11-09 19:00:41", "candidate": "g2.txt"}]
-    gate, note = V.history_to_gate(recs)
+    gate = V.history_to_gate(recs)
     assert gate is None
-    assert note == ""
 
 
 def test_history_to_gate_picks_last_v13_rejection(V):
@@ -211,49 +209,51 @@ def test_history_to_gate_picks_last_v13_rejection(V):
         {"event": "gate_rejected", "layer": "model", "at": "2026-11-09 19:30:00",
          "candidate": "b.txt", "reason": "r2", "next_retrain": "2026-11-16"},
     ]
-    gate, note = V.history_to_gate(recs)
+    gate = V.history_to_gate(recs)
     assert gate["at"] == "2026-11-09 19:30:00"
     assert gate["layer"] == "model"
-    assert "gate_history.jsonl" in note
-    assert "不受 git 回滚影响" in note
+    assert gate["reason"] == "r2"
+    assert gate["next_retrain"] == "2026-11-16"
 
 
 def test_history_to_gate_promote_means_consistent(V):
     """最后一条 V1.3 事件是 promote → 应报一致，不能拿被回滚的旧 gate_rejected 说事。"""
     recs = [{"event": "promote", "layer": "promote", "at": "2026-11-30 19:40:00", "candidate": "c.txt"}]
-    gate, note = V.history_to_gate(recs)
-    assert gate is not None
+    gate = V.history_to_gate(recs)
     assert gate["event"] == "promote"
 
 
-def test_classify_prefers_history_and_has_no_rollback_caveat(V):
-    """走 jsonl 时不得出现「可能被 git 回滚过」——该 caveat 只属于 binding 回退路径。"""
+def test_classify_uses_history_without_rollback_caveat(V):
+    """走 jsonl 时不得出现「可能被 git 回滚过」——该 caveat 只属于历史缺失路径。"""
     gate = {"event": "gate_rejected", "at": "2026-12-01 19:00:41", "layer": "strategy",
             "candidate": "x.txt", "reason": "r", "next_retrain": "2026-12-31"}
-    state, msg = V.classify_gate_state(_binding(), TODAY, [], 80, BIND, gate=gate, source_note="（来源 jsonl）")
+    state, msg = V.classify_gate_state(_binding(), TODAY, 80, BIND, gate)
     assert state == V.STATE_DESIGNED_WAIT
     assert "可能被 git 回滚过" not in msg
-    assert "（来源 jsonl）" in msg
+    assert "等待下次周更 2026-12-31" in msg
 
 
-def test_classify_fallback_has_rollback_caveat(V):
-    """退回 binding 时必须带 caveat，且不得直接断言「本轮周更可能失败」。"""
-    state, msg = V.classify_gate_state(_binding(), TODAY, [], 80, BIND)
-    assert state == V.STATE_NO_PROMOTE
-    assert "可能被 git 回滚过" in msg
+def test_classify_history_missing_has_rollback_caveat(V):
+    """历史缺失时必须带 caveat，且不得退回 binding 断言周更失败。"""
+    state, msg = V.classify_gate_state(_binding(), TODAY, 80, BIND, None)
+    assert state == V.STATE_HISTORY_MISSING
+    assert "不能单独作为链断证据" in msg
     assert "retrain_*.log" in msg
     assert "本轮周更可能失败" not in msg
 
 
-def test_classify_backward_compatible_five_positional_args(V):
-    """W21 的 5 位置参数调用必须继续可用（不传 gate/source_note）。"""
-    state, msg = V.classify_gate_state(_binding(), datetime.date(2026, 11, 5), [], 80, BIND)
+def test_classify_five_positional_args_use_gate(V):
+    """W21 的 5 位置参数契约必须继续可用。"""
+    gate = {"event": "gate_rejected", "at": "2026-11-02 19:00:41", "layer": "strategy",
+            "candidate": "lgb_model_v3_retrain_20261102.txt", "reason": "门禁拒绝",
+            "next_retrain": "2026-11-09"}
+    state, msg = V.classify_gate_state(_binding(), datetime.date(2026, 11, 5), 80, BIND, gate)
     assert state == V.STATE_DESIGNED_WAIT
 
 
 def test_classify_promote_history_reports_consistent(V):
     gate = {"event": "promote", "layer": "promote", "at": "2026-11-30 19:40:00", "candidate": "c.txt"}
-    state, msg = V.classify_gate_state(_binding(), TODAY, [], 80, BIND, gate=gate, source_note="（来源 jsonl）")
+    state, msg = V.classify_gate_state(_binding(), TODAY, 80, BIND, gate)
     assert state == V.STATE_CONSISTENT
     assert "promote 成功" in msg
 
