@@ -1,5 +1,5 @@
-# P16 出场腿网格锚点复现失败（2026-12-15）
+# P16 出场腿网格 v1.1 修复与闸门通过记录（2026-12-15）
 
-五段 O1 收益锚点 `anchor_g2.json` 全部通过（误差 0）；但预注册 §4.1 要求的 B0 / A2-I1 **337 笔逐笔锚点**未复现：新脚本按 11 段重建得到 302 条组合层交易、265 条可反事实交易，首笔收益 `0.15448503401360547`（O1）/`0.02167276577181232`（I1）与旧基线首笔序列不能逐笔对齐；证据见 `anchor_trade_diagnostic.json`。
+v1 的两处实现缺陷已修，`run_pool` 改为按段内 `dseg` 分组重放；EOS 改回旧 stop-grid 的 open 价格口径；`simulate` 使用传入 `top` 并断言与 `H.TOP` 一致；`run_anchor` 后恢复 grid 口径 `H.TOP=3`，避免 TOP2 状态污染。
 
-按预注册 §七.3「锚点不过则停手出缺陷报告，不调参凑数」：本批次不跑 g2/ens/v1x 判定网格，不产 `verdict`，不改生产参数。详见 `anchor_trade_diagnostic.json`；后续需 owner 裁决恢复 337 笔全局逐笔入场元数据后另起 v2，或正式修订预注册口径。
+闸门 PASS：五段 O1 收益/笔数误差为 0；B0/A2-I1 逐笔 g2 337 / ens 687 / v1x 449 笔全部 `max_abs_diff=0.0`（atol 1e-9）。预注册 v1.0 未修改，未见新的实现缺陷；三池主网格与 `analysis.json` / `verdict.md` 已完整产出。详见 `anchor_trade_g2.json`、`anchor_trade_ens.json`、`anchor_trade_v1x.json`、`anchor_g2.json`。

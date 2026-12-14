@@ -325,6 +325,8 @@ def _exit_decision(*, o_cur, high, low, cost, peak, cfg, age, mature, slip, allo
 def simulate(dates, per_day, maps, *, top, n, slip, threshold, cfg, exec_ok=True):
     """组合层完整重放（含资金路径分叉）；cfg 为预注册臂定义。"""
     H = __import__("scan_rotate_cost_real")
+    if top != H.TOP:
+        raise AssertionError("simulate top=%r 与 H.TOP=%r 不一致，拒绝口径漂移" % (top, H.TOP))
     M = len(dates)
     cash = 100000.0
     hold = {}
@@ -384,7 +386,7 @@ def simulate(dates, per_day, maps, *, top, n, slip, threshold, cfg, exec_ok=True
                 item["value"] -= sold_value
                 item["invest"] -= sold_value
                 item["buy_val"] -= sold_value
-        while len(hold) < H.TOP:
+        while len(hold) < top:
             candidates = row[~row.index.isin(hold)]
             candidates = candidates[candidates["total_new"] >= threshold]
             if exec_ok:
@@ -392,7 +394,7 @@ def simulate(dates, per_day, maps, *, top, n, slip, threshold, cfg, exec_ok=True
             if len(candidates) == 0:
                 break
             best = candidates.nlargest(1, "total_new").index[0]
-            budget = cash * float(os.environ.get("BT_DEPLOY_PCT", DEPLOY)) / (H.TOP - len(hold))
+            budget = cash * float(os.environ.get("BT_DEPLOY_PCT", DEPLOY)) / (top - len(hold))
             fee = H.buy_fee(budget, best, slip)
             invest = budget - fee
             if invest <= 0:
@@ -456,7 +458,8 @@ def replay_entries(dates, maps, entries, *, n, slip, cfg, count_conflict=False):
                 result = dict(reason=reason, ret=ret, ratio=ratio)
                 break
         if result is None:
-            result = dict(reason="EOS", ret=0.0, ratio=1.0)
+            eos_price = open_map.get((dates[min(buy_i + n + 1, M - 1)], code), cost)
+            result = dict(reason="EOS", ret=eos_price / cost - 1, ratio=1.0)
         amount = entry["invest"] * (1 + result["ret"])
         result["ret"] = (amount - H.sell_fee(amount, code, slip)) / entry["buy_val"] - 1
         result["code"] = code
@@ -525,10 +528,55 @@ def run_anchor(pool_key):
         ok = ok and passed
         rows.append(dict(seg=name, got_ret=stats["total_return"], exp_ret=expected["total_return"],
                          ret_diff=ret_diff, got_trades=len(trades), exp_trades=expected["trades"], pass_=passed))
+    set_env_and_build(pool_key)
     with open(os.path.join(OUT_DIR, "anchor_%s.json" % pool_key), "w", encoding="utf-8") as f:
         json.dump(rows, f, ensure_ascii=False, indent=2)
     print("[anchor:%s] %s" % (pool_key, json.dumps(rows, ensure_ascii=False)))
     return ok
+
+
+def run_trade_anchor(pool_key, entries_by_seg=None):
+    """B0/A2-I1 逐笔闸门：用 grid 口径重建入场，按段内 dseg 逐段重放。"""
+    cfg = POOLS[pool_key]
+    if entries_by_seg is None:
+        os.environ["BT_START"] = "2021-07-01"
+        os.environ["BT_END"] = "2026-08-14"
+        os.environ["BT_DEPLOY_PCT"] = str(DEPLOY)
+        _, dates, per_day, _, maps = set_env_and_build(pool_key)
+        entries_by_seg = {}
+        for name, start, end, _ in SEGMENTS:
+            dseg = segment_dates(dates, start, end)
+            _, _, seg_entries = simulate(dseg, per_day, maps, top=cfg["top"], n=cfg["n"],
+                                         slip=0.001, threshold=cfg["thr"], cfg=ARM_BY_ID["B0"])
+            entries_by_seg[name] = [dict(entry) for entry in seg_entries]
+    else:
+        _, dates, _, _, maps = set_env_and_build(pool_key)
+    base_cf, _ = run_base_ledger(pool_key)
+    regenerated = []
+    for name, start, end, _ in SEGMENTS:
+        if name not in entries_by_seg:
+            continue
+        regenerated.extend(replay_entries(segment_dates(dates, start, end), maps,
+                                          entries_by_seg[name], n=cfg["n"], slip=0.001,
+                                          cfg=ARM_BY_ID["B0"]))
+    got = np.array([entry["ret"] for entry in regenerated], dtype=float)
+    expected = np.array([entry["ret"] for entry in base_cf], dtype=float)
+    same_count = len(got) == len(expected)
+    max_diff = float(np.max(np.abs(got - expected))) if same_count else float("inf")
+    passed = same_count and max_diff <= 1e-9
+    first5 = []
+    for index in range(5):
+        first5.append(dict(i=index,
+                           got=float(got[index]) if index < len(got) else None,
+                           expected=float(expected[index]) if index < len(expected) else None))
+    result = dict(pool=pool_key, status="PASS" if passed else "FAIL",
+                  expected_count=int(len(expected)), regenerated_count=int(len(got)),
+                  max_abs_diff=max_diff, atol=1e-9, first5=first5,
+                  entry_counts={name: len(entries) for name, entries in entries_by_seg.items()})
+    with open(os.path.join(OUT_DIR, "anchor_trade_%s.json" % pool_key), "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    print("[trade-anchor:%s] %s" % (pool_key, json.dumps(result, ensure_ascii=False)))
+    return passed, result
 
 
 def run_base_ledger(pool_key):
@@ -547,26 +595,27 @@ def run_pool(pool_key):
     base_cf, old = run_base_ledger(pool_key)
     base_returns = [entry["ret"] for entry in base_cf]
     old_base_row = next(row for row in old["grid"] if row["arm"] == "A2" and row["caliber"] == "I1")
+    trade_anchor_passed, trade_anchor = run_trade_anchor(pool_key)
+    if not trade_anchor_passed:
+        raise RuntimeError("B0 逐笔闸门未通过：%s" % json.dumps(trade_anchor, ensure_ascii=False))
     grid = []
     for arm_cfg in ARMS:
         arm_id = arm_cfg["id"]
-        entries = []
+        entries_by_seg = {}
         for name, start, end, _ in SEGMENTS:
             dseg = segment_dates(dates, start, end)
             _, _, seg_entries = simulate(dseg, per_day, maps, top=cfg["top"], n=cfg["n"],
                                          slip=0.001, threshold=cfg["thr"], cfg=ARM_BY_ID["B0"])
-            entries.extend(seg_entries)
-        conflict_entries = [dict(entry) for entry in entries]
-        cf = replay_entries(dates, maps, conflict_entries, n=cfg["n"], slip=0.001,
-                            cfg=arm_cfg, count_conflict=True)
+            entries_by_seg[name] = [dict(entry) for entry in seg_entries]
+        conflict_entries = [entry for seg_entries in entries_by_seg.values() for entry in seg_entries]
+        cf, conflicts = [], 0
+        for name, start, end, _ in SEGMENTS:
+            if name not in entries_by_seg:
+                continue
+            cf.extend(replay_entries(segment_dates(dates, start, end), maps, entries_by_seg[name],
+                                     n=cfg["n"], slip=0.001, cfg=arm_cfg, count_conflict=True))
         conflicts = sum(entry.get("conflict_count", 0) for entry in conflict_entries)
         if arm_id == "B0":
-            regenerated = np.array([entry["ret"] for entry in cf], dtype=float)
-            saved = np.array(base_returns, dtype=float)
-            if len(regenerated) != len(saved) or not np.allclose(regenerated, saved, atol=1e-9, rtol=0):
-                max_diff = float(np.max(np.abs(regenerated - saved))) if len(regenerated) == len(saved) else float("inf")
-                raise RuntimeError("B0 逐笔未复现既有基准：n=%d/%d max_diff=%.3e" %
-                                   (len(regenerated), len(saved), max_diff))
             cf = base_cf
         seg_cells, reasons = {}, {}
         for name, start, end, _ in SEGMENTS:
@@ -579,13 +628,13 @@ def run_pool(pool_key):
         sensitivity = {}
         if not arm_cfg["descriptive"] or arm_id == "S_50":
             for slip in (0.002, 0.003):
-                sens_entries = []
+                sens = []
                 for name, start, end, _ in SEGMENTS:
                     dseg = segment_dates(dates, start, end)
                     _, _, seg_entries = simulate(dseg, per_day, maps, top=cfg["top"], n=cfg["n"],
                                                  slip=slip, threshold=cfg["thr"], cfg=ARM_BY_ID["B0"])
-                    sens_entries.extend(seg_entries)
-                sens = replay_entries(dates, maps, sens_entries, n=cfg["n"], slip=slip, cfg=arm_cfg)
+                    sens.extend(replay_entries(dseg, maps, [dict(entry) for entry in seg_entries],
+                                               n=cfg["n"], slip=slip, cfg=arm_cfg))
                 sensitivity["%.3f" % slip] = [entry["ret"] for entry in sens]
         row = dict(arm=arm_id, family=arm_cfg["family"], descriptive=arm_cfg["descriptive"],
                    pair=[dict(reason=entry["reason"], ret=entry["ret"]) for entry in cf],
@@ -712,8 +761,8 @@ def _write_verdict(analysis, pool_keys):
              "| 池 | 臂 | 家族 | n | mean_d | t | p | 95%CI | test段收益差 | 回撤均值差 | 最差段 | 一致段 | Holm | 冲突tick |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for row in analysis["rows"]:
-        holm = "—" if row["holm"] is not None and not row["primary"] else ("Y" if analysis["holm"].get(
-            "%s/%s" % (row["pool"], row["arm"])) else ("N" if row["primary"] else "—"))
+        holm = "—" if not row["primary"] else ("Y" if analysis["holm"].get(
+            "%s/%s" % (row["pool"], row["arm"])) else "N")
         lines.append("| %s | %s | %s | %d | %+.2f%% | %+.2f | %.4f | [%+.2f%%, %+.2f%%] | %+.2f%% | %+.2f%% | %+.2f%% | %d/5 | %s | %d |" % (
             row["pool"], row["arm"], row["family"], row["n"], row["mean_d"] * 100,
             row["t"], row["p"], row["ci"][0] * 100, row["ci"][1] * 100,
@@ -758,7 +807,12 @@ def main():
     if args.anchor_only:
         return
     for key in keys:
-        run_pool(key)
+        try:
+            run_pool(key)
+        except RuntimeError as exc:
+            with open(os.path.join(OUT_DIR, "defect_report.md"), "w", encoding="utf-8") as f:
+                f.write("# P16 出场腿网格逐笔闸门失败（2026-12-15）\n\n%s\n" % exc)
+            raise SystemExit(3)
     analyze(keys)
 
 

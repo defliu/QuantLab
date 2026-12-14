@@ -1,27 +1,27 @@
 {
-  "generated": "2026-12-15T03:25:24",
+  "generated": "2026-12-15T04:27:51",
   "data_root": "D:/QuantLab",
   "harness": {
     "path": "scan_rotate_cost_real.py",
     "sha256": "7e187b3b74fc73f970a0a669dd325866bf6110c1a77140b0c7ca466c0a15c70b",
-    "git_head": "2023f2cb02727f23880bbe49d41f360e32d53ab1"
+    "git_head": "90555c5c6dccb68c49bae68c3886650985564e05"
   },
-  "script_sha256": "70be7b59be59f69da19ca0afb9e0c8bdaf18ffa75f3193ef5d4e2bed92c78210",
+  "script_sha256": "f8c9895c6174ec18b88c7da9461768406487197caeb728629ed7b11c82673a17",
   "prereg_sha256": "1a2e70040347cc6ae6ffed02f1118c15d2426b7f3ed3a1cf09aeb248f52b9101",
   "pools": {
-    "g2": {
-      "panel": "feature_panel_v3_enh2_n3_bt.parquet",
-      "panel_path": "D:/QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\feature_panel_v3_enh2_n3_bt.parquet",
-      "panel_sha256": "546ee61ab5e8818be4f8d5401e5a40f4427ae196ed0e76af1bcacf49ee1ab517",
+    "v1x": {
+      "panel": "feature_panel_v3_sc.parquet",
+      "panel_path": "D:/QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\feature_panel_v3_sc.parquet",
+      "panel_sha256": "f22ba6eb7c683a06b6814342f95bd9e750696418837c69697810143a40e612db",
       "panel_max_date": "2026-08-14",
-      "model": "lgb_model_v3_g2_strong_real_20260825_1964t.txt",
-      "model_path": "D:/QuantLab\\models\\lgb_model_v3_g2_strong_real_20260825_1964t.txt",
-      "model_sha256": "b41a6629fb0df8378930d406935852edeb054ad6883e8a1339c70e5a98064e1b",
-      "meta": "features_v3_g2_strong_real_20260825.json",
-      "meta_sha256": "d2f35d9edb23fc5199f49af536f1d5660320ac0578070d8a247f691021c7f55e",
-      "threshold": 60.0,
-      "top": 3,
-      "n": 15
+      "model": "lgb_model_v3_enh.txt",
+      "model_path": "D:/QuantLab\\models\\lgb_model_v3_enh.txt",
+      "model_sha256": "71da2d59801ace89387dae00df7d0bf9d84e7dd63be27e6b4d78a24a6e9075b9",
+      "meta": "features_v3_enh.json",
+      "meta_sha256": "b3567a7c951301c7d7c70f0efb9d7c324f1a745b71d2ea22f63f7e38a9ced23e",
+      "threshold": 58.0,
+      "top": 2,
+      "n": 5
     }
   },
   "arms": [
