@@ -1,43 +1,27 @@
 {
-  "generated_at": "2026-12-02 17:55:38",
+  "generated_at": "2026-12-14 07:27:13",
   "requested_start": "20260925",
-  "requested_end": "20261202",
+  "requested_end": "20261211",
   "stock_start": "20250101",
-  "warnings": [
-    "eastmoney list fetch failed, fallback local: eastmoney RPT_BOND_CB_LIST 第 2 页首行与历史页重复（分页未推进）"
-  ],
+  "warnings": [],
   "calendar_start": "20190101",
   "calendar_end": "20271231",
   "cb_basic_rows": 1183,
-  "cb_daily_merged_from_snapshot": 819966,
-  "cb_daily_rows": 820280,
-  "cb_daily_max": "20261202",
+  "cb_daily_merged_from_snapshot": 822379,
+  "cb_daily_rows": 822379,
+  "cb_daily_max": "20261211",
   "cb_daily_failed_dates": [],
-  "stock_is_st_carry_forward": true,
-  "stock_rows": 471496,
-  "stock_max": "20261202",
+  "stock_rows": 478600,
+  "stock_max": "20261211",
   "stock_codes": 1019,
-  "em_fetch_ok": false,
-  "em_path": "D:\\Workspace\\orca\\QuantLab\\p19-cb-verify\\projects\\Project_19_可转债双低\\data\\em_cb_list_20261201.parquet",
-  "event_rows": 777,
-  "event_max": "20261119",
+  "em_fetch_ok": true,
+  "event_rows": 779,
+  "event_max": "20261212",
   "event_sources": {
     "tushare_cb_call": 762,
-    "eastmoney_cb_list": 15
+    "eastmoney_cb_list": 17
   },
   "recent_events_2026": [
-    {
-      "ts_code": "127025.SZ",
-      "notice_date": "20260923",
-      "event_type": "maturity_call",
-      "source": "tushare_cb_call"
-    },
-    {
-      "ts_code": "128138.SZ",
-      "notice_date": "20261013",
-      "event_type": "early_call",
-      "source": "eastmoney_cb_list"
-    },
     {
       "ts_code": "123076.SZ",
       "notice_date": "20261015",
@@ -113,6 +97,18 @@
     {
       "ts_code": "123092.SZ",
       "notice_date": "20261119",
+      "event_type": "early_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "127110.SZ",
+      "notice_date": "20261202",
+      "event_type": "maturity_call",
+      "source": "eastmoney_cb_list"
+    },
+    {
+      "ts_code": "113042.SH",
+      "notice_date": "20261212",
       "event_type": "early_call",
       "source": "eastmoney_cb_list"
     }
