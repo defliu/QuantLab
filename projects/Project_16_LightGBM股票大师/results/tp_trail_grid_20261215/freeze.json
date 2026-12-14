@@ -1,0 +1,308 @@
+{
+  "generated": "2026-12-15T03:25:24",
+  "data_root": "D:/QuantLab",
+  "harness": {
+    "path": "scan_rotate_cost_real.py",
+    "sha256": "7e187b3b74fc73f970a0a669dd325866bf6110c1a77140b0c7ca466c0a15c70b",
+    "git_head": "2023f2cb02727f23880bbe49d41f360e32d53ab1"
+  },
+  "script_sha256": "70be7b59be59f69da19ca0afb9e0c8bdaf18ffa75f3193ef5d4e2bed92c78210",
+  "prereg_sha256": "1a2e70040347cc6ae6ffed02f1118c15d2426b7f3ed3a1cf09aeb248f52b9101",
+  "pools": {
+    "g2": {
+      "panel": "feature_panel_v3_enh2_n3_bt.parquet",
+      "panel_path": "D:/QuantLab\\projects\\Project_16_LightGBM股票大师\\data\\feature_panel_v3_enh2_n3_bt.parquet",
+      "panel_sha256": "546ee61ab5e8818be4f8d5401e5a40f4427ae196ed0e76af1bcacf49ee1ab517",
+      "panel_max_date": "2026-08-14",
+      "model": "lgb_model_v3_g2_strong_real_20260825_1964t.txt",
+      "model_path": "D:/QuantLab\\models\\lgb_model_v3_g2_strong_real_20260825_1964t.txt",
+      "model_sha256": "b41a6629fb0df8378930d406935852edeb054ad6883e8a1339c70e5a98064e1b",
+      "meta": "features_v3_g2_strong_real_20260825.json",
+      "meta_sha256": "d2f35d9edb23fc5199f49af536f1d5660320ac0578070d8a247f691021c7f55e",
+      "threshold": 60.0,
+      "top": 3,
+      "n": 15
+    }
+  },
+  "arms": [
+    {
+      "id": "B0",
+      "tp": 0.15,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "LIVE",
+      "descriptive": false,
+      "primary": false
+    },
+    {
+      "id": "T0",
+      "tp": null,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q1",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "T10",
+      "tp": 0.1,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q1",
+      "descriptive": true,
+      "primary": false
+    },
+    {
+      "id": "T12",
+      "tp": 0.12,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q1",
+      "descriptive": true,
+      "primary": false
+    },
+    {
+      "id": "T20",
+      "tp": 0.2,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q1",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "T25",
+      "tp": 0.25,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q1",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_OFF",
+      "tp": 0.15,
+      "trail": null,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a5d5",
+      "tp": 0.15,
+      "trail": 0.05,
+      "activate": 0.05,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a5d8",
+      "tp": 0.15,
+      "trail": 0.08,
+      "activate": 0.05,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a5d10",
+      "tp": 0.15,
+      "trail": 0.1,
+      "activate": 0.05,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a8d5",
+      "tp": 0.15,
+      "trail": 0.05,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": true,
+      "primary": false
+    },
+    {
+      "id": "X_a8d10",
+      "tp": 0.15,
+      "trail": 0.1,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": true,
+      "primary": false
+    },
+    {
+      "id": "X_a12d5",
+      "tp": 0.15,
+      "trail": 0.05,
+      "activate": 0.12,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a12d8",
+      "tp": 0.15,
+      "trail": 0.08,
+      "activate": 0.12,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a12d10",
+      "tp": 0.15,
+      "trail": 0.1,
+      "activate": 0.12,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "F_LIVE",
+      "tp": 0.15,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": true,
+      "half_tp": false,
+      "family": "Q3",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "S_50",
+      "tp": 0.15,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": true,
+      "family": "Q4",
+      "descriptive": true,
+      "primary": false
+    }
+  ],
+  "primary_arms": [
+    "T0",
+    "T20",
+    "T25",
+    "X_OFF",
+    "X_a5d5",
+    "X_a5d8",
+    "X_a5d10",
+    "X_a12d5",
+    "X_a12d8",
+    "X_a12d10",
+    "F_LIVE"
+  ],
+  "stop": -0.07,
+  "deploy": 0.98,
+  "calibers": [
+    "O1",
+    "I1"
+  ],
+  "slip": [
+    0.001,
+    0.002,
+    0.003
+  ],
+  "segments": [
+    [
+      "2021H2",
+      "2021-07-01",
+      "2021-12-31",
+      "train"
+    ],
+    [
+      "2022H1",
+      "2022-01-01",
+      "2022-06-30",
+      "train"
+    ],
+    [
+      "2022H2",
+      "2022-07-01",
+      "2022-12-31",
+      "train"
+    ],
+    [
+      "2023H1",
+      "2023-01-01",
+      "2023-06-30",
+      "train"
+    ],
+    [
+      "2023H2",
+      "2023-07-01",
+      "2023-12-31",
+      "valid"
+    ],
+    [
+      "2024H1",
+      "2024-01-01",
+      "2024-06-30",
+      "valid"
+    ],
+    [
+      "2024H2",
+      "2024-07-01",
+      "2024-12-31",
+      "test"
+    ],
+    [
+      "2025H1",
+      "2025-01-01",
+      "2025-06-30",
+      "test"
+    ],
+    [
+      "2025H2",
+      "2025-07-01",
+      "2025-12-31",
+      "test"
+    ],
+    [
+      "2026H1",
+      "2026-01-01",
+      "2026-06-30",
+      "test"
+    ],
+    [
+      "2026Q3+",
+      "2026-07-01",
+      "2026-08-14",
+      "test"
+    ]
+  ]
+}
