@@ -1,0 +1,24 @@
+{
+  "item": "57",
+  "mechanism": "A",
+  "title": "锁利机制A_账户级回撤闸",
+  "frozen_at": "2026-12-15T00:00:00",
+  "frozen_prereg": {
+    "path": "projects/Project_16_LightGBM股票大师/specs/锁利机制A_账户级回撤闸预注册_20261215.md",
+    "sha256": "33114e0daaf0d2a43fe0f4f26e79ae59f969c08cd18f36d496e87940355a0292"
+  },
+  "frozen_prereg_b": {
+    "path": "projects/Project_16_LightGBM股票大师/specs/锁利机制B_分批止盈余仓保本预注册_20261215.md",
+    "sha256": "22ab571d5ec83639466e306ad31a0e2ac9f3920cc43df288af042e4bd8381e82"
+  },
+  "copy_verification": {
+    "mechanism_a_copied_sha256": "33114e0daaf0d2a43fe0f4f26e79ae59f969c08cd18f36d496e87940355a0292",
+    "mechanism_b_copied_sha256": "22ab571d5ec83639466e306ad31a0e2ac9f3920cc43df288af042e4bd8381e82",
+    "ident": "verbatim copies run through sha256 after copy; byte hash identical to source"
+  },
+  "git": {
+    "base": "origin/master",
+    "base_sha": "627e90950905d1ceaedfd2dbee7460a456a4f5cc"
+  },
+  "caliber_lock": "Results produced after this freeze. Any caliber change requires a _v2 directory and a revision record; no silent edits."
+}
