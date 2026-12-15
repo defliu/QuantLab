@@ -37,6 +37,7 @@ SCHEMA = "p16.signal.v1"
 # ---- 配置（改这里，别改下面的逻辑）----
 SIGNAL_URL = "http://127.0.0.1:58610/signal"
 REPORT_URL = SIGNAL_URL.replace("/signal", "/report")   # 成交回写账本（hub 落 CSV）
+PEAK_URL = SIGNAL_URL.replace("/signal", "/peak")       # 追盈峰值快照（hub /peak/<route>）
 ACCOUNT_ID = "67014907"
 CAPITAL_BASE = 100000.0          # 与 config/capital_allocation.yaml 的 g2_bridge 一致
 DRY_RUN = True                   # ★ 首次部署必须保持 True，确认日志无误后再改 False 重新构建
@@ -95,6 +96,8 @@ STOP_MAX_RETRY = 2        # 止损腿当日重报上限（不含首次）
 POS_DUMP_SEC = 1800
 POS_QUERY_SEC = 30      # 持仓查询节流（handlebar 每 5s 一轮，别每轮都打 QMT 接口）
 PENDING_REPORTS_MAX = 200   # /report 失败重试队列容量上限（防脏数据无限堆积；超出丢最老）
+PEAK_LOAD_RETRY_SEC = 60.0  # 峰值恢复失败重试节流（hub 晚启动/网络抖动，不阻塞不转被动）
+PEAK_SAVE_SEC = 60.0        # 峰值上报节流（只升不降，慢半分钟上报不丢高点）
 
 _g = {
     "last_poll": 0.0,
@@ -115,8 +118,12 @@ _g = {
     "tp_sold": set(),     # 当日已触发止盈/追盈的 code（ret==0 才记，失败下轮重试）
     "tp_sold_day": "",    # tp_sold 所属交易日（跨日清零，与 stop_sold_day 同口径）
     "tp_retry": {},       # code -> 当日止盈重报次数（ORDER-LOST 后重新触发，上限 TP_MAX_RETRY）
-    "tp_peak": {},        # code -> 进程内峰值（追盈用，只升不降；重启从当日高点重锚）
+    "tp_peak": {},        # code -> 进程内峰值（追盈用，只升不降；重启后从 hub 快照恢复）
     "tp_peak_meta": {},   # code -> buy_date（换仓重建/重新买入时峰值归零，防隔代峰值误触发）
+    "peak_loaded": False, # 峰值快照是否已从 hub 恢复（重启后置 False，闸前节流重试）
+    "peak_load_ts": 0.0,  # 上次恢复尝试时刻（节流重试，防 hub 未就绪时每 5s 刷一次）
+    "peak_load_err": "",  # 上次恢复失败原因（变化才打日志）
+    "peak_save_ts": 0.0,  # 上次峰值上报时刻
     "last_tp_info": "",   # 上次止盈评估备注（变化才打日志）
     "unattr_seen": set(),   # sid 未就位期间已留痕待归属的成交 key（sid 就位即清空，重回重扫）
     "pending_reports": [],  # /report 失败的成交重试队列（handlebar 每轮先重试；hub 去重键防双写）
@@ -1048,8 +1055,8 @@ def _check_tp(C, env, today, hhmm, positions, orders, sid):
     """止盈/追盈腿主循环：盘中全时段监控，触线卖出（与止损腿同批、紧随其后）。
 
     跨重启去重：当日委托 remark 已含 "<token>T" 的 code 视为已触发（覆盖 TP 与 T2/T3）；
-    进程内另有 tp_sold 集合双保险。峰值 tp_peak 只在进程内维护——壳重启后从当日高点
-    重锚，固定 +15% 止盈不受影响，追盈阈值可能偏保守（宁可不卖，不拿幻影高点卖）。
+    进程内另有 tp_sold 集合双保险。峰值 tp_peak 由 hub /peak 快照跨日恢复
+    （T-20261215-00X），buy_date 变化仍归零重锚（防隔代峰值）。
     返回本轮实际下出的止盈腿数（调用方据此刷新持仓快照）。
     """
     n_placed = 0
@@ -1112,6 +1119,77 @@ def _check_tp(C, env, today, hhmm, positions, orders, sid):
         else:
             _log("TP-RETRY-NEXT-TICK %s ret=%s（未记 tp_sold）" % (leg["code"], ret))
     return n_placed
+
+
+def _peak_load_once(today, now):
+    """追盈峰值跨日恢复（T-20261215-00X）。放在非交易时段早退**之前**调用，
+    保证开盘第一 tick 前峰值已就绪；hub 未就绪/网络抖动时降级重试，不阻塞、不转被动。
+
+    恢复语义：快照峰值灌进 _g["tp_peak"]、快照 buy_date 灌进 _g["tp_peak_meta"]；
+    换仓重建/重新买入由 tp_plan 的「meta 变化 => 峰值归零」兜住（防隔代峰值）。
+    """
+    if _g.get("peak_loaded"):
+        return
+    if now - _g.get("peak_load_ts", 0.0) < PEAK_LOAD_RETRY_SEC:
+        return
+    _g["peak_load_ts"] = now
+    snap, err = peak_load(PEAK_URL, ACCOUNT_ID, today)
+    if snap is None:
+        if err != _g.get("peak_load_err"):
+            _g["peak_load_err"] = err
+            _log("PEAK LOAD fail: %s（本轮不阻塞，下轮重试）" % err)
+        return
+    _g["peak_load_err"] = ""
+    peaks = snap.get("peaks") or {}
+    bds = snap.get("buy_dates") or {}
+    n = 0
+    for code, item in peaks.items():
+        try:
+            pv = float((item or {}).get("peak") or 0.0)
+        except Exception:
+            continue
+        if pv <= 0:
+            continue
+        peaks_now = _g.setdefault("tp_peak", {})
+        old = float(peaks_now.get(str(code)) or 0.0)
+        peaks_now[str(code)] = max(old, pv)
+        bd = str(bds.get(code) or "")
+        meta_now = _g.setdefault("tp_peak_meta", {})
+        if bd and not meta_now.get(str(code)):
+            meta_now[str(code)] = bd
+        n += 1
+    _g["peak_loaded"] = True
+    _log("PEAK LOAD ok date=%s codes=%d" % (snap.get("date"), n))
+
+
+def _peak_strategy():
+    """按 PEAK_URL 路由段推导策略名（g2 -> Project_16_g2，v13 -> Project_16_v13）。
+    G2 与 V13 同账号 67014907，峰值按 key 隔离，上报的 strategy 只作快照元数据。"""
+    try:
+        r = PEAK_URL.rstrip("/").rsplit("/", 1)[-1]
+    except Exception:
+        r = ""
+    return ("Project_16_%s" % r) if r else "Project_16_g2"
+
+
+def _peak_save_once(today, now):
+    """止盈评估后节流上报峰值（只升不降，hub 幂等合并；失败静默留痕下轮再报）。"""
+    peaks = {}
+    for c, v in (_g.get("tp_peak") or {}).items():
+        try:
+            if float(v or 0.0) > 0:
+                peaks[c] = v
+        except Exception:
+            continue
+    if not peaks:
+        return
+    if now - _g.get("peak_save_ts", 0.0) < PEAK_SAVE_SEC:
+        return
+    _g["peak_save_ts"] = now
+    err = peak_save(PEAK_URL, ACCOUNT_ID, _peak_strategy(), today, peaks,
+                    buy_dates=dict(_g.get("tp_peak_meta") or {}))
+    if err:
+        _log("PEAK SAVE fail: %s（只升不降，下轮再报不丢高点）" % err)
 
 
 # ============================================================
@@ -1258,6 +1336,14 @@ def handlebar(C):
         except Exception as e:
             _log("POS-ERR %s: %s" % (type(e).__name__, e))
 
+        # ★ 2026-12-15（T-20261215-00X）：追盈峰值跨日恢复，放在非交易时段早退
+        #   **之前**，保证开盘第一 tick 前峰值已就绪；hub 未就绪/网络抖动时
+        #   降级重试，不阻塞、不转被动（下轮 handlebar 再来）。
+        try:
+            _peak_load_once(today, now)
+        except Exception as e:
+            _log("PEAK-EXC %s: %s" % (type(e).__name__, e))
+
         if not in_session(hhmm) and not DRY_RUN:
             # 非交易时段静默（每 10 分钟最多说一次，避免刷屏）
             if now - _g.get("off_ts", 0) > 600:
@@ -1338,6 +1424,12 @@ def handlebar(C):
             _log("TP-EXC %s: %s" % (type(e).__name__, e))
         if _n_tp:
             positions = _extract_positions(_tdd(C, "position"))
+
+        # 追盈峰值上报（节流）：只升不降，hub 幂等合并；失败下轮再报不丢高点
+        try:
+            _peak_save_once(today, now)
+        except Exception as e:
+            _log("PEAK-EXC %s: %s" % (type(e).__name__, e))
 
         legs, info = plan_legs(env, today, hhmm, positions, applied, DRY_RUN)
         if not legs:

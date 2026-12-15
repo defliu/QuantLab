@@ -567,10 +567,14 @@ def make_handler(state):
             return _peak_base_dir(state)
 
         def _handle_peak_get(self, key):
-            """GET /peak/<key>?account_id=..&date=YYYYMMDD → 当日峰值表。
+            """GET /peak/<key>?account_id=..&date=YYYYMMDD|latest → 峰值表。
 
             只读，不判过期：过期由策略侧 PEAK_STALE_HOURS=24 判，
             这里判会让「回补上一交易日」被误拒。
+
+            2026-12-15（T-20261215-00X）扩展：
+              * date=latest → 该 key+账户最新的按日快照（客户端重启后恢复源）；
+              * key 参与隔离（G2_EXEC 与 V13_EXEC 同账号 67014907 并存）。
             """
             q = parse_qs(urlparse(self.path).query or "")
             account_id = (q.get("account_id") or [""])[0].strip()
@@ -580,7 +584,10 @@ def make_handler(state):
                 return
             try:
                 ps = _peak_store()
-                snap = ps.load(self._peak_base(), account_id, date)
+                if date == "latest":
+                    snap = ps.latest(self._peak_base(), key, account_id)
+                else:
+                    snap = ps.load(self._peak_base(), key, account_id, date)
             except ValueError as e:                 # BadRequest（非法 account/date）
                 self._send(400, {"ok": False, "reason": "bad_request", "detail": str(e)[:80]})
                 return
@@ -591,7 +598,8 @@ def make_handler(state):
             if snap is None:
                 self._send(200, {"ok": False, "reason": "no_data"})
                 return
-            self._send(200, {"ok": True, "date": snap["date"], "peaks": snap["peaks"]})
+            self._send(200, {"ok": True, "date": snap["date"],
+                             "peaks": snap["peaks"], "buy_dates": snap["buy_dates"]})
 
         def _handle_peak_post(self, key):
             """POST /peak/<key> → 合并峰值（只升不降）。"""
@@ -614,8 +622,9 @@ def make_handler(state):
             asof = datetime.datetime.now().strftime("%Y%m%d %H:%M:%S")
             try:
                 ps = _peak_store()
-                stored, rejected = ps.merge(self._peak_base(), account_id, date, peaks, asof,
-                                            strategy=str(body.get("strategy") or ""))
+                stored, rejected = ps.merge(self._peak_base(), key, account_id, date, peaks,
+                                            asof, strategy=str(body.get("strategy") or ""),
+                                            buy_dates=body.get("buy_dates"))
             except ValueError as e:
                 self._send(400, {"ok": False, "reason": "bad_request", "detail": str(e)[:80]})
                 return

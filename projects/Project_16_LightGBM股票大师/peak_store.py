@@ -26,10 +26,11 @@ import re
 import tempfile
 import threading
 
-# account_id / date 直接来自 HTTP 查询串与请求体，必须白名单校验后再拼路径，
-# 否则 `../` 能写出 base 目录之外。
+# account_id / date / key 直接来自 HTTP 查询串、请求体与路径段，必须白名单校验后再拼
+# 路径，否则 `../` 能写出 base 目录之外。
 _ACCOUNT_RE = re.compile(r"^[0-9]{1,16}$")
 _DATE_RE = re.compile(r"^[0-9]{8}$")
+_KEY_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 
 # 同一文件的「读 → 合并 → 写」必须串行。峰值请求量极低（每策略每天几次到几十次），
 # 单把模块级锁足够；按文件再分锁会引入锁表维护成本而没有实际收益。
@@ -52,6 +53,13 @@ def _check_account(account_id):
     return s
 
 
+def _check_key(key):
+    s = str(key or "").strip()
+    if not _KEY_RE.match(s):
+        raise BadRequest("bad_key:%s" % str(key)[:32])
+    return s
+
+
 def _check_date(date):
     s = str(date or "").strip()
     if not _DATE_RE.match(s):
@@ -59,9 +67,14 @@ def _check_date(date):
     return s
 
 
-def snapshot_path(base_dir, account_id, date):
-    """`<base>/<account>/<YYYYMMDD>.json`。参数先过白名单再拼，防目录穿越。"""
-    return os.path.join(base_dir, _check_account(account_id), _check_date(date) + ".json")
+def snapshot_path(base_dir, key, account_id, date):
+    """`<base>/<key>/<account>/<YYYYMMDD>.json`。参数先过白名单再拼，防目录穿越。
+
+    key 参与隔离（2026-12-15 / T-20261215-00X）：G2_EXEC 与 V13_EXEC 同账号
+    67014907 并存，若峰值只按 account 隔离会互写对方快照，必须按 key 再隔一层。
+    """
+    return os.path.join(base_dir, _check_key(key), _check_account(account_id),
+                        _check_date(date) + ".json")
 
 
 def _atomic_write_json(path, obj):
@@ -109,9 +122,9 @@ def _as_positive_float(value):
     return x
 
 
-def load(base_dir, account_id, date):
-    """读某账户某日的峰值表。文件不存在或损坏一律返回 None（调用方回 no_data）。"""
-    path = snapshot_path(base_dir, account_id, date)
+def load(base_dir, key, account_id, date):
+    """读某 key+账户某日的峰值表。文件不存在或损坏一律返回 None（调用方回 no_data）。"""
+    path = snapshot_path(base_dir, key, account_id, date)
     obj = _read_json(path)
     if not isinstance(obj, dict):
         return None
@@ -128,16 +141,49 @@ def load(base_dir, account_id, date):
         out[str(code)] = {"peak": peak, "asof": str(item.get("asof") or "")}
     if not out:
         return None
+    buy_dates = {}
+    raw_bd = obj.get("buy_dates")
+    if isinstance(raw_bd, dict):
+        for code, bd in raw_bd.items():
+            try:
+                buy_dates[str(code)] = _check_date(bd)
+            except BadRequest:
+                continue
     return {"account_id": str(obj.get("account_id") or account_id),
             "date": str(obj.get("date") or date),
-            "peaks": out}
+            "peaks": out,
+            "buy_dates": buy_dates}
 
 
-def merge(base_dir, account_id, date, peaks, asof, strategy=""):
-    """把一批峰值并入当日快照，返回 (stored, rejected)。
+def _latest_snap_date(base_dir, key, account_id):
+    """返回该 key+账户下最新一个快照日期（YYYYMMDD），无则 None。"""
+    d = os.path.join(base_dir, _check_key(key), _check_account(account_id))
+    try:
+        names = [n for n in os.listdir(d)
+                 if n.endswith(".json") and _DATE_RE.match(n[:-5])]
+    except OSError:
+        return None
+    if not names:
+        return None
+    return max(n[:-5] for n in names)
 
-    * 只升不降：已有峰值更大时保留旧值（但 asof 仍刷新，因为本次确实观测到了）。
+
+def latest(base_dir, key, account_id):
+    """读该 key+账户最新的按日快照（客户端重启后恢复源 = 上一交易日快照）。"""
+    date = _latest_snap_date(base_dir, key, account_id)
+    if date is None:
+        return None
+    return load(base_dir, key, account_id, date)
+
+
+def merge(base_dir, key, account_id, date, peaks, asof, strategy="", buy_dates=None):
+    """把一批峰值与 buy_date 元数据并入当日快照，返回 (stored, rejected)。
+
+    * 同一持仓期内只升不降：已有峰值更大时保留旧值（但 asof 仍刷新，因为本次确实观测到了）。
+    * buy_date 变化 = 新持仓期：该 code 峰值改用本次值；若本次没带峰值则删除旧峰，
+      防同日卖出后重新买入时把上一持仓期高点挂到新 buy_date 上。
     * 非法值（非数字 / bool / NaN / inf / <=0）直接丢弃并计入 rejected。
+    * buy_dates：{code: YYYYMMDD} 逐条校验，合法才并入（last write wins）；非法计入 rejected。
     * 返回值 stored 只数**本次真正写入**的条目数，rejected 只数被丢弃的。
     """
     if not isinstance(peaks, dict):
@@ -145,6 +191,7 @@ def merge(base_dir, account_id, date, peaks, asof, strategy=""):
 
     clean = {}
     rejected = 0
+    clean_bd = {}
     for code, value in peaks.items():
         c = str(code or "").strip()
         x = _as_positive_float(value)
@@ -152,8 +199,21 @@ def merge(base_dir, account_id, date, peaks, asof, strategy=""):
             rejected += 1
             continue
         clean[c] = x
+    if buy_dates is not None:
+        if not isinstance(buy_dates, dict):
+            rejected += 1
+            buy_dates = {}
+        for code, bd in buy_dates.items():
+            c = str(code or "").strip()
+            if not c:
+                rejected += 1
+                continue
+            try:
+                clean_bd[c] = _check_date(bd)
+            except BadRequest:
+                rejected += 1
 
-    path = snapshot_path(base_dir, account_id, date)
+    path = snapshot_path(base_dir, key, account_id, date)
     with _LOCK:
         obj = _read_json(path)
         if not isinstance(obj, dict):
@@ -161,6 +221,16 @@ def merge(base_dir, account_id, date, peaks, asof, strategy=""):
         cur = obj.get("peaks")
         if not isinstance(cur, dict):
             cur = {}
+        cur_bd = obj.get("buy_dates")
+        if not isinstance(cur_bd, dict):
+            cur_bd = {}
+
+        reset_codes = set()
+        for code, bd in clean_bd.items():
+            old_bd = cur_bd.get(code)
+            if old_bd and str(old_bd) != bd:
+                reset_codes.add(code)
+            cur_bd[code] = bd
 
         stored = 0
         for code, x in clean.items():
@@ -168,12 +238,18 @@ def merge(base_dir, account_id, date, peaks, asof, strategy=""):
             old = None
             if isinstance(item, dict):
                 old = _as_positive_float(item.get("peak"))
-            if old is not None and old >= x:
+            if code in reset_codes:
+                cur[code] = {"peak": x, "asof": asof}
+                stored += 1
+            elif old is not None and old >= x:
                 # 峰值只升不降：保留旧值，仅刷新 asof
                 cur[code] = {"peak": old, "asof": asof}
             else:
                 cur[code] = {"peak": x, "asof": asof}
                 stored += 1
+        for code in reset_codes:
+            if code not in clean:
+                cur.pop(code, None)
 
         obj["account_id"] = _check_account(account_id)
         obj["date"] = _check_date(date)
@@ -181,6 +257,8 @@ def merge(base_dir, account_id, date, peaks, asof, strategy=""):
         if strategy:
             obj["strategy"] = str(strategy)[:64]
         obj["peaks"] = cur
+        if cur_bd:
+            obj["buy_dates"] = cur_bd
         _atomic_write_json(path, obj)
 
     return stored, rejected
