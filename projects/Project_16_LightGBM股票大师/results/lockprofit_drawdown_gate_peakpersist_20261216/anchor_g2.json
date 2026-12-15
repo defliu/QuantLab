@@ -1,0 +1,47 @@
+[
+  {
+    "seg": "2024H2",
+    "got_ret": 0.3441002804682234,
+    "exp_ret": 0.3441002804682234,
+    "ret_diff": 0.0,
+    "got_trades": 23,
+    "exp_trades": 23,
+    "pass_": true
+  },
+  {
+    "seg": "2025H1",
+    "got_ret": 0.3826005623212092,
+    "exp_ret": 0.3826005623212092,
+    "ret_diff": 0.0,
+    "got_trades": 18,
+    "exp_trades": 18,
+    "pass_": true
+  },
+  {
+    "seg": "2025H2",
+    "got_ret": 0.47627546006359456,
+    "exp_ret": 0.47627546006359456,
+    "ret_diff": 0.0,
+    "got_trades": 19,
+    "exp_trades": 19,
+    "pass_": true
+  },
+  {
+    "seg": "2026H1",
+    "got_ret": 0.648163252047051,
+    "exp_ret": 0.648163252047051,
+    "ret_diff": 0.0,
+    "got_trades": 17,
+    "exp_trades": 17,
+    "pass_": true
+  },
+  {
+    "seg": "2026Q3+",
+    "got_ret": 0.2385185729796908,
+    "exp_ret": 0.2385185729796908,
+    "ret_diff": 0.0,
+    "got_trades": 5,
+    "exp_trades": 5,
+    "pass_": true
+  }
+]
