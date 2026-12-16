@@ -202,7 +202,17 @@ SIGNAL_TIER_STOP_PCT = -1.5        # T=0 停买线
 SIGNAL_TIER_HALF_PCT = -1.0        # T=1 半仓线
 SIGNAL_TRADE_HOURS = 5             # 换仓交易日历按 5 小时/日折算（原 is_trade_day 由行情日历替代）
 SIGNAL_MIN_BARS = 250              # dist_250_low 需 250 根
-SIGNAL_BATCH = 200                 # get_market_data_ex 分批（对齐 ATR 实现）
+# ★ 2026-12-16（item 59 返工）：get_market_data_ex 是不可中断的 C++ 同步调用，撞订阅配额墙
+#   后内部逐票等 10s 订阅 ack。批量只决定单次阻塞上界，不改总耗时（总耗时恒为 n × 10s）：
+#   batch=200 时单批 2000s（33 分钟）才会回到检查点；降到 20 后单批上界 ~200s。
+SIGNAL_BATCH = 20                  # get_market_data_ex 分批（原 200，撞墙单批 2000s 过大）
+# 整轮信号总预算（秒）：09:50 起跑最迟 ~09:57 到点，给 09:58 截止留余量。
+# 在每批之间检查：已用 >= 预算 或 已过 09:58 → SIG-ABORT，放弃剩余票、不提交任何订单、不做账本上报。
+# 先按最坏单票 ack 10s 计算「剩余预算还能安全容纳几只」，再决定本批大小；已在飞的单次调用不可中断。
+SIGNAL_TOTAL_BUDGET_SEC = 420.0
+SIGNAL_ACK_TIMEOUT_SEC = 10.0      # 实测 C++ 层单票订阅 ack 等待上限（根因报告 §2.2，只用于估算）
+SIGNAL_CALL_MARGIN_SEC = 1.0       # 每次按最坏 10s/只估算时预留的安全余量（总预算与 09:58 截止各留一份）
+SIGNAL_BATCH_SLOW_SEC = 5.0        # 健康 20 只批约 1s；单批 ≥5s 视为已撞墙/进入慢拒态，立刻停剩余票
 SIGNAL_HS300_SYMS = ("000300.SH", "399300.SZ")   # 沪深300（QMT 内部行情，交替兜底）
 # 成交回报（2026-11-25 拍板「直接」）：QMT 内置侧 open() 全封，跨客户端重启后账本只能靠外部持久化。
 # 回报 hub /report/g2sbx → hub 原子追加沙箱账本 + 回补建仓日（--sbx-hold-dates），
@@ -970,11 +980,52 @@ def _report_fill(rec, action, vol, price):
         print("[P16G2I][REPORT-ERR] %r" % (e,))
 
 
+def _positions_for_ledger():
+    """当前账户内本策略实际持仓（白名单 ∩ position）；查询失败返回 None（fail-safe 跳过上报）。
+
+    ledger_sync 的真相源必须是「账户实际持仓 ∩ 白名单」，不是 _g_hold_dates 内存账本：
+    风控卖出真实成交后（_risk_settle 已摘除 hold_dates），此处再按持仓过滤是第二道保险，
+    防内存账本里残留的已卖票（幽灵账本）随整档覆盖写回 hub 侧建仓日文件。
+    """
+    f_get = globals().get("get_trade_detail_data")
+    if f_get is None:
+        return None
+    try:
+        positions = f_get(ACCOUNT_ID, "stock", "position")
+    except Exception:
+        return None
+    if positions is None:
+        return None
+    held = {}
+    if positions:
+        for p in positions:
+            code = str(getattr(p, "m_strInstrumentID", "") or getattr(p, "m_strSecurityCode", "") or "")
+            if not code:
+                continue
+            if "." not in code:
+                if code.startswith("6"):
+                    code = "%s.SH" % code
+                else:
+                    code = "%s.SZ" % code
+            if code not in _g_whitelist:
+                continue
+            vol = int(getattr(p, "m_nVolume", 0) or 0)
+            if vol <= 0:
+                continue
+            held[code] = vol
+    return held
+
+
 def _sync_ledger_report(date):
-    """把当日权威持仓账本（_g_hold_dates）整档上报 hub → hub 覆盖沙箱建仓日文件。
+    """把当日权威持仓账本（账户实际持仓 ∩ hold_dates）整档上报 hub → hub 覆盖沙箱建仓日文件。
 
     为什么必须整档上报：成交回报只能「补缺」，到期/止损卖出后账本条目不会被删，
     次日构建把已卖票当 kept（持有中）→ 目标仓位少配且该票永不再买。
+    ★ 2026-12-16（item 59 返工）：只报账户实际持仓（白名单内）∩ hold_dates：
+      风控卖出真实成交后若内存账本残留（旧版 _risk_settle 不清 hold_dates），整档上报会把
+      已卖票（603458.SH）反复写回 hub 建仓日文件，次日构建把已卖票当 kept，kept 占满
+      SIGNAL_TOP_N、n_slots 恒 0 → 候选池有票也买不进。
+      持仓查询失败 LEDGER-SYNC-SKIP；账号已无持仓而内存账本非空 LEDGER-SYNC-EMPTY（防误清 hub）。
     """
     if not SIGNAL_ENABLED:
         return
@@ -984,11 +1035,23 @@ def _sync_ledger_report(date):
             from urllib.request import Request, urlopen
         except ImportError:
             from urllib2 import Request, urlopen
+        held = _positions_for_ledger()
+        if held is None:
+            print("[P16G2I][LEDGER-SYNC-SKIP] %s 账户持仓查询失败，跳过整档上报（hub 保留旧档，需人工核对）" % date)
+            return
+        removed = sorted(set(_g_hold_dates) - set(held))
+        if removed:
+            print("[P16G2I][LEDGER-SYNC-DROP] %s 已不在持仓，账本剔除 %d 只: %s" % (
+                date, len(removed), ",".join(removed)))
+        hold_dates = dict((c, _g_hold_dates[c]) for c in held if c in _g_hold_dates)
+        if not hold_dates and _g_hold_dates:
+            print("[P16G2I][LEDGER-SYNC-EMPTY] %s 持仓为空但内存账本非空，跳过整档覆盖（防误清 hub）" % date)
+            return
         payload = _json.dumps({
             "account_id": ACCOUNT_ID,
             "reason": "ledger_sync",
             "strategy": "Project_16_g2",
-            "hold_dates": dict(_g_hold_dates),
+            "hold_dates": hold_dates,
             "fills": [],
         }).encode("utf-8")
         req = Request(SIGNAL_REPORT_URL, data=payload,
@@ -997,7 +1060,7 @@ def _sync_ledger_report(date):
         body = resp.read()
         resp.close()
         print("[P16G2I][LEDGER-SYNC] %s hold_dates=%d -> %s" % (
-            date, len(_g_hold_dates), body.decode("utf-8", "replace")[:120]))
+            date, len(hold_dates), body.decode("utf-8", "replace")[:120]))
     except Exception as e:
         print("[P16G2I][LEDGER-SYNC-FAIL] %s（次日构建将沿用旧账本，需人工核对）" % (e,))
 
@@ -1577,6 +1640,10 @@ def _risk_settle(info, outcome, filled):
     outcome: FILLED=成交收尾 / CLOSED=废单撤单放弃 / UNKNOWN=查不到状态。
     UNKNOWN 必须保留 risk_sold：真单可能仍在柜台，重复卖出会造成超卖。
     回收后由 RISK_MAX_ATTEMPTS 兜底，允许当日重新评估但不会无限重打。
+    ★ 2026-12-16（item 59 返工）：FILLED/足额成交同时把该票从 _g_hold_dates 摘除——
+      _plan_signal 的 kept 用 hold_dates ∩ 账户持仓计算，已卖票残留账本会让 kept 占满
+      SIGNAL_TOP_N、n_slots 恒 0，候选池有票也买不进（603458.SH 12-09 全卖后仍占位）。
+      部分成交/UNKNOWN/CLOSED 保留 hold_dates（沿用 risk_sold 终态语义，防超卖/重复卖）。
     """
     if not info.get("is_risk"):
         return
@@ -1590,6 +1657,7 @@ def _risk_settle(info, outcome, filled):
     got = int(filled or 0)
     if outcome == "FILLED" or (vol > 0 and got >= vol):
         _g_risk_sold.add(code)
+        _g_hold_dates.pop(code, None)
     else:
         _g_risk_sold.discard(code)
 
@@ -2818,18 +2886,160 @@ def _build_float_share_map(C):
     return fs
 
 
-def _fetch_bars(C, codes):
+class _SignalTimeout(Exception):
+    """信号阶段超时/超预算（item 59 返工）：fail-safe 中止，禁止半截订单。"""
+
+    def __init__(self, stage, reason, elapsed=0.0, remaining=0,
+                 processed=None, total=None):
+        Exception.__init__(self, "%s: %s" % (stage, reason))
+        self.stage = stage
+        self.reason = reason
+        self.elapsed = elapsed
+        self.remaining = remaining
+        self.processed = processed
+        self.total = total
+
+
+def _signal_now_sec(C):
+    """当前行情时间折算为当日秒数；QMT 行情时间优先，兜底本机时间，失败返回 None。"""
+    try:
+        qtime = C.get_current_time()
+    except Exception:
+        qtime = None
+    if qtime is None:
+        try:
+            qtime = time.localtime()
+        except Exception:
+            return None
+    try:
+        if isinstance(qtime, str):
+            return (int(qtime[0:2]) * 3600 + int(qtime[3:5]) * 60
+                    + int(qtime[6:8] or 0))
+        return (int(getattr(qtime, "tm_hour", 0) or 0) * 3600
+                + int(getattr(qtime, "tm_min", 0) or 0) * 60
+                + int(getattr(qtime, "tm_sec", 0) or 0))
+    except Exception:
+        return None
+
+
+def _signal_deadline_sec():
+    hm = SIGNAL_DEADLINE_HM
+    return int(hm[0:2]) * 3600 + int(hm[3:5]) * 60
+
+
+def _signal_overdue(C):
+    """当前时间是否已过信号截止（秒级精度，严格 > SIGNAL_DEADLINE_HM）。
+
+    ★ 2026-12-16（item 59 返工）：SIGNAL_DEADLINE_HM 以前只写进 handlebar 起跑闸门，
+      信号计算阶段不生效；09:50 起跑后同步取数卡死，SIG-EXPIRED 的 elif 分支永远
+      回不到，风控/心跳整段陪葬。现在阶段边界与每批之间都查截止。
+    """
+    now = _signal_now_sec(C)
+    if now is None:
+        return False
+    return now > _signal_deadline_sec()
+
+
+def _signal_stop_reason(C, t0):
+    """整轮信号是否该中止：返回 (reason, elapsed)。reason=None 表示仍可继续。
+
+    双闸：① QMT 行情时间已过 09:58 截止；② 本轮已用 >= SIGNAL_TOTAL_BUDGET_SEC。
+    只在「批之间 / 阶段边界」调用——在飞的 get_market_data_ex 是 C++ 同步调用，不可中断。
+    """
+    elapsed = time.time() - t0
+    if _signal_overdue(C):
+        return "deadline", elapsed
+    if elapsed >= SIGNAL_TOTAL_BUDGET_SEC:
+        return "budget", elapsed
+    return None, elapsed
+
+
+def _signal_call_guard(C, stage, t0, remaining=0):
+    """单次 QMT 行情调用之前留足最坏 ack 预算；不足即抛 _SignalTimeout。"""
+    reason, elapsed = _signal_stop_reason(C, t0)
+    if reason:
+        raise _SignalTimeout(stage, reason, elapsed=elapsed, remaining=remaining)
+    if _signal_safe_call_count(C, elapsed) < 1:
+        raise _SignalTimeout(stage, "headroom", elapsed=elapsed, remaining=remaining)
+
+
+def _signal_safe_call_count(C, elapsed):
+    """本轮还能安全发起的最坏 10s/只行情调用数（总预算 420s 与 09:58 截止双约束）。
+
+    get_market_data_ex 不可中断：发起一批最坏就要等 len(batch) × 10s。所以每批
+    只数 = min(SIGNAL_BATCH, 剩余只数, 本函数返回值)；剩余预算或距 09:58 的余量
+    不足 1 只的最坏调用时返回 0，调用方必须中止而不是再发起新批。
+    QMT 行情时间读不到时只按总预算约束（无法计算距截止的秒数）。
+    """
+    room = SIGNAL_TOTAL_BUDGET_SEC - elapsed - SIGNAL_CALL_MARGIN_SEC
+    now = _signal_now_sec(C)
+    if now is not None:
+        room = min(room, _signal_deadline_sec() - now - SIGNAL_CALL_MARGIN_SEC)
+    if room <= 0:
+        return 0
+    return int(room // SIGNAL_ACK_TIMEOUT_SEC)
+
+
+def _signal_abort(stage, reason, elapsed, remaining=0, processed=None, total=None):
+    """信号超时/超预算中止（fail-safe）：标记当日完成，不提交任何订单、不做账本上报。
+
+    中止后 _run_signal 立即返回，handlebar 恢复后续语句，下一轮（含当轮后续句柄）
+    风控段继续评估。日志固定带 stage / 已用 / 剩余未算，取数中止额外写明已处理前 N 只。
+    """
+    global _g_signal_done, _g_signal_stage
+    _g_signal_done = True
+    _g_signal_stage = "aborted"
+    if reason == "deadline":
+        why = "已过信号截止(%s)" % SIGNAL_DEADLINE_HM
+    elif reason == "budget":
+        why = "超整轮总预算(%ds)" % int(SIGNAL_TOTAL_BUDGET_SEC)
+    elif reason == "headroom":
+        why = "剩余预算/距%s截止的时间不足以容纳下一次最坏行情调用(%.0fs/只)" % (
+            SIGNAL_DEADLINE_HM, SIGNAL_ACK_TIMEOUT_SEC)
+    elif reason == "slow":
+        why = "单批耗时≥%.1fs，疑似撞墙/慢拒，停止继续取数" % SIGNAL_BATCH_SLOW_SEC
+    else:
+        why = str(reason or "")
+    msg = ("[P16G2I][SIG-ABORT] stage=%s 已用 %.1fs 剩余 %d只未算 原因=%s" % (
+        stage, elapsed, int(remaining or 0), why))
+    if processed is not None and total is not None:
+        msg += " 本轮只处理了前 %d/%d 只（降级放弃剩余票）" % (processed, total)
+    msg += "；当日信号放弃：不提交任何半截订单、不做账本上报（风控段继续运行）"
+    print(msg)
+
+
+def _fetch_bars(C, codes, t0=None):
     """QMT 日线取数 -> bars dict {code: DataFrame(index=YYYYMMDD,
     columns=[close(adj_close), volume, amount, adj_factor, unadj_close])}。
     ★ 复权口径（探针 2026-10-17 实证）：front_ratio close × 快照 adj_latest
       与训练面板 hfq(close*adj_factor) 相对误差 max=3.6e-16（60 日全对齐）。
     ★ 单位：xtdata amount=元、volume=手（增量库实测与 astock vol 同）。
-      astock amount 口径=千元 -> 传 amount_yuan=True 在 build_raw_columns ÷1000。"""
+      astock amount 口径=千元 -> 传 amount_yuan=True 在 build_raw_columns ÷1000。
+    ★ 2026-12-16（item 59 返工）：每批之前查「整轮总预算 + 09:58 截止」，超时抛
+      _SignalTimeout 由 _run_signal 打 SIG-ABORT（不提交半截订单、不做账本上报）；
+      每批必打一行 batch/耗时/ok/fail/剩余预算，替代原先每 5 批才一行的进度日志。
+    """
     bars = {}
     codes = list(codes)
-    ok = 0
-    for i in range(0, len(codes), SIGNAL_BATCH):
-        batch = codes[i:i + SIGNAL_BATCH]
+    if t0 is None:
+        t0 = time.time()
+    total = len(codes)
+    i = 0
+    batch_no = 0
+    while i < total:
+        reason, elapsed = _signal_stop_reason(C, t0)
+        if reason:
+            raise _SignalTimeout("fetch", reason, elapsed=elapsed,
+                                 remaining=total - i, processed=i, total=total)
+        safe_n = min(SIGNAL_BATCH, total - i, _signal_safe_call_count(C, elapsed))
+        if safe_n <= 0:
+            raise _SignalTimeout("fetch", "headroom", elapsed=elapsed,
+                                 remaining=total - i, processed=i, total=total)
+        batch_no += 1
+        batch = codes[i:i + safe_n]
+        bt0 = time.time()
+        batch_ok = 0
+        d = None
         # ★ 签名（QMT xtdata get_market_data_ex）: (field_list, stock_list, period, ...)
         #   field_list 在前！位置传参会错位 -> 必须用 stock_code= 关键字（2026-10-17 核对
         #   xtdata.py:392 签名 + qmt_builder.py:229 现役调用范式）。
@@ -2845,45 +3055,53 @@ def _fetch_bars(C, codes):
                                          dividend_type="front_ratio")
             except Exception as e:
                 print("[P16G2I][SIG-MD-ERR] batch=%d %s" % (i, e))
-                continue
-        if not d:
-            continue
-        for code, df in d.items():
-            try:
-                if df is None or len(df) < SIGNAL_MIN_BARS:
+                d = None
+        if d:
+            for code, df in d.items():
+                if code not in batch:
                     continue
-                idx = df.index
-                dates = [str(x).replace("-", "")[:8] for x in idx]
-                snap = _snap_load().get(code)
-                if not snap:
+                try:
+                    if df is None or len(df) < SIGNAL_MIN_BARS:
+                        continue
+                    idx = df.index
+                    dates = [str(x).replace("-", "")[:8] for x in idx]
+                    snap = _snap_load().get(code)
+                    if not snap:
+                        continue
+                    adj_latest = snap["adj"]
+                    px = df["close"].astype(float)
+                    bars[code] = pd.DataFrame({
+                        "close": px.values,                      # qfq*adj_latest = 训练 hfq
+                        "adj_close": px.values,                  # 同上（模块 docstring 路径1）
+                        "unadj": px.values / adj_latest if adj_latest else px.values,
+                        "volume": df["volume"].astype(float).values,
+                        "amount": df["amount"].astype(float).values,
+                        "adj_factor": [adj_latest] * len(px),
+                    }, index=pd.Index(dates, name="trade_date"))
+                    batch_ok += 1
+                except Exception:
                     continue
-                adj_latest = snap["adj"]
-                px = df["close"].astype(float)
-                bars[code] = pd.DataFrame({
-                    "close": px.values,                      # qfq*adj_latest = 训练 hfq
-                    "adj_close": px.values,                  # 同上（模块 docstring 路径1）
-                    "unadj": px.values / adj_latest if adj_latest else px.values,
-                    "volume": df["volume"].astype(float).values,
-                    "amount": df["amount"].astype(float).values,
-                    "adj_factor": [adj_latest] * len(px),
-                }, index=pd.Index(dates, name="trade_date"))
-                ok += 1
-            except Exception:
-                continue
-        if (i // SIGNAL_BATCH) % 5 == 0:
-            print("[P16G2I][SIG-MD] 进度 %d/%d ok=%d" % (i + len(batch), len(codes), ok))
-    print("[P16G2I][SIG-MD] 取数完成 ok=%d/%d" % (len(bars), len(codes)))
+        batch_elapsed = time.time() - bt0
+        budget_left = SIGNAL_TOTAL_BUDGET_SEC - (time.time() - t0)
+        print("[P16G2I][SIG-MD] batch=%d 本批=%d只 耗时=%.1fs ok=%d fail=%d 剩余预算=%.1fs 进度=%d/%d" % (
+            batch_no, len(batch), batch_elapsed, batch_ok,
+            len(batch) - batch_ok, budget_left, i + len(batch), total))
+        i += len(batch)
+        if batch_elapsed >= SIGNAL_BATCH_SLOW_SEC and i < total:
+            raise _SignalTimeout("fetch", "slow", elapsed=time.time() - t0,
+                                 remaining=total - i, processed=i, total=total)
+    print("[P16G2I][SIG-MD] 取数完成 ok=%d/%d" % (len(bars), total))
     return bars
 
 
-def _compute_scores(C, trade_date):
+def _compute_scores(C, trade_date, t0=None):
     """21 特征 + B21 打分，返回按 prob 降序的 [(code, prob), ...]（过滤帧行集）。
     bars 缓存到 _g_signal_bars（plan 阶段低开量比校验用）。"""
     global _g_signal_prob, _g_signal_bars
     snap = _snap_load()
     codes = sorted(snap.keys())
     fs = _g_fs_map if _g_fs_map is not None else _build_float_share_map(C)
-    bars = _fetch_bars(C, codes)
+    bars = _fetch_bars(C, codes, t0)
     _g_signal_bars = bars
     # 行业 map：IND_POOL + IND_ID 序号 -> {code: 行业名}
     ind_map = {}
@@ -2953,11 +3171,13 @@ def _count_hold_days(since, today):
         return 0
 
 
-def _g2_tier(C):
+def _g2_tier(C, t0=None):
     """大盘门控 T 档（复刻 rebalance_g2._calc_tier；数据源换 QMT 内部行情）。
     T=0 停买 / T=1 半仓 / T=2 满仓；取不到 fail-safe T=1 半仓。"""
     tier_err = "行情不足"
     for _sym in SIGNAL_HS300_SYMS:
+        if t0 is not None:
+            _signal_call_guard(C, "plan", t0, remaining=1)
         try:
             d = C.get_market_data_ex(stock_code=[_sym], period="1d",
                                      count=2, dividend_type="none")
@@ -2970,6 +3190,8 @@ def _g2_tier(C):
                 raise RuntimeError("%s 昨收非正" % _sym)
             pct = (last / prev - 1.0) * 100.0
             break
+        except _SignalTimeout:
+            raise
         except Exception as e:
             tier_err = str(e)
             pct = None
@@ -2983,7 +3205,7 @@ def _g2_tier(C):
     return 2, pct
 
 
-def _plan_signal(C, date, pairs):
+def _plan_signal(C, date, pairs, t0=None):
     """换仓计划：订单序列由 p16_planning.plan_orders 产出（与回测 build_plan 同源），
     本函数只负责取账户/行情、门控与日志。返回 (orders, summary)。"""
     global _g_signal_capital
@@ -3031,11 +3253,21 @@ def _plan_signal(C, date, pairs):
 
     def _bar_px(code):
         """当日日线收盘（QMT 内部行情）；取不到返回 0。"""
+        cached = (_g_signal_bars or {}).get(code)
+        if cached is not None and len(cached):
+            try:
+                return float(cached["close"].iloc[-1])
+            except Exception:
+                pass
+        if t0 is not None:
+            _signal_call_guard(C, "plan", t0, remaining=1)
         try:
             d = C.get_market_data_ex(stock_code=[code], period="1d", count=1,
                                      dividend_type="front_ratio")
             df = (d or {}).get(code)
             return float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
+        except _SignalTimeout:
+            raise
         except Exception:
             return 0.0
 
@@ -3081,7 +3313,7 @@ def _plan_signal(C, date, pairs):
     g = {"tier": 2, "cand": 0}
 
     def _gate(kept, n_slots):
-        tier, pct = _g2_tier(C)
+        tier, pct = _g2_tier(C, t0) if t0 is not None else _g2_tier(C)
         deploy = 0.0 if tier == 0 else (SIGNAL_HALF_DEPLOY_PCT if tier == 1 else SIGNAL_DEPLOY_PCT)
         g["tier"] = tier
         print("[P16G2I][SIG-TIER] hs300=%s tier=%d deploy=%.2f" % (
@@ -3194,7 +3426,13 @@ def _rebuild_signal_watermark(C, date):
 
 
 def _run_signal(C, date):
-    """信号入口（时间闸门内调用一次/日）。失败转被动并大声打印。"""
+    """信号入口（时间闸门内调用一次/日）。失败转被动并大声打印。
+
+    ★ 2026-12-16（item 59 返工）双闸超时中止：每批之间（_fetch_bars）与阶段边界
+      （start/rebuild/scores/plan）都查「整轮总预算 420s + 09:58 截止」。超时即 SIG-ABORT：
+      当日信号放弃、不提交任何半截订单、不做账本上报；_run_signal 返回后 handlebar
+      后续语句继续（风控段已在信号段之前先跑过一次，下一轮照常继续）。
+    """
     global _g_signal_done, _g_signal_stage, _g_signal_seq, _g_hold_dates, _g_signal_capital, _g_whitelist
     if _g_signal_done:
         return
@@ -3206,12 +3444,23 @@ def _run_signal(C, date):
     _g_signal_stage = "start"
     print("[P16G2I][SIG-START] date=%s snap=%s n=%d" % (
         date, SNAPSHOT_DATE, SNAP_N))
+
+    def _stage_guard(stage, remaining=0, processed=None, total=None):
+        reason, elapsed = _signal_stop_reason(C, t0)
+        if reason:
+            raise _SignalTimeout(stage, reason, elapsed=elapsed,
+                                 remaining=remaining, processed=processed, total=total)
+
     try:
+        _stage_guard("start", remaining=SNAP_N, processed=0, total=SNAP_N)
         _rebuild_signal_watermark(C, date)
+        _stage_guard("rebuild", remaining=SNAP_N, processed=0, total=SNAP_N)
         _g_signal_stage = "scores"
-        pairs = _compute_scores(C, date)
+        pairs = _compute_scores(C, date, t0)
+        _stage_guard("scores")
         _g_signal_stage = "plan"
-        orders, meta = _plan_signal(C, date, pairs)
+        orders, meta = _plan_signal(C, date, pairs, t0)
+        _stage_guard("plan")
         _g_signal_stage = "execute"
         print("[P16G2I][SIG-PLAN] %s orders=%d" % (meta, len(orders)))
         for o in orders:
@@ -3244,6 +3493,9 @@ def _run_signal(C, date):
             _sync_ledger_report(date)
         except Exception:
             print("[P16G2I][LEDGER-SYNC-ERR] %s" % traceback.format_exc())
+    except _SignalTimeout as e:
+        _signal_abort(e.stage, e.reason, e.elapsed, remaining=e.remaining,
+                      processed=e.processed, total=e.total)
     except Exception:
         _g_signal_done = True   # 失败也标完成（防同日反复重试放大风险）
         print("[P16G2I][SIG-ERR] 信号失败(阶段=%s)，当日信号终止（持仓风控不受影响）: %s" % (
@@ -3324,7 +3576,13 @@ def _late_bind_whitelist(C):
 
 
 def handlebar(C):
-    """每分钟触发：信号闸门→指令→下单→反查→pending→快照→心跳。"""
+    """每分钟触发：pending→回报重试→风控→信号闸门→峰值→心跳。
+
+    ★ 2026-12-16（item 59 返工）：_check_risk_signals 必须排在 _run_signal 之前
+      （AGENTS §8 卖出风控优先级高于买入优化）。信号段在 handlebar 内同步执行，
+      取数撞墙时无法中断在飞调用；只有把风控前移，才能保证每个 handlebar tick
+      至少先评估一次止损/止盈/追盈，不被信号计算饿死。
+    """
     global _g_last_cmd_seq, _g_today, _g_last_position_refresh, _g_last_asset_refresh, _g_slippage_alert_count
     global _g_counter_ready, _g_counter_probe_ts, _g_peak_posted_date, _g_peak_fail_noted
     global _g_day_fill_count, _g_today_fill_count
@@ -3394,21 +3652,8 @@ def handlebar(C):
             print("[P16G2I][HANDLEBAR-ERR-HEART] %s" % traceback.format_exc())
         return
 
-    # 0) 信号闸门（s4-5d 信号内产版）：09:50 触发一次（对齐原 G2 换仓时点），
-    #    09:58 后未跑则当日放弃（防盘中误触发）。信号段自身 try/except 全隔离。
-    # ★ 2026-10-22 拍板 F：SIGNAL_ENABLED=False → 整段跳过，信号由外部 Python 算 F1~F6
-    if SIGNAL_ENABLED and (not _g_signal_done) and _g_signal_stage == "":
-        if hour_min >= SIGNAL_HM and hour_min <= SIGNAL_DEADLINE_HM:
-            try:
-                _run_signal(C, _g_today)
-            except Exception:
-                print("[P16G2I][HANDLEBAR-ERR-SIG] %s" % traceback.format_exc())
-                _g_signal_done = True
-        elif hour_min > SIGNAL_DEADLINE_HM:
-            _g_signal_done = True   # 过点放弃（当日不追补）
-            print("[P16G2I][SIG-EXPIRED] 过信号时点(%s)且未执行，当日放弃" % SIGNAL_DEADLINE_HM)
-
     # 1) pending 状态机（风控卖出委托的成交跟踪/超时重试/撤单重下）
+    #    ★ 前移到信号段之前：信号取数卡死时 pending 跟踪/撤单重挂也不能被饿死。
     try:
         _check_pending_orders(C, _g_today)
     except Exception:
@@ -3421,12 +3666,30 @@ def handlebar(C):
         print("[P16G2I][HANDLEBAR-ERR-REPORT] %s" % traceback.format_exc())
 
     # 2) 内置实时风控（止损/止盈/追盈，纯行情驱动）
+    #    ★ 必须排在信号段之前（AGENTS §8「卖出风控优先级高于买入优化」）。信号内产
+    #      是同步阻塞调用，排在风控之前会让取数卡顿直接停摆止损/止盈/追盈。
     try:
         _check_risk_signals(C, _g_today)
     except Exception:
         print("[P16G2I][HANDLEBAR-ERR-RISK] %s" % traceback.format_exc())
 
-    # 2.5) 追盈峰值上报（两版合并）：
+    # 3) 信号闸门（s4-5d 信号内产版）：09:50 触发一次（对齐原 G2 换仓时点），
+    #    09:58 后未跑则当日放弃（防盘中误触发）。信号段自身 try/except 全隔离。
+    # ★ 2026-10-22 拍板 F：SIGNAL_ENABLED=False → 整段跳过，信号由外部 Python 算 F1~F6
+    # ★ 2026-12-16（item 59 返工）：内部超时/超预算由 _run_signal 自己打 SIG-ABORT 并
+    #   返回（不抛异常），控制权回来后继续执行峰值保存/上报与心跳。
+    if SIGNAL_ENABLED and (not _g_signal_done) and _g_signal_stage == "":
+        if hour_min >= SIGNAL_HM and hour_min <= SIGNAL_DEADLINE_HM:
+            try:
+                _run_signal(C, _g_today)
+            except Exception:
+                print("[P16G2I][HANDLEBAR-ERR-SIG] %s" % traceback.format_exc())
+                _g_signal_done = True
+        elif hour_min > SIGNAL_DEADLINE_HM:
+            _g_signal_done = True   # 过点放弃（当日不追补）
+            print("[P16G2I][SIG-EXPIRED] 过信号时点(%s)且未执行，当日放弃" % SIGNAL_DEADLINE_HM)
+
+    # 4) 追盈峰值上报（两版合并）：
     #    a. 盘中节流增量上报（origin 8f1476d，PEAK_SAVE_SEC=60s）——崩溃/重启也不丢盘中高点；
     #    b. 14:57 后收盘定版上报（本地 W30，同日去重 + 失败入 pending 做 T+1 补报）。
     #    两者都走 hub 幂等合并（只升不降），重复上报不会改写峰值。
@@ -3440,7 +3703,7 @@ def handlebar(C):
         except Exception:
             print("[P16G2I][HANDLEBAR-ERR-PEAK] %s" % traceback.format_exc())
 
-    # 3) print 心跳（含持仓/资产快照的 print 留痕；原文件快照链路已废止）
+    # 5) print 心跳（含持仓/资产快照的 print 留痕；原文件快照链路已废止）
     try:
         _write_heartbeat(_g_today, _g_last_cmd_seq)
     except Exception:
