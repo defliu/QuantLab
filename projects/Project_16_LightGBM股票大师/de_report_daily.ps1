@@ -5,11 +5,13 @@
 #   且 14:50 旧四策略盘后卡已被推送策略 A 组静默。脚本保留仅供回滚/审计，不再调度。
 #   恢复命令：Enable-ScheduledTask -TaskName 〔任务名〕（需先修复口径，勿直接启用）。
 # DE 报告流水线（T-20260903-023）：TRAE 端协调下指令 → DE(GLM5.3) 生成报告 → 飞书推送
-# 用法：powershell.exe -File de_report_daily.ps1 -Task close|midday [-ForcePush] [-DryRun]
+# 用法：powershell.exe -File de_report_daily.ps1 -Task close|midday [-ForcePush] [-DryRun] [-DevecoTimeoutMin 35]
 #   close  = 盘后持仓复盘（15:40 后，当日四策略执行痕迹+行情 → 复盘报告 + 风险核对）
 #   midday = 午休持仓报告（11:35 后，半日持仓/盘面 → 简报告）
 #   -ForcePush = 同日已推送过也强制重发；报告生成失败不写 .pushed，修好后重跑会自动推
 #   -DryRun    = 只产出推送正文文件、不真发飞书（验证正文完整度用）
+#   -DevecoTimeoutMin = 单次 deveco 调用超时分钟数（默认 35）；超时终止进程树、不重试，
+#                       按「报告未生成」处理（exit 10 + .extract_failed 留痕）
 # 流程：is_trade_day 校验 → 生成 UTF-8 prompt → deveco run 生成报告到 data/schedules/de_report_<task>_<date>.md
 #       → 抽取正文（stdout=正文 / stderr=统计，分开落盘）→ 飞书全文推送（超长自动分片）。
 # 退出码：0 正常 / 3 参数错 / 10 抽取失败(不推飞书，仅本地留痕) / 11 推送失败
@@ -19,11 +21,16 @@
 param(
     [string]$Task = "close",
     [switch]$ForcePush,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [int]$DevecoTimeoutMin = 35
 )
 $Task = $Task.ToLower()
 if ($Task -notin @("close", "midday")) {
     Write-Error "Task 必须为 close/midday"
+    exit 3
+}
+if ($DevecoTimeoutMin -lt 1) {
+    Write-Error "DevecoTimeoutMin 必须 >= 1"
     exit 3
 }
 $env:PYTHONIOENCODING = "utf-8"
@@ -45,7 +52,9 @@ $devecoOut = Join-Path $sched ($tag + ".deveco.txt")
 $exOut = Join-Path $sched ($tag + ".push.txt")
 $exErr = Join-Path $sched ($tag + ".push.err.txt")
 $pushFile = Join-Path $sched ($tag + ".pushmsg.txt")
-$py = "C:/Users/Administrator/.workbuddy/binaries/python/envs/miniqmt/Scripts/python.exe"
+# 2026-12-03（T-20261016-002）：原 miniqmt venv 已于 2026-11-28 删除，Test-Path=False；
+# 继续用会在 is_trade_day 一步直接失败/被当成非交易日跳过。统一到 p16_chain 解释器。
+$py = "D:\venvs\p16_chain\Scripts\python.exe"
 # 2026-11-10：deveco.cmd 的引号会被 cmd.exe 二次解析吞掉（AGENTS 11-01 订正），
 # 与 de_guard_runner.ps1 一致改用原生 exe（v0.2.4，路径无空格）直传 argv。
 $deveco = "C:\Users\Administrator\AppData\Roaming\npm\node_modules\@deveco\deveco-code\bin\deveco.exe"
@@ -91,6 +100,47 @@ function Run-NativeSplit([string]$exe, [string[]]$argv, [string]$outF, [string]$
     $p = Start-Process -FilePath $exe -ArgumentList $argv -NoNewWindow -Wait -PassThru `
         -RedirectStandardOutput $outF -RedirectStandardError $errF
     return $p.ExitCode
+}
+
+# deveco 超时兜底（2026-12-03，T-20261016-002）：
+# 原实现 `& $deveco run ...` 是同步阻塞——模型服务卡住会一直挂到计划任务
+# ExecutionTimeLimit 硬杀（PT20M/PT3H），日志里看不出卡在哪一步。
+# 现在用 Start-Job + Wait-Job 超时 + taskkill /T 杀进程树：
+#   · Job 内仍用 `&` 传 argv，中文/空格的 prompt 不拼命令行；
+#   · 超时返回 124，调用方跳过 60 秒重试，直接按「报告未生成」走抽取失败分支；
+#   · 非超时路径从 Job 取回 $LASTEXITCODE，行为与改造前一致。
+function Invoke-DevecoWithTimeout([string]$exe, [string]$prompt, [string]$outPath, [int]$timeoutSec) {
+    $pidPath = Join-Path $sched ("deveco_job_" + [guid]::NewGuid().ToString("N") + ".pid")
+    $job = Start-Job -ScriptBlock {
+        param($exePath, $msg, $out, $pidFile)
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        $OutputEncoding = [System.Text.Encoding]::UTF8
+        Set-Content -LiteralPath $pidFile -Value $PID -Encoding ASCII
+        & $exePath run $msg --dangerously-skip-permissions --dir D:\QuantLab --format json *>> $out
+        return $LASTEXITCODE
+    } -ArgumentList $exe, $prompt, $outPath, $pidPath
+
+    if (Wait-Job $job -Timeout $timeoutSec) {
+        $rc = @(Receive-Job $job -ErrorAction SilentlyContinue)[-1]
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $pidPath -Force -ErrorAction SilentlyContinue
+        if ($null -eq $rc) { return 1 }
+        return [int]$rc
+    }
+
+    Write-Log "[$(Get-Date -Format 'HH:mm:ss')] [TIMEOUT] deveco 超过 ${timeoutSec}s 未返回，终止进程树"
+    $jobPid = 0
+    if (Test-Path -LiteralPath $pidPath) {
+        $raw = Get-Content -LiteralPath $pidPath -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($raw) { $jobPid = [int]$raw }
+    }
+    if ($jobPid -gt 0) {
+        & taskkill.exe /T /F /PID $jobPid 2>&1 | Out-Null
+    }
+    Stop-Job $job -ErrorAction SilentlyContinue
+    Remove-Job $job -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $pidPath -Force -ErrorAction SilentlyContinue
+    return 124
 }
 
 Write-Log "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] ==== DE 报告 $Task 开始 ($date) ===="
@@ -149,23 +199,31 @@ if ($Task -eq "close") {
 }
 
 # 幂等（T-20260903-023）：当日报告已生成 → 不重跑 DE，直接推送既有报告（TRAE/Windows 双触发保护）
+$timeoutNote = ""
 if ((Test-Path $outFile) -and ((Get-Item $outFile).LastWriteTime.Date -eq (Get-Date).Date)) {
     Write-Log "[$(Get-Date -Format 'HH:mm:ss')] 当日报告已存在，跳过 DE 重跑: $outFile"
     $rc = 0
 } else {
     $msg = "Read the file $promptFile and strictly follow every instruction in it. This is a READ-ONLY report generation task. Do NOT place orders, do NOT use --live, do NOT modify any files, do NOT commit. Write your report to the output path specified in the file."
-    # deveco 的提示词含空格与中文，交给 `&` 由 PowerShell 自己转义，不能走 Start-Process 的裸拼串。
+    # deveco 的提示词含空格与中文，仍交给 `&` 由 PowerShell 自己转义（Job 内执行），不拼命令行。
     # 输出独立落盘：本文件内始终是同一种编码，日志只摘要前 2000 字符，不整包灌进主日志。
-    & $deveco run $msg --dangerously-skip-permissions --dir D:\QuantLab --format json *>> $devecoOut
-    $rc = $LASTEXITCODE
+    # 2026-12-03（T-20261016-002）：带超时调用；超时 rc=124，不重试，直接按报告未生成处理。
+    $rc = Invoke-DevecoWithTimeout $deveco $msg $devecoOut ($DevecoTimeoutMin * 60)
     # 失败重试（2026-09-14）：模型服务过载等导致 exit!=0 或报告未生成 → 等 60 秒用同一 prompt 重跑 1 次；
     # 仍失败则按原逻辑结束。幂等：外层"当日报告已存在则跳过 DE"保护不变，重跑为只读报告生成，无副作用。
-    if (($rc -ne 0) -or (-not (Test-Path $outFile))) {
+    if ($rc -eq 124) {
+        $timeoutNote = "TIMEOUT ${DevecoTimeoutMin}min"
+        Write-Log "[$(Get-Date -Format 'HH:mm:ss')] [TIMEOUT] deveco 首次运行超过 $DevecoTimeoutMin 分钟，已终止进程树；跳过重试"
+    } elseif (($rc -ne 0) -or (-not (Test-Path $outFile))) {
         Write-Log "[$(Get-Date -Format 'HH:mm:ss')] deveco 首次运行未成功(exit=$rc，报告已生成=$((Test-Path $outFile)))，60 秒后重试 1 次"
         Start-Sleep -Seconds 60
-        & $deveco run $msg --dangerously-skip-permissions --dir D:\QuantLab --format json *>> $devecoOut
-        $rc = $LASTEXITCODE
-        Write-Log "[$(Get-Date -Format 'HH:mm:ss')] deveco 重试 exit=$rc，报告已生成=$((Test-Path $outFile))"
+        $rc = Invoke-DevecoWithTimeout $deveco $msg $devecoOut ($DevecoTimeoutMin * 60)
+        if ($rc -eq 124) {
+            $timeoutNote = "TIMEOUT ${DevecoTimeoutMin}min"
+            Write-Log "[$(Get-Date -Format 'HH:mm:ss')] [TIMEOUT] deveco 重试超过 $DevecoTimeoutMin 分钟，已终止进程树"
+        } else {
+            Write-Log "[$(Get-Date -Format 'HH:mm:ss')] deveco 重试 exit=$rc，报告已生成=$((Test-Path $outFile))"
+        }
     }
     $devecoLog = (Get-Content -Raw -Path $devecoOut -ErrorAction SilentlyContinue)
     if ($devecoLog) { Write-Log "[$(Get-Date -Format 'HH:mm:ss')] deveco 输出: $($devecoLog.Substring(0, [Math]::Min(2000, $devecoLog.Length)))" }
@@ -223,6 +281,7 @@ $extractFailed = ($exRc -ne 0 -or [string]::IsNullOrWhiteSpace($pushMsg))
 if ($extractFailed) {
     $pushMsg = ""
     $reason = if ($pushStat) { $pushStat } else { "(无解析统计)" }
+    if ($timeoutNote) { $reason = "$timeoutNote; $reason" }
     # 把 DE 侧真实报错摘出来落日志，方便一眼看出是「未登录/额度/服务异常」哪一类。
     # 注意：$devecoOut 由 `*>>` 追加，PS 5.1 默认是 UTF-16LE（带 BOM），
     # 不能按 UTF-8 读（字符间全是 NUL，正则匹配不到）；交给 .NET 自动识别 BOM。

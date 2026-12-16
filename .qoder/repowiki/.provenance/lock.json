@@ -1,10 +1,10 @@
 {
-  "count": 243,
+  "count": 246,
   "files": {
     "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/技术栈.md": {
-      "mtime": 1797205363,
-      "sha256": "dea16f3cc8b37255045c18d45d1d4db8d807aa78dffd0d590411cabc186d3814",
-      "size": 2545
+      "mtime": 1796067054,
+      "sha256": "cdc4107a0235f64589603c6ce9fcbaeee39fbb8c95736baa5c3854ea382008c2",
+      "size": 1489
     },
     "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/架构设计.md": {
       "mtime": 1796067054,
@@ -367,9 +367,9 @@
       "size": 32800
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/特殊配置与命令.md": {
-      "mtime": 1796796204,
-      "sha256": "ba9d284ea481cfa5af7cab142edb0efde9a26fc82f1b396fbbfdcd50ae4a36a2",
-      "size": 368266
+      "mtime": 1796142600,
+      "sha256": "2cc635b51e50c8a54ba4f890e5b92cf9f7f3d03f2e3128784054097829f7d51a",
+      "size": 367210
     },
     "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/编码规范.md": {
       "mtime": 1796066702,
@@ -1141,6 +1141,11 @@
       "sha256": "2329419f97f7ba61902104b0cce27b3ab275455a1e848f6d465481867bd082ac",
       "size": 88348
     },
+    "zh/content/部署与运维/计划任务环境变量与渠道判定.md": {
+      "mtime": 1796569804,
+      "sha256": "b4c9553af99ae9d066c4c91fca0936b6eeb738c3ea67cd302b8cf6c10b98472f",
+      "size": 7912
+    },
     "zh/content/项目概述/系统架构设计/因子框架设计/FactorBase基类体系.md": {
       "mtime": 1796066702,
       "sha256": "172f6a49a289e1d78285fb04216ad03e33cc46b46f2f9c38f1121fd88bed8756",
@@ -1201,6 +1206,16 @@
       "sha256": "6ff05e23025cd821f5cafc579b1f338d3fc209e140af5217f4b4b222c39d2dbd",
       "size": 14136
     },
+    "zh/content/项目管理/engram记忆写入规范.md": {
+      "mtime": 1796570020,
+      "sha256": "3bd6c5b7b127b629462142785c546cd5c13b04b8dff98b1f94c277a6e3d16a92",
+      "size": 3885
+    },
+    "zh/content/项目管理/任务治理与知识库三层结构.md": {
+      "mtime": 1796570020,
+      "sha256": "e0cdcec0f0fbb7aa9a6de2fa2a26bd6ccfbc0bb4790a730dec0da752d7fa5cb3",
+      "size": 7582
+    },
     "zh/content/项目管理/控制台看板与研究流程.md": {
       "mtime": 1796066702,
       "sha256": "11bc6c836449c8e97d07393feac5dac7780add25424124328e5b6abe5f7f389f",
@@ -1218,9 +1233,9 @@
     }
   },
   "last_append": {
-    "at": "2026-12-14T07:42:43",
-    "drift_forced": false,
-    "file": "knowledge/zh/A股量化策略项目集（projects_）/Project_19 可转债双低（loose_call 模拟盘前向）/技术栈.md"
+    "at": "2026-12-06T21:34:52",
+    "drift_forced": true,
+    "file": "zh/content/项目管理/engram记忆写入规范.md"
   },
   "root": "repowiki",
   "schema": 1,

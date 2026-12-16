@@ -274,6 +274,24 @@ def check_a(fix):
 
 
 # ---------------- B 面板与模型同步 ----------------
+def pick_detail_line(out):
+    """B2 说明取信息量最大的一行（2026-12-03 修复）。
+
+    旧实现只取输出末行，报告说明恒为「校验结果: 不一致 (exit=1)」，
+    看不到门禁拒绝的时间/候选/差距天数。现优先取 `!!` 明细行，其次 WARN 行。
+    """
+    lines = [l.strip() for l in (out or "").strip().splitlines() if l.strip()]
+    if not lines:
+        return ""
+    for l in lines:
+        if l.startswith("!!"):
+            return l
+    for l in lines:
+        if "WARN" in l:
+            return l
+    return lines[-1]
+
+
 def check_b(fix):
     print("\n==== B 面板与模型同步 ====")
     pdate = panel_max_date()
@@ -298,7 +316,7 @@ def check_b(fix):
         log("B", "B1 面板最新日", "WARN", "面板读取失败")
     # B2 verify（T-20260923-005：识别门禁拒绝后的设计内 WARN，不再误报 FAIL）
     ok, out = run([PY, "verify_model_panel_sync.py"], timeout=120)
-    last = out.strip().splitlines()[-1] if out else ""
+    last = pick_detail_line(out)
     if not ok:
         b2_status = "FAIL"
     elif "WARN" in out:
@@ -342,6 +360,25 @@ def check_b(fix):
             "最近: %s（最近交易日 %s）" % (ensd, latest))
     else:
         log("B", "B7 ENS 候选产物", "WARN", "最近: %s" % (ensd or "无"))
+    # B8 G2 live 指针可用性（2026-12-04 补：W22 摘跟踪后缺自愈，缺失会静默回退 3 个月前旧模型）
+    # source: pointer=正常 / selfheal=已从审计基线恢复 / fallback=回退 20260825 初始模型
+    try:
+        if PROJ not in sys.path:
+            sys.path.insert(0, PROJ)
+        import data_config as _dc
+        _mp, _mt, _src = _dc.g2_live_source()
+        _model = os.path.basename(_mp or "")
+        if _src == "pointer":
+            log("B", "B8 G2 live 指针", "PASS", "运行时指针正常（model=%s）" % _model)
+        elif _src == "selfheal":
+            log("B", "B8 G2 live 指针", "WARN",
+                "指针缺失/损坏，已从审计基线自愈恢复（model=%s）" % _model)
+        else:
+            log("B", "B8 G2 live 指针", "FAIL",
+                "指针与审计基线均不可用，已回退 20260825 初始模型（model=%s）—— G2 信号可能用旧模型，需人工核查"
+                % _model)
+    except Exception as e:
+        log("B", "B8 G2 live 指针", "WARN", "无法判定（%r）" % (e,))
 
 
 # ---------------- C 调度与任务健康 ----------------

@@ -1,181 +1,165 @@
 # coding: utf-8
-"""合并视图 v2：主库(历史) + 临时增量库 → 用合并行情重算最新日量价特征。
+"""latest_features.parquet 生产器：feature_panel_v3 末行镜像。
+
+历史沿革（2026-12-07 YG 拍板「方案一：保留文件，改成面板末行镜像」）：
+  旧版本本脚本是「主库全历史 + xtdata 增量库 → 重算最新日量价特征」的合并视图。
+  但 xtdata 增量链已于 2026-10-23 因 miniQMT 行情服务不可用而断供，2026-11-30
+  的 commit 009f3a5 已把 xtdata_update / merge_live_features 从 run_scheduled.ps1
+  永久拆除（miniQMT 永久停服属红线，不恢复）。
+
+  断供后的实际状况（2026-12-07 诊断，证据见 docs/reports/）：
+    - latest_features.parquet 停在 2026-10-23，5854 行（主库全域，不筛股票域）
+    - 与 feature_panel_v3 同日行比对，rsi6 / macd_hist / rel_mom_20 / above_ma60
+      一致率 0.00% —— 因为旧版读主库全历史不筛股票域，而面板筛了
+      universe ∩ is_st==0 ∩ 非 688 ∩ 非 4/8，长窗口特征对序列里的洞极敏感
+
+  现口径（本版本）：直接取 feature_panel_v3.parquet 最大 trade_date 的那一行集，
+  原样写出。不重算、不 fill、不做 asof —— 输出与面板末行逐值一致。
 
 数据分层：
   主数据 D:/astock（周更权威快照）→ 只读，绝不修改
-  临时库 data_live/incremental_daily.parquet（xtdata 每日增量 OHLCV）→ 独立
-  本脚本输出 data_live/latest_features.parquet（最新日 v3 特征），供 deploy 预测
+  面板 data/feature_panel_v3.parquet（build_features_v2 产出）→ 只读
+  本脚本输出 data_live/latest_features.parquet（面板末行镜像）
 
-特征口径（诚实标注）：
-  - 量价特征（mom/MA/RSI/MACD/vol20/pos_250/量比5-20/amount_ma5/rel_mom）：
-    用 主库历史序列 + 增量真实 close/vol/amount 重算 → 真实(最新日)
-  - volume_ratio / turn_ma5 / pe_ttm / pb / dv_ttm / log_mv（换手/量比/估值）：
-    增量库无此字段，用主库 8/14 最后值前向填充 → 近似(中慢速变量)
-  - 财务/事件特征（7 个）：用主库面板 8/14 asof 值 → 慢变量近似
+口径声明：
+  - 逐值 = 面板末行，无任何派生计算
+  - 输出列 = 历史 latest_features.parquet 的列集（ts_code + trade_date + 27 特征）
+  - label / fwd_ret / entry_blocked 是训练标签与统计列，不属于特征，输出时剔除
+  - 当历史输出文件存在且列集一致时，按其 arrow schema 做无损 cast（保持下游 dtype 不变）
 
 用法：
-  python merge_live_features.py --date 2026-08-19
+  python merge_live_features.py                    # 输出面板最大日期那一行集（默认）
+  python merge_live_features.py --date 2026-12-04  # 输出指定交易日那一行集
+  python merge_live_features.py --out /tmp/x.parquet  # 改写到别处（演练/验收用）
 """
 import argparse
 import json
 import os
 import sys
 
-import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pandas as pd
 
 import data_config as DC
 
 HERE = DC.PROJECT_DIR
 LIVE_DIR = DC.LIVE_DIR
-MAIN_DAILY = DC.MAIN_DAILY
-PANEL_V2 = os.path.join(DC.DATA_DIR, "feature_panel_v2.parquet")
-INCR = os.path.join(LIVE_DIR, "incremental_daily.parquet")
+PANEL_V3 = os.path.join(DC.DATA_DIR, "feature_panel_v3.parquet")
 META_V3 = os.path.join(DC.DATA_DIR, "features_v3.json")
 OUT = os.path.join(LIVE_DIR, "latest_features.parquet")
 
-RAW_COLS = ["close", "pct_chg", "vol", "amount", "turnover_rate", "volume_ratio",
-            "pe_ttm", "pb", "dv_ttm", "circ_mv", "is_st", "adj_factor"]
+# 训练标签 / 前向收益 / 入池标记：面板里有，但不属于特征快照的列集
+NON_FEATURE_COLS = ("label", "fwd_ret", "entry_blocked")
 
 
-def compute_price_features(df):
-    """对合并行情 df(已按 ts_code,trade_date 排序) 重算量价特征（复用 build_features_v2 逻辑）。"""
-    gkey = df["ts_code"]
-    # 2026-10-19 修复（审计 E3）：面板侧 build_features_v2 自 2026-08-22 起用
-    # adj_close = close * adj_factor 计算量价特征，本脚本此前仍用未复权 close，
-    # 一旦 deploy_predict 切到 latest_features 快照就会与训练分布不一致。
-    # 现统一为复权口径（增量行 adj_factor 由主库最后值填充，除权日外与真值一致）。
-    _adj = df["adj_factor"].astype(float) if "adj_factor" in df.columns else 1.0
-    close = df["close"].astype(float) * _adj
+def _out_order_and_schema(cols, out_path):
+    """返回 (历史 arrow schema 或 None, 输出列序)。
 
-    def gshift(s, n):
-        return s.groupby(gkey).shift(n)
-
-    def groll(s, w, agg="mean"):
-        r = s.groupby(gkey).rolling(w, min_periods=w).agg(agg)
-        r = r.reset_index(level=0, drop=True)
-        r.index = df.index
-        return r
-
-    feats = pd.DataFrame(index=df.index)
-    feats["mom_5"] = close / gshift(close, 5) - 1.0
-    feats["mom_10"] = close / gshift(close, 10) - 1.0
-    feats["mom_20"] = close / gshift(close, 20) - 1.0
-    feats["mom_60"] = close / gshift(close, 60) - 1.0
-    high250 = groll(close, 250, "max")
-    low250 = groll(close, 250, "min")
-    feats["pos_250"] = close / high250
-    feats["dist_250_low"] = close / low250 - 1.0
-    feats["volume_ratio"] = df["volume_ratio"].astype(float)
-    vol_ma5 = groll(df["vol"].astype(float), 5)
-    vol_ma20 = groll(df["vol"].astype(float), 20)
-    feats["vol_ratio_5_20"] = vol_ma5 / vol_ma20
-    feats["amount_ma5"] = np.log1p(groll(df["amount"].astype(float), 5))
-    feats["turn_ma5"] = groll(df["turnover_rate"].astype(float), 5)
-    ma20 = groll(close, 20)
-    ma60 = groll(close, 60)
-    feats["above_ma20"] = close / ma20 - 1.0
-    feats["above_ma60"] = close / ma60 - 1.0
-    delta = close.groupby(gkey).diff()
-    gain = delta.clip(lower=0.0)
-    loss = (-delta).clip(lower=0.0)
-    avg_gain = gain.groupby(gkey).transform(lambda s: s.ewm(alpha=1.0 / 6, min_periods=6).mean())
-    avg_loss = loss.groupby(gkey).transform(lambda s: s.ewm(alpha=1.0 / 6, min_periods=6).mean())
-    feats["rsi6"] = 100.0 - 100.0 / (1.0 + avg_gain / avg_loss.replace(0.0, np.nan))
-    ema12 = close.groupby(gkey).transform(lambda s: s.ewm(span=12, adjust=False).mean())
-    ema26 = close.groupby(gkey).transform(lambda s: s.ewm(span=26, adjust=False).mean())
-    dif = ema12 - ema26
-    dea = dif.groupby(gkey).transform(lambda s: s.ewm(span=9, adjust=False).mean())
-    feats["macd_hist"] = (dif - dea) * 2.0
-    ret1 = close / gshift(close, 1) - 1.0
-    feats["vol20"] = groll(ret1, 20, "std")
-    feats["log_mv"] = np.log(df["circ_mv"].astype(float))
-    feats["pe_ttm"] = df["pe_ttm"].astype(float)
-    feats["pb"] = df["pb"].astype(float)
-    feats["dv_ttm"] = df["dv_ttm"].astype(float)
-    mkt_mom20 = feats["mom_20"].groupby(df["trade_date"]).transform("median")
-    feats["rel_mom_20"] = feats["mom_20"] - mkt_mom20
-    return feats
+    参照文件是「本次要覆盖的那个文件」(out_path) 而非模块常量 OUT：worktree 里
+    data_live/ 无 parquet，用常量会永远读不到历史 schema。
+    面板的列序是 trade_date ... ts_code（ts_code 在末位），而历史输出是
+    ts_code 打头。列集相同就按历史列序重排，并沿用历史 arrow schema，
+    避免下游 dtype 漂移（trade_date us->ns、volume_ratio f64->f32、
+    sc_days_since/fc_days_since f64->i32 这三处会改变下游行为）。
+    """
+    if not os.path.exists(out_path):
+        return None, list(cols)
+    try:
+        old = pq.read_schema(out_path)
+    except Exception as e:  # 历史文件损坏不影响本次重建
+        print("    !! 读取历史输出 schema 失败，改用面板原生类型: %s" % e)
+        return None, list(cols)
+    if set(old.names) != set(cols):
+        print("    !! 历史输出列集与本次不一致（多 %s / 少 %s），改用面板原生类型"
+              % (sorted(set(old.names) - set(cols)), sorted(set(cols) - set(old.names))))
+        return None, list(cols)
+    return old, list(old.names)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--date", default="2026-08-19")
-    args = ap.parse_args()
-    target = pd.Timestamp(args.date)
-    feat_cols = json.load(open(META_V3, encoding="utf-8"))["feature_cols"]
+    ap.add_argument("--date", default=None,
+                    help="输出哪一天的面板行（YYYY-MM-DD）；默认 = 面板最大 trade_date")
+    ap.add_argument("--panel", default=PANEL_V3, help="面板路径（默认 feature_panel_v3.parquet）")
+    ap.add_argument("--out", default=OUT, help="输出路径（默认 data_live/latest_features.parquet）")
+    args = ap.parse_args(argv)
 
-    print("[1/5] 构造合并行情（主库历史 + 增量真实 OHLCV） ...")
-    main_df = pd.read_parquet(MAIN_DAILY, columns=RAW_COLS)
-    main_df = main_df.reset_index()
-    main_df["trade_date"] = pd.to_datetime(main_df["trade_date"])
-    main_df["ts_code"] = main_df["ts_code"].astype(str)
-    if os.path.exists(INCR):
-        incr = pd.read_parquet(INCR)
-        incr["trade_date"] = pd.to_datetime(incr["trade_date"])
-        incr["ts_code"] = incr["ts_code"].astype(str)
+    if not os.path.exists(args.panel):
+        print("[FAIL] 面板不存在: %s" % args.panel)
+        return 2
+
+    print("[1/4] 读取面板 %s ..." % os.path.basename(args.panel))
+    tbl = pq.read_table(args.panel)
+    panel_max = tbl.column("trade_date").to_pandas().max()
+    print("    面板 %s 行 | 最大 trade_date %s" % (format(tbl.num_rows, ","), panel_max.date()))
+
+    # 目标日：显式指定优先，否则取面板最大日期
+    if args.date:
+        try:
+            target_date = pd.Timestamp(args.date).date()
+        except Exception:
+            print("[FAIL] --date 无法解析为日期: %s" % args.date)
+            return 3
+        if pd.Timestamp(target_date) > panel_max:
+            print("[FAIL] 指定日期 %s 晚于面板最大日期 %s，面板里没有这一天的行"
+                  % (target_date, panel_max.date()))
+            return 3
     else:
-        incr = pd.DataFrame(columns=["trade_date", "ts_code"])
-    main_max = main_df["trade_date"].max()
-    # 2026-10-31 修复：主库 amount 是千元、增量库是元（差 1000 倍），统一到千元（训练口径）；
-    # 且主库覆盖的日期以主库为准，增量只补主库之后的新交易日（否则增量行会覆盖主库真实估值）
-    if "amount" in incr.columns:
-        incr["amount"] = incr["amount"].astype(float) / 1000.0
-    incr = incr[incr["trade_date"] > main_max].copy()
-    print(f"    主库 {len(main_df):,} 行到 {main_max.date()} | 增量 {len(incr):,} 行（仅主库之后）")
+        target_date = panel_max.date()
 
-    # 主库每只最后一日快照（asof 目标日，用于填充增量缺失的衍生字段）
-    main_asof = main_df[main_df["trade_date"] <= target]
-    main_last = main_asof.sort_values(["ts_code", "trade_date"]).groupby("ts_code").tail(1).set_index("ts_code")
-    # 构造增量行：真实 OHLCV + 主库最后值填充其他字段
-    incr_full = incr.copy()
-    fill_cols = ["pct_chg", "turnover_rate", "volume_ratio", "pe_ttm", "pb", "dv_ttm",
-                 "circ_mv", "is_st", "adj_factor"]
-    fill_map = {c: main_last[c] for c in fill_cols if c in main_last.columns}
-    for c, s in fill_map.items():
-        incr_full[c] = incr_full["ts_code"].map(s)
-    keep_cols = ["ts_code", "trade_date"] + RAW_COLS
-    incr_full = incr_full[[c for c in keep_cols if c in incr_full.columns]]
-    for c in RAW_COLS:
-        if c not in incr_full.columns:
-            incr_full[c] = np.nan
-    incr_full = incr_full[keep_cols]
+    print("[2/4] 切出 trade_date == %s 的行集 ..." % target_date)
+    # 用 numpy 布尔掩码过滤，避免 pyarrow 标量在 timestamp 单位上的坑
+    mask = (tbl.column("trade_date").to_pandas().dt.date == target_date).to_numpy()
+    day = tbl.filter(pa.array(mask))
+    if day.num_rows == 0:
+        print("[FAIL] 面板里没有 trade_date == %s 的行（非交易日或面板未覆盖）" % target_date)
+        return 3
+    print("    命中 %s 行 / %s 票" % (format(day.num_rows, ","),
+                                    format(len(set(day.column("ts_code").to_pylist())), ",")))
 
-    merged = pd.concat([main_df, incr_full], ignore_index=True)
-    merged["trade_date"] = pd.to_datetime(merged["trade_date"])
-    merged = merged.drop_duplicates(subset=["ts_code", "trade_date"], keep="last")
-    merged = merged.sort_values(["ts_code", "trade_date"]).reset_index(drop=True)
-    print(f"    合并后 {len(merged):,} 行 | 最新日 {merged['trade_date'].max().date()}")
+    print("[3/4] 组装输出列 ...")
+    cols = [c for c in day.column_names if c not in NON_FEATURE_COLS]
+    missing = [c for c in ("ts_code", "trade_date") if c not in cols]
+    if missing:
+        print("[FAIL] 面板缺必需列: %s" % missing)
+        return 4
+    schema, order = _out_order_and_schema(cols, args.out)
+    if order != cols:
+        print("    按历史输出列序重排（面板 ts_code 在末位，历史输出 ts_code 在首位）")
+    day = day.select(order)
+    cols = order
 
-    print("[2/5] 重算量价特征（真实增量） ...")
-    feats = compute_price_features(merged)
-    merged = pd.concat([merged[["ts_code", "trade_date"]], feats], axis=1)
-    latest = merged[merged["trade_date"] == target].copy()
-    print(f"    目标日 {target.date()} 特征行数: {len(latest):,}")
+    # 特征列必须覆盖 features_v3.json 的 feature_cols（防止面板换口径后静默少列）
+    feat_cols = json.load(open(META_V3, encoding="utf-8"))["feature_cols"]
+    lost = [c for c in feat_cols if c not in cols]
+    if lost:
+        print("[FAIL] 面板缺 %d 个特征列: %s" % (len(lost), lost))
+        return 4
+    print("    列数 %d（ts_code + trade_date + %d 特征）" % (len(cols), len(cols) - 2))
 
-    print("[3/5] 财务/事件特征 from 主库面板 8/14 asof ...")
-    panel = pd.read_parquet(PANEL_V2)
-    panel["trade_date"] = pd.to_datetime(panel["trade_date"])
-    base = panel[panel["trade_date"] == panel["trade_date"].max()].set_index("ts_code")
-    ev_cols = ["sc_is_unlock", "fin_ocf_to_profit", "sc_days_since", "fin_dt_netprofit_yoy",
-               "fc_days_since", "fin_netprofit_yoy", "fc_force"]
-    for c in ev_cols:
-        if c in base.columns:
-            latest[c] = latest["ts_code"].map(base[c])
-        else:
-            latest[c] = np.nan
-    latest["trade_date"] = target
+    if schema is not None:
+        try:
+            day = day.cast(schema)
+            print("    [SCHEMA] 按历史输出 schema 无损 cast（%d 列）" % len(schema.names))
+        except Exception as e:
+            print("    !! cast 到历史 schema 失败，保留面板原生类型: %s" % e)
 
-    print("[4/5] 组装 v3 特征并保存 ...")
-    latest = latest[["ts_code", "trade_date"] + feat_cols]
-    latest = latest.replace([np.inf, -np.inf], np.nan)
-    latest.to_parquet(OUT, index=False)
-    print("    快照:", OUT)
-    print("    特征数:", len(feat_cols), "| 行数:", len(latest))
+    print("[4/4] 写出 %s ..." % args.out)
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)) or ".", exist_ok=True)
+    tmp = args.out + ".tmp"
+    pq.write_table(day, tmp)
+    os.replace(tmp, args.out)
 
-    print("[5/5] 主数据 D:/astock 未修改 ✅（临时库独立）")
-    print("    下一步: deploy 可用 --date 2026-08-19 基于此快照预测（需将快照作为面板输入）")
+    back = pq.read_table(args.out)
+    print("    行数 %s | 列数 %d | max(trade_date) %s"
+          % (format(back.num_rows, ","), back.num_columns,
+             back.column("trade_date").to_pandas().max().date()))
+    print("[DONE] 主数据 D:/astock 未修改（只读引用），本文件 = 面板末行镜像")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    sys.exit(main())

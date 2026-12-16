@@ -1,0 +1,9 @@
+{
+  "account_id": "67014907",
+  "strategy": "Project_16_g2",
+  "capital": 100000.0,
+  "note": "2026-10-29 诚哥拍板「旧桥账归档、新账号 10 万重新起算」；旧桥 -6499 已实现盈亏归档不并入本起点（详见 .bak_pre_reset_*）。2026-11-15 落地 T-20261115-002：本字段为【固定预算基数 capital_base】，不是策略净值，不随成交滚动；权益账本另立（第二批）。",
+  "updated_at": "2026-11-15 18:41:05",
+  "basis": "fixed_capital_base",
+  "rolling": false
+}

@@ -84,6 +84,32 @@ def max_feature_idx(path):
     return -1
 
 
+def panel_trainable_max_date(path):
+    """面板「可训练末日」= 最后一个带标签（label 非空）的交易日。
+
+    背景（2026-12-03 修复）：train_optuna.py 自 2026-10-19 起在训练前剔除无标签行
+    （面板末日 fwd_ret 需下一交易日收盘，晚间重训时必为 NaN），optuna_report.json
+    的 panel_max_date 因此记录的是「最后一个有标签的交易日」。G6 若仍与面板原始
+    最大日比较，周一晚重训时两者恒差 1 个交易日 —— G6 永久 FAIL。
+    实证：2026-10-26 门禁「报告 2026-10-22 vs 当前面板 2026-10-23」。
+    旧面板无 label 列时回退原始最大日（保持兼容）。
+    """
+    try:
+        _pdf = pd.read_parquet(path, columns=["trade_date", "label"])
+        _td = pd.to_datetime(_pdf["trade_date"])
+        _lab = _td[_pdf["label"].notna()]
+        _chosen = _lab if len(_lab) else _td
+        return _chosen.max().strftime("%Y-%m-%d") if len(_chosen) else None
+    except Exception:
+        pass
+    try:
+        _pdf = pd.read_parquet(path, columns=["trade_date"])
+        _td = pd.to_datetime(_pdf["trade_date"])
+        return _td.max().strftime("%Y-%m-%d") if len(_td) else None
+    except Exception:
+        return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--candidate", default="", help="候选模型路径；缺省取 optuna_report.json 的 model_file")
@@ -184,20 +210,18 @@ def main():
     checks.append(("G5 分位收益方向正确 (Q5>Q1)", ok5, detail5))
 
     # ---------- G6 重训确实用了新面板（T-20260903 修复：面板日期比对，替代弱 mtime 代理） ----------
-    # 候选训练面板日（optuna_report.json 的 panel_max_date）必须 == 当前生产面板最新日，
-    # 防止「旧面板训练的候选」被误上线（训练/推理分布不一致的根因）。
+    # 候选训练面板日（optuna_report.json 的 panel_max_date）必须 == 当前生产面板的
+    # 「可训练末日」（最后一个带标签交易日），防「旧面板训练的候选」被误上线。
+    # 2026-12-03 修复：panel_max_date 是训练过滤后的最大交易日（无标签末日被剔除），
+    # 若与面板原始最大日比较，周一夜重训必然差 1 天（10-26 实证），故两侧统一用可训练末日。
     rep_panel = str(rep.get("panel_max_date", "") or "")[:10]
     cur_panel_date = None
     if os.path.exists(PANEL):
-        try:
-            _pdf = pd.read_parquet(PANEL, columns=["trade_date"])
-            cur_panel_date = pd.to_datetime(_pdf["trade_date"]).max().strftime("%Y-%m-%d")
-        except Exception:
-            cur_panel_date = None
+        cur_panel_date = panel_trainable_max_date(PANEL)
     if rep_panel and cur_panel_date:
         ok6 = rep_panel == cur_panel_date
-        checks.append(("G6 候选训练面板日==当前面板日（确用新面板）", ok6,
-                       "报告 %s vs 当前面板 %s" % (rep_panel, cur_panel_date)))
+        checks.append(("G6 候选训练面板日==当前面板可训练末日", ok6,
+                       "报告 %s vs 当前面板可训练末日 %s" % (rep_panel, cur_panel_date)))
     elif os.path.exists(PANEL):
         ok6 = os.path.getmtime(REPORT) > os.path.getmtime(PANEL)
         checks.append(("G6 报告晚于面板（mtime 回退：报告无面板日期）", ok6,

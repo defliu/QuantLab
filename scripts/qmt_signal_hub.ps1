@@ -3,7 +3,12 @@
 # 作用：把外部算好的换仓计划，用只读 HTTP 暴露给 QMT 内置执行壳。
 #   ★ 2026-10-30 起为**单实例 58610 + 按路径区分三路由**（白名单内唯一可用回环口）：
 #     /signal/g2    -> 主号 STRATEGY_P16_G2_EXEC（67014907）
-#     /signal/g2sbx -> 沙箱 STRATEGY_P16_G2_EXEC_SBX（70180771，镜像计划目录）
+#     /signal/g2sbx -> 沙箱 STRATEGY_P16_G2_SELFCONTAINED（70180771，镜像计划目录）
+#                      ★ 2026-12-05（W44）：旧注释写 EXEC_SBX 是漂移。沙箱自 2026-11-25
+#                      起跑自闭环信号版（零 GET 信号），该路由现在只承接策略侧
+#                      POST /report/g2sbx（账本落盘 + 回补建仓日），不再分发信号。
+#                      D:\QMT交易端模拟\python\STRATEGY_P16_G2_EXEC_SBX.py 自 2026-12-01
+#                      起装的是 P19 可转债探针，与 G2 无关。
 #     /signal/v13   -> 主号 STRATEGY_P16_V13_EXEC（67014907）
 #     /signal/ens   -> 主号 ENS 融合桥（67014907；成交回报走 /report/ens 独立账本）
 #   旧注释曾写「实例2（58611）：沙箱镜像」，该双实例拓扑已被推翻：58611/58612 不在
@@ -45,7 +50,7 @@ $mirror = Join-Path $dir "qmt_signal_mirror.py"
 #   python_anti_plugin_monitor 判 "illegal ip" 并**主动停掉策略**（实测 58710/58711 均被杀）。
 #   故改为「一个 hub 监听 58610，按路径区分策略」：
 #     /signal/g2     G2 主号（67014907）
-#     /signal/g2sbx  G2 沙箱（70180771）
+#     /signal/g2sbx  G2 沙箱（70180771；自 2026-11-25 起为自闭环壳的 /report 回报通道）
 #     /signal/v13    V1.3（67014907）
 #     /signal/ens    ENS 融合桥（67014907；与 g2sbx 账本/hold_dates 完全隔离）
 $PROJ = "D:\QuantLab\projects\Project_16_LightGBM股票大师"

@@ -92,6 +92,27 @@ data/astock_kit_data/
 data/schedules/
 **/data/schedules/
 
+# ---- 运行态状态文件（每次运行都变，不得进版本控制）----
+# T-20261203-003 / W22：这些文件是程序每次运行都改写的状态，不是代码。
+# 2026-12-02 18:07:59 一次 `git reset --hard` 把 model_panel_binding.json 连同
+# 11-09~11-30 四次周更写入的 gate_rejected 一起回滚到 11-08 版，B2 长期误显
+# 「上次门禁拒绝 2026-11-02」。摘跟踪后 git 不再能回滚运行态。
+# 摘跟踪那一刻的真实值已逐字节快照到 docs/baseline/runtime_state_20261203/。
+# 门禁拒绝/promote 的追加式历史另存 data/schedules/gate_history.jsonl（已被上面两行覆盖）。
+# 注意：data/account_metrics/_bak_pre_fifo_20261203/g2_strategy_capital.json 是历史快照，
+#      留在版本控制里是对的，本组规则按精确路径匹配，不会误伤它。
+projects/Project_16_LightGBM股票大师/data/model_panel_binding.json
+projects/Project_16_LightGBM股票大师/data/g2_live_model.json
+projects/Project_16_LightGBM股票大师/data/strategy_capital.json
+projects/Project_23_每日模拟盘/state/chain_g2_state.json
+projects/Project_23_每日模拟盘/state/chain_v13_state.json
+projects/Project_23_每日模拟盘/state/g2_state.json
+projects/Project_23_每日模拟盘/state/v13_state.json
+# T-20261205-002：2026-12-02 18:07:59 reset 事故：账本是运行态唯一真相源，
+# 被 git 跟踪会被 reset / checkout 静默回滚（当时 194 行被抹回 145 行，丢 11-09~11-30
+# 共 49 笔真实成交，直接导致 V13 止损腿出现 4 只幽灵持仓）。账本只增不改，摘出 git。
+projects/Project_16_LightGBM股票大师/data/qmt_trade_log.csv
+
 # 夸克网盘备份运行时状态（state.json 每次跑都变 / work 临时区 / 日志）
 # 备份产物本身在网盘，不入 git；state 丢失只会退化为下次重新全量
 data/quark_backup/
@@ -221,3 +242,30 @@ projects/Project_16_LightGBM股票大师/build/strategy_p16_*_[0-9][0-9][0-9][0-
 
 # B1 一次性动作幂等账本：运行态事件流与备份不进 Git
 /data/one_shot_ledger/
+
+# ============================================================
+# 运行态目录隔离（2026-12-03 T-20261130-008 ①）
+# 现状：git status -uall 长期 1,400 行噪声，其中 venvs/ 与 pip 临时目录占绝大多数。
+# 只新增 ignore 规则；未对任何已跟踪文件执行 git rm --cached
+#（已核对：venvs/、pip-*、.claude/ 三类 tracked 计数均为 0，无历史语义需要变更）。
+# ============================================================
+
+# 共享虚拟环境（D:\venvs 的本地映射 / 各项目 venv），不入库
+/venvs/
+.venv/
+
+# pip 运行时临时目录：pip install 在 cwd 生成 pip-build-env-* / pip-unpack-* /
+# pip-modern-metadata-* 等，正常退出自动删除，异常退出会残留
+/pip-*/
+
+# Claude Code / 桌面端本地态（settings.local.json、worktrees 副本等）
+/.claude/
+
+# 本地工具缓存（本轮未出现，预防性拦截，避免下次又变成噪声）
+.mypy_cache/
+.ruff_cache/
+
+# 看板瘦身（2026-12-06 T-20261206-004）前的原始快照：只用于本地回滚，
+# 正文已全文并入 docs/board/ARCHIVE_2026Q4.md 与新版看板，不再重复入库。
+# 回滚路径与 sha256 见 docs/reports/知识体系治理_看板瘦身与踩坑日志解冻_20261206.md。
+docs/board/_pre_slim_20261206/

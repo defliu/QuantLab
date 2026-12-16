@@ -63,10 +63,18 @@ check("P2 心跳巡检无残留旧端口", _no_stale_port(HB, "check_bridge_hear
 check("P2 午间报告无残留旧端口", _no_stale_port(MD, "p16_midday_report.py") == [])
 check("P2 盘后报告无残留旧端口", _no_stale_port(CL, "p16_close_report.py") == [])
 
-# --- P3 三条 shell 各自带路由 key 与模型名 ---
-check("P3 心跳三条 shell 都带路由 key", all(len(v) == 5 for v in HB.SHELLS.values()))
+# --- P3 各 shell 各自带路由 key 与模型名 ---
+# ★ 2026-12-05（W44）：心跳巡检的 "G2-sbx" 槽位已移除（沙箱换自闭环壳，check_shell
+#   的 [P16SIG][EXEC] 方言判据对它无效，改由 SELF_CONTAINED["G2I-sbx"] 的 HEART
+#   巡检覆盖）。所以心跳侧只剩 g2 / v13 两条路由；午报侧仍保留 g2sbx —— 午报自己
+#   拿 SHELLS 的 route_key 查 hub /health，且它的槽位已指向 SELFCONTAINED。
+check("P3 心跳两条 shell 都带路由 key", all(len(v) == 5 for v in HB.SHELLS.values()))
 check("P3 心跳路由 key 集合正确",
-      set(v[2] for v in HB.SHELLS.values()) == {"g2", "g2sbx", "v13"})
+      set(v[2] for v in HB.SHELLS.values()) == {"g2", "v13"})
+check("P3 心跳不再登记已换成 P19 探针的 EXEC_SBX 槽位",
+      "STRATEGY_P16_G2_EXEC_SBX" not in [v[1] for v in HB.SHELLS.values()])
+check("P3 心跳自闭环槽位登记 SELFCONTAINED",
+      [v[1] for v in HB.SELF_CONTAINED.values()] == ["STRATEGY_P16_G2_SELFCONTAINED"])
 check("P3 午间三条 shell 都带路由 key + 模型名", all(len(v) == 6 for v in MD.SHELLS))
 check("P3 午间路由 key 集合正确", set(v[3] for v in MD.SHELLS) == {"g2", "g2sbx", "v13"})
 

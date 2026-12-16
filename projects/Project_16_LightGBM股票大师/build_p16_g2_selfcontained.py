@@ -100,10 +100,56 @@ VENDOR_FILES = {
 VENDOR_SIZE_LIMIT = 575 * 1024
 
 
+def _strip_vendor_comments(body):
+    """剔除 vendor 注入体里的注释与空行（2026-12-05 体积瘦身 T-20261205-004，方案 B）。
+
+    只删「整行注释 / 行尾注释 / 空行」，**不动字符串字面量**（docstring 与 _BLOB /
+    SNAP_BLOB 的 base64 数据行都在 STRING token 内，按 tokenize 的行区间保护），
+    也不做任何语法改写。剥离前后 AST 等价（docstring 保留，仅行号变化）。
+    tokenize 失败时原样返回（fail-safe，宁可体积大也不产出可疑产物）。
+    """
+    import io
+    import tokenize
+
+    lines = body.split("\n")
+    try:
+        toks = list(tokenize.generate_tokens(io.StringIO(body).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return body
+
+    protected = set()      # 多行字符串覆盖的行号（1-based），这些行一律不动
+    comment_at = {}        # 行号 -> 行内首个注释起始列
+    for t in toks:
+        if t.type == tokenize.STRING and t.start[0] != t.end[0]:
+            protected.update(range(t.start[0], t.end[0] + 1))
+        elif t.type == tokenize.COMMENT:
+            r, c = t.start
+            if r not in comment_at or c < comment_at[r]:
+                comment_at[r] = c
+
+    out = []
+    for idx, line in enumerate(lines, 1):
+        if idx in protected:
+            out.append(line)
+            continue
+        col = comment_at.get(idx)
+        if col is not None:
+            head = line[:col].rstrip()
+            if not head:            # 整行注释 -> 丢
+                continue
+            out.append(head)        # 行尾注释 -> 只保留代码部分
+            continue
+        if not line.strip():        # 空行 -> 丢
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
 def _inject_vendor(src, vendor_files=None):
     """把 `# __VENDOR__:<键>` 占位行替换为 vendor 文件全文。
     vendor 文件首行编码声明/编码头剔除（避免单文件内出现第二个 coding 声明与
-    重复 shebang 类行），其余原样注入。替换结果行数会变（门禁基于最终源扫描）。"""
+    重复 shebang 类行），随后剥注释与空行（_strip_vendor_comments），再注入。
+    替换结果行数会变（门禁基于最终源扫描）。"""
     for key, path in (vendor_files or VENDOR_FILES).items():
         token = "# __VENDOR__:%s" % key
         if token not in src:
@@ -117,12 +163,15 @@ def _inject_vendor(src, vendor_files=None):
         while lines and (lines[0].startswith("# coding") or lines[0].startswith("# -*-")):
             lines = lines[1:]
         body = "\n".join(lines).rstrip("\n")
+        body_stripped = _strip_vendor_comments(body)
         fence = ("# ======== VENDOR BEGIN: %s ========\n" % key) + \
-                body + ("\n# ======== VENDOR END: %s ========" % key)
+                body_stripped + ("\n# ======== VENDOR END: %s ========" % key)
         n_before = src.count(token)
         src = src.replace(token, fence)
-        print("[vendor] 注入 %s (%s) %d bytes，占位 %d 处" % (
-            key, os.path.basename(path), len(body.encode("utf-8")), n_before))
+        print("[vendor] 注入 %s (%s) %d -> %d bytes（剥注释/空行 -%d），占位 %d 处" % (
+            key, os.path.basename(path), len(body.encode("utf-8")),
+            len(body_stripped.encode("utf-8")),
+            len(body.encode("utf-8")) - len(body_stripped.encode("utf-8")), n_before))
     return src
 
 # QMT 生产产物禁用语法（Python 3.6 不兼容）

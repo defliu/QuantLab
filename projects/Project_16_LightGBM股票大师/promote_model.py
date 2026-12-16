@@ -151,10 +151,21 @@ def main():
             "model_mtime": os.path.getmtime(prod),
             "model_trees": n_tree,
             "panel_file": os.path.basename(panel_path),
+            # 2026-12-03 语义去误导：该键是 promote 那一刻训练所用面板的原始最大交易日，
+            # 不是「当前生产面板日」，不随日更增长。新键 panel_date_at_promote 为准；
+            # 旧键 panel_max_date 过渡期双写，兼容历史脚本/报告。
+            "panel_date_at_promote": pdate,
             "panel_max_date": pdate,
             "promote_time": stamp,
             "candidate": os.path.basename(cand),
             "note": args.note,
+            "_field_semantics": {
+                "panel_date_at_promote": (
+                    "promote 那一刻正式模型训练所用面板的原始最大交易日；"
+                    "不是当前生产面板日，不随日更增长"
+                ),
+                "panel_max_date": "旧键，等价于 panel_date_at_promote，仅为兼容保留",
+            },
         }
         # T-20260923-005：成功 promote 即清除 gate_rejected（整个 binding 是新 dict，
         # 天然不含 gate_rejected 键；此处显式记录以便追溯）。verify 不再把它当设计内等待。

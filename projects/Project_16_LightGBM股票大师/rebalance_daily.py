@@ -111,13 +111,434 @@ def _build_last_buy_dates():
     return last
 
 
-def _build_stop_watch_v13(today_d):
-    """V1.3 执行壳止损观察列表（2026-11-04，T-20261103-002）。
+# ---------------------------------------------------------------------------
+# 柜台持仓（账本 ∩ 柜台求交集，T-20261204-001 / W28 2026-12-04）
+#
+# **为什么需要**：2026-12-04 计划里 4 条 `SELL reason=MATURE`（603165.SH 3400 /
+# 603558.SH 2300 / 600546.SH 2400 / 600489.SH 1300）在柜台一股都没有，`stop_watch`
+# 也照样下发 `armed=true`，执行壳只能逐条 `SKIP ... 可卖0`。根因不是执行壳，是本脚本
+# 只认 `qmt_trade_log.csv` 一份账本、从不与柜台对账：
+#   ①2026-12-02 18:07:59 一次 `git reset` 把该账本（当时被 git 跟踪）回滚到 11-08 版，
+#     11-09~11-30 的 49 笔真实成交丢失 ⇒ 11-04/11-05 那 4 只的 SELL 记录一起消失，
+#     FIFO 净持仓重新变成 3400/2300/2400/1300，而它们其实 11-10~11-12 就卖光了；
+#   ②xtquant 在 QMT 2.1.33 已死，`load_positions_qmt()` 恒返回空，main 侧只能退到
+#     `load_positions_log()`（同一份被污染的账本）。
+# 口径：**柜台是真相源，账本只提供成本与买入日**。柜台没有的腿一律剔除（该股不持有，
+# 止损腿本就不会成交，剔除只是消噪）；柜台有而账本无的票不生成腿（没有成本/买入日，
+# 无法判 armed），但必须 FAIL-LOUD 提示人工补账。
+#
+# ★ 2026-12-05（T-20261205-003 / W35）：**柜台必须取策略级，不能取账号级**。
+#   主号 67014907 由 G2 与 V1.3 共用，`accounts` 键是两者之和；W28 首版读 accounts，
+#   于是把 G2 的 301120.SZ / 603045.SH / 603681.SH 误报成「V13 账本漏记 3 只」。
+#   现改为优先读存档的 `strategies.V1.3`（2026-11-04 起生产已按策略切分），
+#   缺失时退到「accounts − 其他策略账本 as-of 截断」，再退才用账号级原样并 WARN。
+# ---------------------------------------------------------------------------
+COUNTER_POS_ENV = "V13_COUNTER_POS"      # "counter"(默认) | "ledger"（一键退回旧行为）
+COUNTER_POS_OFF = os.path.join(os.path.dirname(C.TRADE_LOG), "schedules",
+                               "v13_counter_pos_off")   # 停机文件（存在即退回纯账本）
+COUNTER_CLIENT = getattr(C, "QMT_PATH", r"D:\国金QMT交易端模拟")   # 主号（G2/V13 共用）
+# 柜台快照最大陈旧天数（自然日）：存档比 today 早超过这个天数就当「读不到」，
+# 绝不能拿一个月前的快照当今日柜台（会把真实腿全当幽灵剔除）。跨长假留足余量。
+COUNTER_MAX_STALE_DAYS = 10
+
+# 与本策略共用同一账号的其他策略账本：账号级持仓 = 本策略 + 这些策略之和，
+# 只减掉已知的其他策略才还原出 V13 的口径（T-20261205-003 / W35）。
+COUNTER_OTHER_LEDGERS = [
+    ("G2", r"D:\QMT_POOL\g2_bridge\g2_trade_log.csv"),
+]
+
+
+def _counter_pos_enabled():
+    """柜台交集开关：默认开；环境变量或停机文件可一键退回纯账本口径（T-20261204-001）。
+
+    退回后行为与 2026-12-04 之前完全一致（账本 FIFO 单源），仅多一行告警，
+    供「新逻辑误剔真实腿」时秒级回滚。
+    """
+    try:
+        if os.path.exists(COUNTER_POS_OFF):
+            return False
+    except Exception:
+        pass
+    v = (os.environ.get(COUNTER_POS_ENV) or "counter").strip().lower()
+    return v not in ("ledger", "off", "0", "false", "no")
+
+
+def _norm_path(p):
+    """路径归一（比较客户端目录用；Windows 忽略大小写与尾分隔符）。"""
+    try:
+        return os.path.normcase(os.path.normpath(str(p))).rstrip("\\/")
+    except Exception:
+        return str(p)
+
+
+def _ledger_net_holdings(ledger_path, asof_d, asof_ts=""):
+    """从策略账本 CSV 反推「截至 asof 那一刻」的净持仓 {code: vol}（只保留 >0）。
+
+    口径与 `check_running_tag.ledger_holdings` 一致（BUY 加、SELL 减），差别是**按时刻
+    截断**：兜底口径要还原「柜台快照那一刻」其他策略占了多少股，用全量账本会把快照
+    之后才成交的票也减掉，凭空造出负持仓。
+
+    截断点优先级（T-20261205-003 / W35 定稿）：
+      ① `asof_ts`（存档里 POS 自报的时刻，如 "2026-12-03 14:31:14"）—— 最准：
+         账号级快照是那一刻拍的，此刻之后的成交**不在快照里**，减了就会少算本策略；
+      ② 退化为 `asof_d 23:59:59`（含当日全部成交）—— 严格 `<=`，绝不含次日。
+    ★ 绝不能拿 today_d 截断：会把当日盘后成交算进当日开盘持仓，反向制造幽灵腿。
+
+    ★ 读不到（路径不存在 / 解析异常）返回 **None**，不是 `{}` —— 调用方必须能区分
+       「该策略空仓」与「账本不可用」，后者绝不能当空仓去减（AGENTS §5）。
+    """
+    if not ledger_path or not os.path.isfile(ledger_path):
+        return None
+    cut = str(asof_ts or "").strip()[:19]
+    if len(cut) != 19 or cut[10] != " ":
+        cut = asof_d.strftime("%Y-%m-%d") + " 23:59:59"
+    vols = {}
+    try:
+        with io.open(ledger_path, encoding="utf-8-sig", errors="replace", newline="") as f:
+            for r in csv.DictReader(f):
+                code = (r.get("code") or "").strip()
+                side = (r.get("side") or "").strip().upper()
+                if not code or side not in ("BUY", "SELL"):
+                    continue
+                try:
+                    vol = int(float(r.get("vol") or 0))
+                except (TypeError, ValueError):
+                    continue
+                if vol <= 0:
+                    continue
+                # 按时刻截断：账本 time 形如 "YYYY-MM-DD HH:MM:SS"（定宽，可直接比字符串）
+                tt = str(r.get("time") or "").strip()[:19]
+                if len(tt) == 10:
+                    tt = tt + " 23:59:59"          # 只有日期
+                if len(tt) != 19:
+                    continue
+                if tt > cut:
+                    continue
+                vols[code] = vols.get(code, 0) + (vol if side == "BUY" else -vol)
+    except Exception:
+        return None
+    return {k: v for k, v in vols.items() if v > 0}
+
+
+def _as_vol(v):
+    """把存档里的持仓值归一成 (vol, can, cost)。
+
+    兼容两种形态（2026-12-05 实测两种都在生产里出现过）：
+      - `accounts.<client>.positions` 是对象 `{"vol": 400, "can": 400, "cost": 39.3}`；
+      - `strategies.V1.3.positions`    是**裸数字** `{"603045.SH": 1000}`。
+    裸数字没有 can/cost，`can` 按 vol 处理（壳侧 `can_use<=0` 会兜底 SKIP，不会误卖），
+    `cost` 置 0（不参与任何成本判断，止损成本另从账本 FIFO 取）。
+    """
+    if isinstance(v, dict):
+        try:
+            vol = int(v.get("vol") or 0)
+        except (TypeError, ValueError):
+            vol = 0
+        try:
+            can = int(v.get("can") or 0)
+        except (TypeError, ValueError):
+            can = 0
+        try:
+            cost = float(v.get("cost") or 0)
+        except (TypeError, ValueError):
+            cost = 0.0
+        return vol, can, cost
+    try:
+        vol = int(v)
+    except (TypeError, ValueError):
+        try:
+            vol = int(float(v))
+        except (TypeError, ValueError):
+            return 0, 0, 0.0
+    return vol, vol, 0.0
+
+
+def _relax_t1(pos, snap_d, today_d):
+    """存档是「收盘后」快照：快照日早于 today 时今日全部可卖（T+1 已解）。"""
+    if snap_d < today_d:
+        for code in pos:
+            pos[code]["can"] = pos[code]["vol"]
+
+
+def _archive_ts(payload):
+    """取存档快照时间戳：优先匹配本客户端账号的 `ts`，退回 `generated_at`。"""
+    acct = None
+    accounts = payload.get("accounts") or {}
+    want = _norm_path(COUNTER_CLIENT)
+    for k, v in accounts.items():
+        if _norm_path(k) == want:
+            acct = v
+            break
+    if acct is None and len(accounts) == 1:
+        acct = list(accounts.values())[0]
+    if isinstance(acct, dict) and acct.get("ts"):
+        return acct.get("ts")
+    return payload.get("generated_at") or ""
+
+
+def _counter_pos_from_payload(payload, snap_d, today_d, snap_ts=""):
+    """从 `positions_qmt_<date>.json` 提取**本策略（V1.3）**口径的柜台持仓。
+
+    返回 (pos, source, note)。source 三态（T-20261205-003 / W35 定稿优先级）：
+      ① `accounts-minus-other` 账号级柜台真值 − 其他策略账本（as-of 截断）  ← **首选**
+      ② `strategies`           存档 `strategies.V1.3`（**账本回放，非柜台**，仅兜底）
+      ③ `accounts-raw`         账号级原样（旧口径，已知假阳性）
+
+    ★ 为什么 accounts-minus-other 排第一：
+      - `accounts` 是客户端 POS 自报 = **柜台真相**，但含共用同账号的 G2；
+      - `strategies` 由 `p16_close_report.py:546-556` 用 `TC.ledger_holdings()` 从账本
+        BUY−SELL **反推**，不是柜台（报告小节标题自己写「【各策略**账本**净持仓】」）。
+        账本被 reset 打断期间它会把幽灵腿原样复现 —— 2026-12-03/04 两份存档的
+        `strategies.V1.3` 里就带着 600489/600546/603165/603558 四只柜台一股都没有的
+        幽灵腿，同时缺 001231/600160/600378/603326 四只真实持仓。
+      - 所以「柜台真相 + 策略级」只有 accounts − 其他策略账本这一条路；G2 账本
+        （`D:\QMT_POOL\g2_bridge\g2_trade_log.csv`）未被 reset 破坏，可按时刻截断后相减。
+
+    ★ 相减必须**按代码精确减量**，不能按票整只剔除：两策略可能同持一只票
+      （如 000657.SZ 两边都有 400 股），按票剔除会误删本策略的真实腿。
+    """
+    notes = []
+    accounts = payload.get("accounts") or {}
+    acct = None
+    want = _norm_path(COUNTER_CLIENT)
+    for k, v in accounts.items():
+        if _norm_path(k) == want:
+            acct = v
+            break
+    if acct is None and len(accounts) == 1:
+        acct = list(accounts.values())[0]        # 只有一个账号时直接取
+
+    acct_pos = {}
+    if isinstance(acct, dict):
+        for code, v in (acct.get("positions") or {}).items():
+            vol, can, cost = _as_vol(v)
+            if vol <= 0:
+                continue
+            acct_pos[code] = {"vol": vol, "can": can, "cost": cost}
+
+    # ---- ① accounts − 其他策略账本（as-of 截断）—— 柜台真相且策略级 ----
+    if acct_pos:
+        other = {}
+        read_any = False
+        for name, lpath in COUNTER_OTHER_LEDGERS:
+            held = _ledger_net_holdings(lpath, snap_d, snap_ts)
+            if held is None:
+                notes.append("其他策略账本不可用(%s)" % name)
+                continue
+            read_any = True
+            for code, vol in held.items():
+                other[code] = other.get(code, 0) + int(vol)
+        if read_any:
+            pos = {}
+            for code, v in acct_pos.items():
+                left = int(v["vol"]) - int(other.get(code, 0))   # 按代码精确减量
+                if left <= 0:
+                    continue                                     # 减到 0/负才剔除
+                nv = dict(v)
+                nv["vol"] = left
+                nv["can"] = min(int(v["can"]), left)
+                pos[code] = nv
+            _relax_t1(pos, snap_d, today_d)
+            return pos, "accounts-minus-other", "；".join(notes)
+
+    # ---- ② strategies：账本回放，仅在账号级不可用时兜底 ----
+    strategies = payload.get("strategies") or {}
+    entry = strategies.get("V1.3") if isinstance(strategies, dict) else None
+    raw = entry.get("positions") if isinstance(entry, dict) else None
+    if isinstance(raw, dict) and raw:
+        pos = {}
+        for code, v in raw.items():
+            vol, can, cost = _as_vol(v)
+            if vol <= 0:
+                continue
+            pos[code] = {"vol": vol, "can": can, "cost": cost}
+        _relax_t1(pos, snap_d, today_d)
+        return pos, "strategies", "；".join(notes)
+
+    if not acct_pos:
+        return {}, "", "；".join(notes)
+
+    # ---- ③ accounts 原样（旧口径，已知假阳性）----
+    _relax_t1(acct_pos, snap_d, today_d)
+    return acct_pos, "accounts-raw", "；".join(notes)
+
+
+def _counter_positions(today_d):
+    """读柜台真实持仓（**策略级口径**，见下方三态）。返回 (pos, meta)。
+
+    pos  = {code: {"vol": int, "can": int, "cost": float}}
+    meta = {"found": bool, "source": str, "ts": str, "err": str, "date": str}
+
+    数据源优先级（均只读、均不依赖 xtquant —— 该通道 2.1.33 已死）：
+      ① `data/real/positions_qmt_<date>.json`：生产 `p16_close_report.py` 每日 16:50
+         落盘。取「不晚于 today_d 的最新一份」= 上一交易日收盘快照，正好是 09:42
+         出计划时的当日初始持仓。**口径按策略切分**（`meta["source"]` 三态）：
+           `positions_qmt_archive:strategies`           取 `strategies.V1.3`
+           `positions_qmt_archive:accounts-minus-other` 账号级 − 其他策略账本(as-of)
+           `positions_qmt_archive:accounts-raw`         账号级原样（旧口径，假阳性）
+      ② `<QMT>/userdata/log/XtClient_FormulaOutput_<date>.log` 的 `POS <code> vol=
+         can= cost=` 自报（`check_running_tag.latest_positions`，日志只留 10 天）。
+         **注意这条只有账号级**（与存档的 `accounts` 键同源），无法区分策略。
+
+    **查不到 ≠ 空仓**（AGENTS §5）：`found=False` 时调用方必须退回账本口径并 FAIL-LOUD，
+    绝不能把「读不到柜台」当成「柜台空仓」去清止损腿。
+
+    同一进程内按日期缓存：main 侧对账与 stop_watch 各调一次，避免重复读盘 + 重复告警。
+    """
+    _ck = today_d.strftime("%Y%m%d")
+    _hit = _COUNTER_CACHE.get(_ck)
+    if _hit is not None:
+        return _hit[0], dict(_hit[1])
+    _res = _counter_positions_read(today_d)
+    _COUNTER_CACHE[_ck] = (_res[0], dict(_res[1]))
+    return _res[0], dict(_res[1])
+
+
+_COUNTER_CACHE = {}
+
+
+def _counter_positions_read(today_d):
+    """`_counter_positions` 的实际读取实现（不缓存）。"""
+    meta = {"found": False, "source": "", "ts": "", "err": "", "date": ""}
+    # ---- ① 生产持仓存档（按日归档，最可靠）----
+    try:
+        real_dir = os.path.join(os.path.dirname(C.TRADE_LOG), "real")
+        best = None
+        if os.path.isdir(real_dir):
+            for fn in os.listdir(real_dir):
+                if not (fn.startswith("positions_qmt_") and fn.endswith(".json")):
+                    continue
+                ds = fn[len("positions_qmt_"):-len(".json")]
+                if len(ds) != 8 or not ds.isdigit():
+                    continue
+                try:
+                    d = _parse_date(ds)
+                except Exception:
+                    continue
+                if d <= today_d and (best is None or d > best[0]):
+                    best = (d, os.path.join(real_dir, fn))
+        if best is not None and (today_d - best[0]).days > COUNTER_MAX_STALE_DAYS:
+            # ★ 陈旧快照不能当今日柜台：否则「一个月前持有、今天已清仓」的票会被当真实腿，
+            #   反过来「当时没有、今天已买」的票会被当幽灵剔除 —— 两个方向都是误伤。
+            #   超过 COUNTER_MAX_STALE_DAYS 一律按「读不到」处理（fail-safe 退回账本口径）。
+            meta["err"] = "存档过旧：最新 %s 距 %s 已 %d 天 > %d" % (
+                best[0].strftime("%Y%m%d"), today_d.strftime("%Y%m%d"),
+                (today_d - best[0]).days, COUNTER_MAX_STALE_DAYS)
+            return {}, meta
+        if best is not None:
+            with open(best[1], encoding="utf-8") as f:
+                payload = json.load(f)
+            _snap_ts = _archive_ts(payload)
+            pos, csrc, cnote = _counter_pos_from_payload(payload, best[0], today_d, _snap_ts)
+            # csrc=="" 表示三种来源都拿不到（连 accounts 都没有）→ 走 ② 兜底。
+            # 注意 csrc 有效但 pos 为空是**合法状态**（本策略当日空仓），
+            # 不能因为空就退回账号级，否则空仓日会把别的策略持仓算进 V13。
+            if csrc:
+                ts = _archive_ts(payload)
+                meta.update({"found": True,
+                             "source": "positions_qmt_archive:" + csrc,
+                             "ts": ts, "date": best[0].strftime("%Y%m%d"),
+                             "err": cnote})
+                if csrc == "accounts-raw":
+                    # ★ 旧口径：账号级原样 = G2 + V1.3 之和，对策略级判断永远偏多，
+                    #   会把别的策略持仓误报成「本策略漏记」。必须显式告警。
+                    print("    [WARN][柜台] 账号级不可减且无 strategies → 退回账号级原样口径"
+                          "（%s），G2/V13 共用账号时会产生假阳性" % (cnote or "无"))
+                elif csrc == "strategies":
+                    # ★ strategies 是账本回放（p16_close_report.py 用 ledger_holdings 反推），
+                    #   不是柜台。账本被 reset 打断期间它会原样复现幽灵腿。必须显式告警。
+                    print("    [WARN][柜台] 账号级不可用 → 退回账本级 strategies.V1.3"
+                          "（%s）；账本级=账本 BUY-SELL 回放，账本残缺/被回滚时会引入幽灵腿"
+                          % (cnote or "其他策略账本不可读"))
+                elif csrc == "accounts-minus-other":
+                    print("    [INFO][柜台] 账号级 − 其他策略账本 as-of 截断（%s）"
+                          % (cnote or "as-of 截断"))
+                return pos, meta
+    except Exception as e:
+        meta["err"] = "archive:%r" % (e,)
+
+    # ---- ② FormulaOutput POS 自报（只留 10 天，兜底）----
+    try:
+        import check_running_tag as TC
+        pos_raw, pmeta = TC.latest_positions(COUNTER_CLIENT, today_d.strftime("%Y%m%d"))
+        if pmeta.get("found"):
+            pos = {}
+            for code, v in (pos_raw or {}).items():
+                vol = int(v.get("vol") or 0)
+                if vol <= 0:
+                    continue
+                pos[code] = {"vol": vol, "can": int(v.get("can") or 0),
+                             "cost": float(v.get("cost") or 0)}
+            meta.update({"found": True, "source": "FormulaOutput_POS",
+                         "ts": pmeta.get("ts") or "",
+                         "err": pmeta.get("err") or "",
+                         "date": today_d.strftime("%Y%m%d")})
+            return pos, meta
+        if pmeta.get("err"):
+            meta["err"] = "pos-err:%s" % (str(pmeta.get("err"))[:80],)
+    except Exception as e:
+        meta["err"] = (meta.get("err") or "") + "|fo:%r" % (e,)
+    return {}, meta
+
+
+def _reconcile_positions_with_counter(positions, volumes, sellable, today_d, src):
+    """把「账本推算的持仓」与「柜台真实持仓」求交集，剔除幽灵腿（T-20261204-001）。
+
+    返回 (positions, volumes, sellable, src, cmeta)。开关关闭或柜台查不到时原样返回
+    （fail-safe：宁可留着幽灵腿被壳侧 SKIP，也不能因为读不到柜台就把真实腿的止损撤掉）。
+    """
+    cmeta = {"found": False, "source": "", "ts": "", "err": "", "date": ""}
+    if not _counter_pos_enabled():
+        print("    [INFO] 柜台交集已关闭（%s 或 %s）→ 纯账本口径"
+              % (COUNTER_POS_ENV, os.path.basename(COUNTER_POS_OFF)))
+        return positions, volumes, sellable, src, cmeta
+    cpos, cmeta = _counter_positions(today_d)
+    if not cmeta.get("found"):
+        print("    !! [FAIL-LOUD][柜台] 读不到柜台持仓（%s）—— 退回账本口径，"
+              "止损腿/卖出腿可能含幽灵持仓，请人工核对客户端"
+              % (cmeta.get("err") or "无存档且当日无 POS 自报",))
+        return positions, volumes, sellable, src, cmeta
+    ghosts = sorted(c for c in positions if c not in cpos)
+    missing = sorted(c for c in cpos if c not in positions)
+    if not positions:
+        print("    [INFO] 账本推算无持仓；柜台 %d 只（不生成卖出腿）" % len(cpos))
+    for code in ghosts:
+        print("    !! [FAIL-LOUD][幽灵持仓] %s 账本净持仓 %d 股但柜台无此持仓 —— "
+              "已从卖出腿/止损腿剔除（账实不符，请核对账本是否被回滚）"
+              % (code, int(volumes.get(code) or 0)))
+    if ghosts:
+        print("    [INFO] 本次剔除幽灵持仓 %d 只：%s" % (len(ghosts), " / ".join(ghosts)))
+    if missing:
+        print("    !! [FAIL-LOUD][账本漏记] 柜台持有但账本无 BUY 记录 %d 只：%s —— "
+              "不生成卖出腿（无成本/买入日），需人工补账"
+              % (len(missing), " / ".join(missing)))
+    kept = {c: v for c, v in positions.items() if c in cpos}
+    vols = {c: min(int(volumes.get(c) or 0), int(cpos[c]["vol"])) for c in kept}
+    sell = {c: min(int(sellable.get(c) or 0), int(cpos[c]["can"])) for c in kept}
+    for c in kept:
+        if int(volumes.get(c) or 0) != int(cpos[c]["vol"]):
+            print("    [WARN][柜台] %s 账本净持仓 %d ≠ 柜台 %d 股 → 按柜台口径"
+                  % (c, int(volumes.get(c) or 0), int(cpos[c]["vol"])))
+    new_src = "%s ∩ 柜台(%s %s)" % (src, cmeta.get("source") or "?", cmeta.get("date") or "-")
+    print("    [INFO] 账本 ∩ 柜台：保留 %d 只，剔除 %d 只，柜台漏记 %d 只（柜台 %d 只 / %s）"
+          % (len(kept), len(ghosts), len(missing), len(cpos), cmeta.get("ts") or "-"))
+    return kept, vols, sell, new_src, cmeta
+
+
+def _build_stop_watch_v13(today_d, counter=None, counter_meta=None):
+    """V1.3 执行壳止损观察列表（2026-11-04，T-20261103-002；2026-12-04 加柜台交集）。
 
     数据源：qmt_trade_log.csv（本策略账本，BUY/SELL 均带 price）→ FIFO 净持仓成本。
     口径与 G2 一致：armed = 买入起 ≥2 个交易日（回测 day-2 起判），T+1 卫生由
     壳侧 can_use<=0 跳过兜底。缺 price 的腿不进成本（cost=0 → 壳侧不触发，
     fail-safe：宁可不止损，不拿脏成本误卖）。账本无记录 → 空列表（壳侧不监控）。
+
+    ★ 2026-12-04（T-20261204-001 / W28）：**账本 FIFO 结果 ∩ 柜台持仓**。
+      柜台没有的腿直接剔除并 FAIL-LOUD（2026-12-04 那 4 条 MATURE 幽灵腿即此形态）；
+      柜台有而账本无的票不生成腿（无成本/买入日），只告警提示补账。
+      `counter`/`counter_meta` 显式传入时跳过自动读取（单测用）。
+      开关：环境变量 `V13_COUNTER_POS=ledger` 或停机文件
+      `data/schedules/v13_counter_pos_off` → 一键退回纯账本口径。
     """
     rows = C.load_trade_log_rows()
     if not rows:
@@ -169,6 +590,37 @@ def _build_stop_watch_v13(today_d):
                     "buy_date": bd.strftime("%Y%m%d") if bd else "",
                     "held_days": int(held),
                     "armed": bool(net > 0 and avg > 0 and held >= 2)})
+    # ---- 柜台交集（T-20261204-001）：柜台没有的腿不监控 ----
+    if counter is None:
+        if not _counter_pos_enabled():
+            print("    [INFO] 止损腿未做柜台交集（%s / %s）→ 纯账本口径"
+                  % (COUNTER_POS_ENV, os.path.basename(COUNTER_POS_OFF)))
+            return out
+        counter, counter_meta = _counter_positions(today_d)
+    if counter_meta is not None and not counter_meta.get("found", True):
+        print("    !! [FAIL-LOUD][柜台] 读不到柜台持仓（%s）—— 止损腿按纯账本下发，"
+              "可能含幽灵持仓（壳侧 can_use<=0 会 SKIP，不会误卖）"
+              % (counter_meta.get("err") or "无存档且当日无 POS 自报",))
+        return out
+    if counter:
+        kept, dropped = [], []
+        for w in out:
+            c = w["code"]
+            if c in counter:
+                w = dict(w)
+                w["vol"] = int(min(int(w["vol"]), int(counter[c].get("vol") or w["vol"])))
+                kept.append(w)
+            else:
+                dropped.append(w)
+        for w in dropped:
+            print("    !! [FAIL-LOUD][幽灵持仓] stop_watch 剔除 %s（账本 %d 股 @%.4f，"
+                  "持有 %d 日）—— 柜台无此持仓，止损腿不监控"
+                  % (w["code"], w["vol"], w["cost"], w["held_days"]))
+        if dropped:
+            print("    [INFO] stop_watch 柜台交集：保留 %d 只 / 剔除 %d 只（柜台 %d 只 / %s）"
+                  % (len(kept), len(dropped), len(counter),
+                     (counter_meta or {}).get("ts") or "-"))
+        out = kept
     return out
 
 
@@ -741,6 +1193,14 @@ def main():
     if not positions:
         print("!! 无策略持仓（QMT 与成交记录均无），本日只做买入计划")
         positions, volumes, sellable = {}, {}, {}
+
+    # ★ 2026-12-04（T-20261204-001 / W28）：账本推算持仓 ∩ 柜台真实持仓。
+    #   上面两条路径在 2.1.33 下实际都只剩「账本」一个来源（xtquant 已死），而账本
+    #   2026-12-02 被 git reset 回滚丢了 11-09~11-30 的 49 笔成交 ⇒ 4 只早已清仓的票
+    #   重新变成「净持仓 3400/2300/2400/1300」，每天生成 MATURE 卖出腿 + 止损腿。
+    #   柜台是真相源：柜台没有的腿一律剔除（FAIL-LOUD 留痕），柜台有而账本无的票告警补账。
+    positions, volumes, sellable, src, _cpos_meta = _reconcile_positions_with_counter(
+        positions, volumes, sellable, _parse_date(args.date), src)
 
     target_codes = {t["code"] for t in target}
     # ★ 2026-11-06（口径修正，诚哥「选 A」）：不再有 `force_liquidate`。
