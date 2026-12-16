@@ -1,0 +1,196 @@
+{
+  "item": "57",
+  "mechanism": "A",
+  "title": "锁利机制A_账户级回撤闸",
+  "frozen_at": "2026-12-15T00:00:00",
+  "frozen_prereg": {
+    "path": "projects/Project_16_LightGBM股票大师/specs/锁利机制A_账户级回撤闸预注册_20261215.md",
+    "sha256": "a2f2aaa58a1e5522b79be15c90247c0f5ddeffd5bc095f5d4941c4e1743615bd"
+  },
+  "frozen_prereg_b": {
+    "path": "projects/Project_16_LightGBM股票大师/specs/锁利机制B_分批止盈余仓保本预注册_20261215.md",
+    "sha256": "2a7549743e10566b5c6c83e8c3d24bf855a397ee2d96f07c9e139b18f7a05748"
+  },
+  "copy_verification": {
+    "mechanism_a_copied_sha256": "a2f2aaa58a1e5522b79be15c90247c0f5ddeffd5bc095f5d4941c4e1743615bd",
+    "mechanism_b_copied_sha256": "2a7549743e10566b5c6c83e8c3d24bf855a397ee2d96f07c9e139b18f7a05748",
+    "ident": "verbatim copies run through sha256 after copy; byte hash identical to source"
+  },
+  "git": {
+    "base": "origin/master",
+    "base_sha": "627e90950905d1ceaedfd2dbee7460a456a4f5cc"
+  },
+  "caliber_lock": "Results produced after this freeze. Any caliber change requires a _v2 directory and a revision record; no silent edits.",
+  "generated": "2026-12-16T00:51:23",
+  "prereg": {
+    "path": "projects/Project_16_LightGBM股票大师/specs/锁利机制A_账户级回撤闸预注册_20261215.md",
+    "sha256": "a2f2aaa58a1e5522b79be15c90247c0f5ddeffd5bc095f5d4941c4e1743615bd"
+  },
+  "engine_split": {
+    "anchor_engine": "tp_trail_grid_20261215.py legacy monetary/open valuation; anchor uses trigger=open/top2",
+    "mechanism_engine": "lockprofit_common.py board lots/close NAV/actual fees; T-1 high closing reservation and B0 ORDER=CURRENT",
+    "comparable": false,
+    "reason": "冻结锚点要求旧实现 1e-9；机制口径要求整手与收盘 NAV，不可跨引擎相减"
+  },
+  "hashes": {
+    "script": {
+      "path": "projects/Project_16_LightGBM股票大师/research/lockprofit_drawdown_gate_20261215.py",
+      "sha256": "4c65621372c37af885a0585387c8b259ce034c22f2d082f63e0df4b32d64e4fd"
+    },
+    "common_script": {
+      "path": "projects/Project_16_LightGBM股票大师/research/lockprofit_common.py",
+      "sha256": "545e67ae5800fc858af7b17b5b1c6cf89455040cadaeedfbd06d70bff2447403"
+    },
+    "anchor_script": {
+      "path": "projects/Project_16_LightGBM股票大师/research/tp_trail_grid_20261215.py",
+      "sha256": "f8c9895c6174ec18b88c7da9461768406487197caeb728629ed7b11c82673a17"
+    },
+    "anchor_harness": {
+      "path": "../../../../QuantLab/projects/Project_16_LightGBM股票大师/scan_rotate_cost_real.py",
+      "sha256": "7e187b3b74fc73f970a0a669dd325866bf6110c1a77140b0c7ca466c0a15c70b"
+    },
+    "mechanism_harness": {
+      "path": "../../../../QuantLab/projects/Project_16_LightGBM股票大师/scan_rotate_cost_real.py",
+      "sha256": "7e187b3b74fc73f970a0a669dd325866bf6110c1a77140b0c7ca466c0a15c70b",
+      "note": "机制引擎使用同一只读数据 harness 的费用/数据口径常量；不调用旧 simulate"
+    }
+  },
+  "git_head": "4ea4190d3dbff95299e4dfb21ba235f8ebd3027d",
+  "pools": {
+    "g2": {
+      "panel": "feature_panel_v3_enh2_n3_bt.parquet",
+      "panel_sha256": "546ee61ab5e8818be4f8d5401e5a40f4427ae196ed0e76af1bcacf49ee1ab517",
+      "panel_max_date": "2026-08-14",
+      "model": "lgb_model_v3_g2_strong_real_20260825_1964t.txt",
+      "model_sha256": "b41a6629fb0df8378930d406935852edeb054ad6883e8a1339c70e5a98064e1b",
+      "meta": "features_v3_g2_strong_real_20260825.json",
+      "meta_sha256": "d2f35d9edb23fc5199f49af536f1d5660320ac0578070d8a247f691021c7f55e",
+      "threshold": 60.0,
+      "top": 3,
+      "n": 15,
+      "cache": "../Workspace/orca/QuantLab/tp-trail-grid/projects/Project_16_LightGBM股票大师/results/tp_trail_grid_20261215/cache/g2_t3_2021-07-01_2026-08-14.pkl",
+      "cache_sha256": "5ba867ca363ee10d16b107bd715fd87b6a772113bd1ecd7a3eea38a4fc59bfe8",
+      "anchor_cache": "../Workspace/orca/QuantLab/tp-trail-grid/projects/Project_16_LightGBM股票大师/results/tp_trail_grid_20261215/cache/g2_t2_2021-07-01_2026-08-14-anchor.pkl",
+      "anchor_cache_sha256": "5ba867ca363ee10d16b107bd715fd87b6a772113bd1ecd7a3eea38a4fc59bfe8"
+    },
+    "ens": {
+      "panel": "feature_panel_v3_enh2_n3_bt.parquet",
+      "panel_sha256": "546ee61ab5e8818be4f8d5401e5a40f4427ae196ed0e76af1bcacf49ee1ab517",
+      "panel_max_date": "2026-08-14",
+      "model": "lgb_model_v3_g2_strong_real_20260825_1964t.txt",
+      "model_sha256": "b41a6629fb0df8378930d406935852edeb054ad6883e8a1339c70e5a98064e1b",
+      "meta": "features_v3_g2_strong_real_20260825.json",
+      "meta_sha256": "d2f35d9edb23fc5199f49af536f1d5660320ac0578070d8a247f691021c7f55e",
+      "threshold": 60.0,
+      "top": 5,
+      "n": 10,
+      "cache": "../Workspace/orca/QuantLab/tp-trail-grid/projects/Project_16_LightGBM股票大师/results/tp_trail_grid_20261215/cache/ens_t5_2021-07-01_2026-08-14.pkl",
+      "cache_sha256": "76b206b52462d251649bd981b8ded98bc48c8abbc070689e30f5652e7166954a",
+      "model2": "lgb_model_v3_enh.txt",
+      "model2_sha256": "71da2d59801ace89387dae00df7d0bf9d84e7dd63be27e6b4d78a24a6e9075b9",
+      "meta2": "features_v3_enh.json",
+      "meta2_sha256": "43a4234e4e8fb559a52df1353c1cbbc97a55b99251f2177eeb8af862b8c6fa57",
+      "ens_w": 0.5
+    },
+    "v1x": {
+      "panel": "feature_panel_v3_sc.parquet",
+      "panel_sha256": "f22ba6eb7c683a06b6814342f95bd9e750696418837c69697810143a40e612db",
+      "panel_max_date": "2026-08-14",
+      "model": "lgb_model_v3_enh.txt",
+      "model_sha256": "71da2d59801ace89387dae00df7d0bf9d84e7dd63be27e6b4d78a24a6e9075b9",
+      "meta": "features_v3_enh.json",
+      "meta_sha256": "43a4234e4e8fb559a52df1353c1cbbc97a55b99251f2177eeb8af862b8c6fa57",
+      "threshold": 58.0,
+      "top": 2,
+      "n": 5,
+      "cache": "../Workspace/orca/QuantLab/tp-trail-grid/projects/Project_16_LightGBM股票大师/results/tp_trail_grid_20261215/cache/v1x_t2_2021-07-01_2026-08-14.pkl",
+      "cache_sha256": "d629059b836051fe4603722e487b53f5f87c6717315d09cb10a4fe265c353c3b"
+    }
+  },
+  "segments": [
+    [
+      "2021H2",
+      "2021-07-01",
+      "2021-12-31",
+      "train"
+    ],
+    [
+      "2022H1",
+      "2022-01-01",
+      "2022-06-30",
+      "train"
+    ],
+    [
+      "2022H2",
+      "2022-07-01",
+      "2022-12-31",
+      "train"
+    ],
+    [
+      "2023H1",
+      "2023-01-01",
+      "2023-06-30",
+      "train"
+    ],
+    [
+      "2023H2",
+      "2023-07-01",
+      "2023-12-31",
+      "valid"
+    ],
+    [
+      "2024H1",
+      "2024-01-01",
+      "2024-06-30",
+      "valid"
+    ],
+    [
+      "2024H2",
+      "2024-07-01",
+      "2024-12-31",
+      "test"
+    ],
+    [
+      "2025H1",
+      "2025-01-01",
+      "2025-06-30",
+      "test"
+    ],
+    [
+      "2025H2",
+      "2025-07-01",
+      "2025-12-31",
+      "test"
+    ],
+    [
+      "2026H1",
+      "2026-01-01",
+      "2026-06-30",
+      "test"
+    ],
+    [
+      "2026Q3+",
+      "2026-07-01",
+      "2026-08-14",
+      "test"
+    ]
+  ],
+  "costs": {
+    "commission": 0.0002,
+    "commission_min": 5.0,
+    "stamp_sell": 0.0005,
+    "transfer": 1e-05,
+    "deploy": 0.98,
+    "initial": 100000.0,
+    "slip_primary": 0.001,
+    "slip_robust": 0.002,
+    "board_lot": 100
+  },
+  "caliber_notes": [
+    "旧锚点门禁只证明旧实现/输入未变，不用于机制判定。",
+    "新引擎 B0：cash+shares*close NAV，整手，实际费用；peak=cost，age>=2 的 high 仅在收盘后并入供下一交易日使用。",
+    "B0 出场优先级：MATURE 开盘；STOP；TP；TRAIL。",
+    "机制臂 d_seg/dd_seg/d_i 一律相对同引擎 B0。",
+    "test 5 段已被历史研究使用，非干净 OOS；PASS 只进入纸面前向。"
+  ]
+}

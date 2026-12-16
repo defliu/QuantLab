@@ -1,0 +1,379 @@
+{
+  "item": "56+57",
+  "title": "修后峰值口径重跑：51 臂 TP/TRAIL 网格",
+  "generated": "2026-12-16T01:49:10",
+  "data_root": "D:/QuantLab",
+  "script": {
+    "path": "research/tp_trail_grid_peakpersist_20261216.py",
+    "sha256": "ccdc6bec8c16fa5cb1fd43ce6ab1e612cbaef8bf0387836149416250dd1b469e"
+  },
+  "common_engine": {
+    "path": "research/lockprofit_common.py",
+    "sha256": "545e67ae5800fc858af7b17b5b1c6cf89455040cadaeedfbd06d70bff2447403",
+    "note": "只复用旧缓存载入与费用常量；51 臂仍用本文件货币额/open 引擎"
+  },
+  "old_reference_engine": {
+    "path": "research/tp_trail_grid_20261215.py",
+    "sha256": "f8c9895c6174ec18b88c7da9461768406487197caeb728629ed7b11c82673a17",
+    "unchanged": true
+  },
+  "old_results": {
+    "dir": "results/tp_trail_grid_20261215",
+    "analysis_sha256": "f3b85c8022e46e59452fce40158ef7c33e865ea80f5625709fe3e59a2547bbbb",
+    "grids": {
+      "g2": "f8dc465a89229f4f632b6fd25ef193e2cdeb13a3bfda760b47846719711c30ba",
+      "ens": "04c85f538b0f14a3415087da14d46b8fc54623efba64572a0c9c22a159bce782",
+      "v1x": "e96a921f83bafdff620c63087a0175e79c4f12b7c0daf44f6e4de4581f51841f"
+    },
+    "anchor_g2_sha256": "ca9b6c7d0c74b110c6ee8ab37b6bd1bb490241c447e6ed89eb44fe152e364017"
+  },
+  "prereg": {
+    "path": "specs/P16出场腿TP_TRAIL网格预注册_20261215.md",
+    "sha256": "1a2e70040347cc6ae6ffed02f1118c15d2426b7f3ed3a1cf09aeb248f52b9101"
+  },
+  "pools": {
+    "g2": {
+      "panel": "feature_panel_v3_enh2_n3_bt.parquet",
+      "panel_sha256": "546ee61ab5e8818be4f8d5401e5a40f4427ae196ed0e76af1bcacf49ee1ab517",
+      "panel_max_date": "2026-08-14",
+      "model": "lgb_model_v3_g2_strong_real_20260825_1964t.txt",
+      "model_sha256": "b41a6629fb0df8378930d406935852edeb054ad6883e8a1339c70e5a98064e1b",
+      "meta": "features_v3_g2_strong_real_20260825.json",
+      "meta_sha256": "d2f35d9edb23fc5199f49af536f1d5660320ac0578070d8a247f691021c7f55e",
+      "threshold": 60.0,
+      "top": 3,
+      "n": 15,
+      "cache": "D:/Workspace/orca/QuantLab/tp-trail-grid/projects/Project_16_LightGBM股票大师/results/tp_trail_grid_20261215/cache\\g2_t3_2021-07-01_2026-08-14.pkl",
+      "cache_sha256": "5ba867ca363ee10d16b107bd715fd87b6a772113bd1ecd7a3eea38a4fc59bfe8"
+    },
+    "ens": {
+      "panel": "feature_panel_v3_enh2_n3_bt.parquet",
+      "panel_sha256": "546ee61ab5e8818be4f8d5401e5a40f4427ae196ed0e76af1bcacf49ee1ab517",
+      "panel_max_date": "2026-08-14",
+      "model": "lgb_model_v3_g2_strong_real_20260825_1964t.txt",
+      "model_sha256": "b41a6629fb0df8378930d406935852edeb054ad6883e8a1339c70e5a98064e1b",
+      "meta": "features_v3_g2_strong_real_20260825.json",
+      "meta_sha256": "d2f35d9edb23fc5199f49af536f1d5660320ac0578070d8a247f691021c7f55e",
+      "threshold": 60.0,
+      "top": 5,
+      "n": 10,
+      "cache": "D:/Workspace/orca/QuantLab/tp-trail-grid/projects/Project_16_LightGBM股票大师/results/tp_trail_grid_20261215/cache\\ens_t5_2021-07-01_2026-08-14.pkl",
+      "cache_sha256": "76b206b52462d251649bd981b8ded98bc48c8abbc070689e30f5652e7166954a",
+      "model2": "lgb_model_v3_enh.txt",
+      "model2_sha256": "71da2d59801ace89387dae00df7d0bf9d84e7dd63be27e6b4d78a24a6e9075b9",
+      "meta2": "features_v3_enh.json",
+      "meta2_sha256": "43a4234e4e8fb559a52df1353c1cbbc97a55b99251f2177eeb8af862b8c6fa57",
+      "ens_w": 0.5
+    },
+    "v1x": {
+      "panel": "feature_panel_v3_sc.parquet",
+      "panel_sha256": "f22ba6eb7c683a06b6814342f95bd9e750696418837c69697810143a40e612db",
+      "panel_max_date": "2026-08-14",
+      "model": "lgb_model_v3_enh.txt",
+      "model_sha256": "71da2d59801ace89387dae00df7d0bf9d84e7dd63be27e6b4d78a24a6e9075b9",
+      "meta": "features_v3_enh.json",
+      "meta_sha256": "43a4234e4e8fb559a52df1353c1cbbc97a55b99251f2177eeb8af862b8c6fa57",
+      "threshold": 58.0,
+      "top": 2,
+      "n": 5,
+      "cache": "D:/Workspace/orca/QuantLab/tp-trail-grid/projects/Project_16_LightGBM股票大师/results/tp_trail_grid_20261215/cache\\v1x_t2_2021-07-01_2026-08-14.pkl",
+      "cache_sha256": "d629059b836051fe4603722e487b53f5f87c6717315d09cb10a4fe265c353c3b"
+    }
+  },
+  "arms": [
+    {
+      "id": "B0",
+      "tp": 0.15,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "LIVE",
+      "descriptive": false,
+      "primary": false
+    },
+    {
+      "id": "T0",
+      "tp": null,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q1",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "T10",
+      "tp": 0.1,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q1",
+      "descriptive": true,
+      "primary": false
+    },
+    {
+      "id": "T12",
+      "tp": 0.12,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q1",
+      "descriptive": true,
+      "primary": false
+    },
+    {
+      "id": "T20",
+      "tp": 0.2,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q1",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "T25",
+      "tp": 0.25,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q1",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_OFF",
+      "tp": 0.15,
+      "trail": null,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a5d5",
+      "tp": 0.15,
+      "trail": 0.05,
+      "activate": 0.05,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a5d8",
+      "tp": 0.15,
+      "trail": 0.08,
+      "activate": 0.05,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a5d10",
+      "tp": 0.15,
+      "trail": 0.1,
+      "activate": 0.05,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a8d5",
+      "tp": 0.15,
+      "trail": 0.05,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": true,
+      "primary": false
+    },
+    {
+      "id": "X_a8d10",
+      "tp": 0.15,
+      "trail": 0.1,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": true,
+      "primary": false
+    },
+    {
+      "id": "X_a12d5",
+      "tp": 0.15,
+      "trail": 0.05,
+      "activate": 0.12,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a12d8",
+      "tp": 0.15,
+      "trail": 0.08,
+      "activate": 0.12,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "X_a12d10",
+      "tp": 0.15,
+      "trail": 0.1,
+      "activate": 0.12,
+      "trail_first": false,
+      "half_tp": false,
+      "family": "Q2",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "F_LIVE",
+      "tp": 0.15,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": true,
+      "half_tp": false,
+      "family": "Q3",
+      "descriptive": false,
+      "primary": true
+    },
+    {
+      "id": "S_50",
+      "tp": 0.15,
+      "trail": 0.08,
+      "activate": 0.08,
+      "trail_first": false,
+      "half_tp": true,
+      "family": "Q4",
+      "descriptive": true,
+      "primary": false
+    }
+  ],
+  "primary_arms": [
+    "T0",
+    "T20",
+    "T25",
+    "X_OFF",
+    "X_a5d5",
+    "X_a5d8",
+    "X_a5d10",
+    "X_a12d5",
+    "X_a12d8",
+    "X_a12d10",
+    "F_LIVE"
+  ],
+  "segments": [
+    [
+      "2021H2",
+      "2021-07-01",
+      "2021-12-31",
+      "train"
+    ],
+    [
+      "2022H1",
+      "2022-01-01",
+      "2022-06-30",
+      "train"
+    ],
+    [
+      "2022H2",
+      "2022-07-01",
+      "2022-12-31",
+      "train"
+    ],
+    [
+      "2023H1",
+      "2023-01-01",
+      "2023-06-30",
+      "train"
+    ],
+    [
+      "2023H2",
+      "2023-07-01",
+      "2023-12-31",
+      "valid"
+    ],
+    [
+      "2024H1",
+      "2024-01-01",
+      "2024-06-30",
+      "valid"
+    ],
+    [
+      "2024H2",
+      "2024-07-01",
+      "2024-12-31",
+      "test"
+    ],
+    [
+      "2025H1",
+      "2025-01-01",
+      "2025-06-30",
+      "test"
+    ],
+    [
+      "2025H2",
+      "2025-07-01",
+      "2025-12-31",
+      "test"
+    ],
+    [
+      "2026H1",
+      "2026-01-01",
+      "2026-06-30",
+      "test"
+    ],
+    [
+      "2026Q3+",
+      "2026-07-01",
+      "2026-08-14",
+      "test"
+    ]
+  ],
+  "stop": -0.07,
+  "deploy": 0.98,
+  "slip": [
+    0.001,
+    0.002,
+    0.003
+  ],
+  "method": "合并重跑：峰值持久化日线映射 + suspend_next='' 缺陷修正",
+  "changed_vs_old": [
+    "出场决策只读截至前一交易日已确认的 peak；age>=2 且非一字跌停的当日 high 在收盘后并入。",
+    "suspend_next == '' 视为不停牌；旧锚点脚本原样保留且不改写。",
+    "基准改为本次修正后新 B0，所有配对差与段差均相对该 B0。"
+  ],
+  "unchanged_vs_old": [
+    "17 个预注册臂、主/描述分组与顺序不变。",
+    "STOP=-7%、B0 TP=+15%、TRAIL=8%/激活8% 原样。",
+    "三池 g2/ens/v1x、11 段窗口、费用、滑点与统计判据不变。"
+  ],
+  "limits": [
+    "旧锚点只证明旧实现与输入未变，不证明旧实现无缺陷。",
+    "本次差异不能单独归因于 item 56；同时修正了 suspend 空串缺陷。",
+    "test 5 段已被使用过，不是干净 OOS。",
+    "PASS 只代表值得进入另立预注册的纸面前向，不授权生产参数变更。",
+    "A/B 机制引擎与旧 51 臂引擎口径不同，不可跨引擎相减。"
+  ],
+  "git_head": "3db0c10cb96de0ac8b398ad92a8b3d3540012238"
+}
