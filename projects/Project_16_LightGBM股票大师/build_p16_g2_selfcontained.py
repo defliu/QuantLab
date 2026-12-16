@@ -101,7 +101,7 @@ VENDOR_SIZE_LIMIT = 575 * 1024
 
 
 def _strip_vendor_comments(body):
-    """剔除 vendor 注入体里的注释与空行（2026-12-05 体积瘦身 T-20261205-004，方案 B）。
+    """剔除源码里的注释与空行（2026-12-05 体积瘦身 T-20261205-004，方案 B）。
 
     只删「整行注释 / 行尾注释 / 空行」，**不动字符串字面量**（docstring 与 _BLOB /
     SNAP_BLOB 的 base64 数据行都在 STRING token 内，按 tokenize 的行区间保护），
@@ -143,6 +143,14 @@ def _strip_vendor_comments(body):
             continue
         out.append(line)
     return "\n".join(out)
+
+
+def _compact_output(src):
+    """生成最终 GBK 产物前剥离注释/空行，并恢复唯一 coding 首行。"""
+    compact = _strip_vendor_comments(src)
+    if compact.startswith("# coding=gbk\n"):
+        return compact
+    return "# coding=gbk\n" + compact.lstrip("\n")
 
 
 def _inject_vendor(src, vendor_files=None):
@@ -488,6 +496,12 @@ def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True, pool=None,
                      new_src, count=1, flags=re.MULTILINE)
     if not new_src.lstrip().startswith("# coding=gbk"):
         raise SystemExit("产物首行必须是 # coding=gbk")
+    before_compact = len(new_src.encode("gbk"))
+    new_src = _compact_output(new_src)
+    compile(new_src, out, "exec")
+    print("[compact] 最终源码 %d -> %d bytes（剥注释/空行 -%d）" % (
+        before_compact, len(new_src.encode("gbk")),
+        before_compact - len(new_src.encode("gbk"))))
 
     # 4.5 体积门禁（§九 item5 拍板 <550KB）。★ 按【实际落盘字节】计量，
     #   且用 newline="\n" 保持 LF 行尾写出：文本模式默认把 \n 翻译成 \r\n，
@@ -505,7 +519,7 @@ def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True, pool=None,
     actual = os.path.getsize(out)
     if actual > VENDOR_SIZE_LIMIT:
         os.remove(out)
-        raise SystemExit("[SIZE-REJECT] 产物 %d bytes > %d bytes (550KB)，已删除产物" % (
+        raise SystemExit("[SIZE-REJECT] 产物 %d bytes > %d bytes，已删除产物" % (
             actual, VENDOR_SIZE_LIMIT))
     print("[vendor] 产物实际体积 = %d bytes (%.1f KB) / 上限 %d bytes" % (
         actual, actual / 1024.0, VENDOR_SIZE_LIMIT))
@@ -515,10 +529,10 @@ def build(account=DEFAULT_ACCOUNT, refresh_snapshot=True, pool=None,
     #    否则部署到另一台客户端就是「查空持仓 + 用错号下单」（T-20261110-001 缺陷①）。
     with open(out, "r", encoding="gbk") as f:
         _back = f.read()
-    if (not _back.lstrip().startswith("# coding=gbk")
-            or 'BUILD_TAG = "%s"' % tag not in _back
-            or len(_back.split("\n")) != len(src.split("\n"))):
-        raise SystemExit("[BUILD_TAG-REJECT] 产物写后复核失败（首行/BUILD_TAG/行数）")
+        if (not _back.lstrip().startswith("# coding=gbk")
+                or 'BUILD_TAG = "%s"' % tag not in _back
+                or len(_back.split("\n")) != len(new_src.split("\n"))):
+            raise SystemExit("[BUILD_TAG-REJECT] 产物写后复核失败（首行/BUILD_TAG/行数）")
     if len(re.findall(r'^ACCOUNT_ID\s*=\s*"%s"' % account, _back, re.M)) != 1:
         raise SystemExit("[ACCOUNT-REJECT] 产物写后复核失败：ACCOUNT_ID != %s" % account)
     if len(re.findall(r'^ACCOUNT_STAMP\s*=\s*"%s"' % account, _back, re.M)) != 1:

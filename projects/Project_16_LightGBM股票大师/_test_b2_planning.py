@@ -541,13 +541,14 @@ for tag, builder, src_path in (("g2", BG, NEW_SRC), ("ens", BE, NEW_ENS_SRC)):
                 break
     check("E8 %s 注入后过 FORBIDDEN_TEXT 门禁" % tag, hits == [], hits)
     try:
-        gbk = out.encode("gbk")
+        final_out = builder._compact_output(out) if hasattr(builder, "_compact_output") else out
+        gbk = final_out.encode("gbk")
         ok = True
     except Exception as e:
         gbk = b""
         ok = False
     check("E9 %s 注入后可 GBK 编码" % tag, ok)
-    ast.parse(out)
+    ast.parse(final_out)
     check("E10 %s 注入后语法可解析" % tag, True)
     check("E11 %s 注入后体积在 VENDOR_SIZE_LIMIT 内" % tag,
           len(gbk) <= builder.VENDOR_SIZE_LIMIT,
