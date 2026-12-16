@@ -236,19 +236,29 @@ def test_classify_prefers_history_and_has_no_rollback_caveat(V):
     assert "（来源 jsonl）" in msg
 
 
-def test_classify_fallback_has_rollback_caveat(V):
-    """退回 binding 时必须带 caveat，且不得直接断言「本轮周更可能失败」。"""
+def test_classify_missing_history_is_untrusted_not_chain_broken(V):
+    """T-20261209-002（PR #40）：历史缺失时不采信 binding 的 gate_rejected 判链断。
+
+    该字段是原地覆盖写且可能被 git 回滚，用它下结论等于把回滚当链断；
+    必须改报 HISTORY_MISSING，带 caveat 与人工比对指引。
+    """
     state, msg = V.classify_gate_state(_binding(), TODAY, [], 80, BIND)
-    assert state == V.STATE_NO_PROMOTE
+    assert state == V.STATE_HISTORY_MISSING
+    assert state != V.STATE_CHAIN_BROKEN
+    assert "诊断不可信" in msg
     assert "可能被 git 回滚过" in msg
     assert "retrain_*.log" in msg
     assert "本轮周更可能失败" not in msg
 
 
 def test_classify_backward_compatible_five_positional_args(V):
-    """W21 的 5 位置参数调用必须继续可用（不传 gate/source_note）。"""
+    """W21 的 5 位置参数调用必须继续可用（不传 gate/source_note）。
+
+    不传 gate 等于无追加式历史 —— 按 T-20261209-002 报 HISTORY_MISSING，不再回退判链断。
+    """
     state, msg = V.classify_gate_state(_binding(), datetime.date(2026, 11, 5), [], 80, BIND)
-    assert state == V.STATE_DESIGNED_WAIT
+    assert state == V.STATE_HISTORY_MISSING
+    assert "诊断不可信" in msg
 
 
 def test_classify_promote_history_reports_consistent(V):

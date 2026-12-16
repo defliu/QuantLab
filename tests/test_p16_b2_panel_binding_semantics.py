@@ -6,9 +6,13 @@
 原因永久冻结在最后一次门禁拒绝上，文案「本轮周更可能失败」在候选文件已产出时失实。
 本测试锁定三态判定与新旧键回退：
 
-  DESIGNED_WAIT  gate_rejected 且 today <= next_retrain
-  CHAIN_BROKEN   gate_rejected 过期，且存在 mtime 晚于 gate_rejected.at 的候选
-  NO_PROMOTE     无 gate_rejected / 候选全部早于拒绝时刻
+  DESIGNED_WAIT  gate 记录且 today <= next_retrain
+  CHAIN_BROKEN   gate 记录过期，且存在 mtime 晚于 gate.at 的候选
+  NO_PROMOTE     无 gate 记录 / 候选全部早于拒绝时刻
+
+2026-12-16 合并 origin/master（PR #40 / T-20261209-002）后：判据只认追加式
+gate_history.jsonl 的记录，不再退回 binding 的 gate_rejected；因此本文件把原来
+藏在 binding 里的拒绝记录显式作为 gate 传入，测试意图不变。
 
 全部用 tmp_path 合成 binding 与候选文件，不读写真仓库运行态。
 """
@@ -57,6 +61,13 @@ def _gr(at, next_retrain, candidate="lgb_model_v3_retrain_20261102.txt"):
             "next_retrain": next_retrain}
 
 
+def _gate(at, next_retrain, candidate="lgb_model_v3_retrain_20261102.txt"):
+    """把拒绝记录包装成 history_to_gate 产出的 gate 字典（带 event 与 source）。"""
+    rec = _gr(at, next_retrain, candidate)
+    rec.update({"event": "gate_rejected", "source": "gate_history.jsonl"})
+    return rec
+
+
 # ---------------------------------------------------------------------------
 # 三态
 # ---------------------------------------------------------------------------
@@ -64,7 +75,8 @@ def test_designed_wait(V, tmp_path):
     b = {"promote_time": "20260914_174407", "panel_date_at_promote": "2026-09-14",
          "gate_rejected": _gr("2026-12-01 19:00:41", "2026-12-07")}
     cands = V.list_retrain_candidates(str(tmp_path))
-    state, msg = V.classify_gate_state(b, TODAY, cands, 80, BIND)
+    state, msg = V.classify_gate_state(
+        b, TODAY, cands, 80, BIND, gate=_gate("2026-12-01 19:00:41", "2026-12-07"))
     assert state == V.STATE_DESIGNED_WAIT
     assert "设计内等待" in msg
     assert "等待下次周更 2026-12-07" in msg
@@ -78,7 +90,8 @@ def test_chain_broken_when_candidate_newer_than_rejection(V, tmp_path):
     _cand(str(tmp_path), "lgb_model_v3_retrain_20261123.txt",
           datetime.datetime(2026, 11, 23, 18, 18))
     cands = V.list_retrain_candidates(str(tmp_path))
-    state, msg = V.classify_gate_state(b, TODAY, cands, 80, BIND)
+    state, msg = V.classify_gate_state(
+        b, TODAY, cands, 80, BIND, gate=_gate("2026-11-02 19:00:41", "2026-11-09"))
     assert state == V.STATE_CHAIN_BROKEN
     assert "周更链在门禁之前中断" in msg
     assert "run_scheduled.ps1" in msg
@@ -93,16 +106,18 @@ def test_no_promote_when_no_candidates_after_rejection(V, tmp_path):
     _cand(str(tmp_path), "lgb_model_v3_retrain_20261019.txt",
           datetime.datetime(2026, 10, 19, 17, 46))
     cands = V.list_retrain_candidates(str(tmp_path))
-    state, msg = V.classify_gate_state(b, TODAY, cands, 80, BIND)
+    state, msg = V.classify_gate_state(
+        b, TODAY, cands, 80, BIND, gate=_gate("2026-11-02 19:00:41", "2026-11-09"))
     assert state == V.STATE_NO_PROMOTE
     assert "无晚于 2026-11-02 19:00:41 的新候选产出" in msg
 
 
-def test_no_promote_without_gate_rejected(V, tmp_path):
+def test_no_history_is_history_missing(V, tmp_path):
     b = {"promote_time": "20260914_174407", "panel_date_at_promote": "2026-09-14"}
     state, msg = V.classify_gate_state(b, TODAY, [], 80, BIND)
-    assert state == V.STATE_NO_PROMOTE
-    assert "无新候选产出" in msg
+    # 无追加式历史 = 诊断不可信（T-20261209-002），不再回退 binding 判 NO_PROMOTE
+    assert state == V.STATE_HISTORY_MISSING
+    assert "诊断不可信" in msg
 
 
 # ---------------------------------------------------------------------------

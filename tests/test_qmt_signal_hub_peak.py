@@ -123,6 +123,12 @@ def _body(date, peaks, account_id=ACCT, strategy="Project_16_g2"):
     return {"account_id": account_id, "strategy": strategy, "date": date, "peaks": peaks}
 
 
+def _body_bd(date, peaks, buy_dates, account_id=ACCT, strategy="Project_16_g2"):
+    body = _body(date, peaks, account_id=account_id, strategy=strategy)
+    body["buy_dates"] = buy_dates
+    return body
+
+
 # ---------------------------------------------------------------- 上报 / 查询
 
 def test_first_report_stores_all(hub):
@@ -151,6 +157,61 @@ def test_repeat_report_raises_peak(hub):
     assert body["stored"] == 1
     code, snap = hub.get("/peak/g2sbx?account_id=%s&date=%s" % (ACCT, TODAY))
     assert snap["peaks"]["000863.SZ"]["peak"] == pytest.approx(4.20)
+
+
+def test_buy_dates_stored_and_returned(hub):
+    hub.post("/peak/g2sbx", _body_bd(TODAY, {"000863.SZ": 3.86},
+                                     {"000863.SZ": "20261203"}))
+    code, snap = hub.get("/peak/g2sbx?account_id=%s&date=%s" % (ACCT, TODAY))
+    assert code == 200
+    assert snap["buy_dates"] == {"000863.SZ": "20261203"}
+
+
+def test_buy_dates_last_write_wins(hub):
+    hub.post("/peak/g2sbx", _body_bd(TODAY, {"000863.SZ": 3.86},
+                                     {"000863.SZ": "20261203"}))
+    hub.post("/peak/g2sbx", _body_bd(TODAY, {"000863.SZ": 3.50},
+                                     {"000863.SZ": "20261208"}))
+    _, snap = hub.get("/peak/g2sbx?account_id=%s&date=%s" % (ACCT, TODAY))
+    assert snap["buy_dates"]["000863.SZ"] == "20261208"
+
+
+def test_new_buy_date_resets_same_day_peak(hub):
+    hub.post("/peak/g2sbx", _body_bd(TODAY, {"000863.SZ": 5.0},
+                                     {"000863.SZ": "20261203"}))
+    hub.post("/peak/g2sbx", _body_bd(TODAY, {"000863.SZ": 3.5},
+                                     {"000863.SZ": "20261208"}))
+    _, snap = hub.get("/peak/g2sbx?account_id=%s&date=%s" % (ACCT, TODAY))
+    assert snap["buy_dates"]["000863.SZ"] == "20261208"
+    assert snap["peaks"]["000863.SZ"]["peak"] == pytest.approx(3.5)
+
+
+def test_new_buy_date_without_new_peak_drops_old_peak(hub):
+    hub.post("/peak/g2sbx", _body_bd(TODAY, {"000863.SZ": 5.0},
+                                     {"000863.SZ": "20261203"}))
+    hub.post("/peak/g2sbx", _body_bd(TODAY, {"600000.SH": 2.0},
+                                     {"000863.SZ": "20261208"}))
+    _, snap = hub.get("/peak/g2sbx?account_id=%s&date=%s" % (ACCT, TODAY))
+    assert "000863.SZ" not in snap["peaks"]
+
+
+def test_invalid_buy_dates_rejected(hub):
+    hub.post("/peak/g2sbx", _body_bd(TODAY, {"000863.SZ": 3.86},
+                                     {"000863.SZ": "not-a-date", "600000.SH": 0,
+                                      "600001.SH": "20261203"}))
+    _, snap = hub.get("/peak/g2sbx?account_id=%s&date=%s" % (ACCT, TODAY))
+    assert snap["buy_dates"] == {"600001.SH": "20261203"}
+
+
+def test_keys_isolated_for_same_account(hub):
+    """G2_EXEC 与 V13_EXEC 同账号 67014907 并存，峰值必须按 key 隔离（T-20261215-00X）。"""
+    hub.post("/peak/g2", _body(TODAY, {"600000.SH": 10.5}, account_id="67014907"))
+    code, body = hub.get("/peak/v13?account_id=67014907&date=%s" % TODAY)
+    assert code == 200
+    assert body["reason"] == "no_data"
+    code, body = hub.get("/peak/g2?account_id=67014907&date=%s" % TODAY)
+    assert code == 200
+    assert body["peaks"]["600000.SH"]["peak"] == pytest.approx(10.5)
 
 
 def test_asof_refreshed_even_when_peak_not_raised(hub):
@@ -190,6 +251,33 @@ def test_query_no_data(hub):
     code, body = hub.get("/peak/g2sbx?account_id=%s&date=20260101" % ACCT)
     assert code == 200
     assert body == {"ok": False, "reason": "no_data"}
+
+
+def test_query_latest_returns_newest(hub):
+    hub.post("/peak/g2sbx", _body("20261204", {"000863.SZ": 3.86}))
+    hub.post("/peak/g2sbx", _body("20261205", {"000863.SZ": 4.10}))
+    code, snap = hub.get("/peak/g2sbx?account_id=%s&date=latest" % ACCT)
+    assert code == 200
+    assert snap["ok"] is True
+    assert snap["date"] == "20261205"
+    assert snap["peaks"]["000863.SZ"]["peak"] == pytest.approx(4.10)
+
+
+def test_query_latest_no_data(hub):
+    code, body = hub.get("/peak/g2sbx?account_id=%s&date=latest" % ACCT)
+    assert code == 200
+    assert body["reason"] == "no_data"
+
+
+def test_query_latest_ignores_corrupt_dir(hub, tmp_path):
+    import pathlib
+    bad = os.path.join(str(tmp_path), "peaks", "g2sbx", ACCT, "x20261205.json")
+    pathlib.Path(bad).parent.mkdir(parents=True, exist_ok=True)
+    with open(bad, "w", encoding="utf-8") as f:
+        f.write("{corrupt")
+    code, body = hub.get("/peak/g2sbx?account_id=%s&date=latest" % ACCT)
+    assert code == 200
+    assert body["reason"] == "no_data"
 
 
 def test_query_missing_params_400(hub):
@@ -234,7 +322,7 @@ def test_history_kept_per_date(hub, tmp_path):
     assert d4["peaks"]["000863.SZ"]["peak"] == pytest.approx(3.86)
     assert d5["peaks"]["000863.SZ"]["peak"] == pytest.approx(4.10)
 
-    base = os.path.join(str(tmp_path), "peaks", ACCT)
+    base = os.path.join(str(tmp_path), "peaks", "g2sbx", ACCT)
     assert sorted(os.listdir(base)) == ["20261204.json", "20261205.json"]
 
 
@@ -257,14 +345,14 @@ def test_path_traversal_rejected(hub):
 
 def test_atomic_write_leaves_no_temp_file(hub, tmp_path):
     hub.post("/peak/g2sbx", _body(TODAY, {"000863.SZ": 3.86}))
-    base = os.path.join(str(tmp_path), "peaks", ACCT)
+    base = os.path.join(str(tmp_path), "peaks", "g2sbx", ACCT)
     names = os.listdir(base)
     assert not [n for n in names if n.startswith(".peak-") or n.endswith(".tmp")], names
 
 
 def test_snapshot_file_shape(hub, tmp_path):
     hub.post("/peak/g2sbx", _body(TODAY, {"000863.SZ": 3.86}))
-    path = os.path.join(str(tmp_path), "peaks", ACCT, TODAY + ".json")
+    path = os.path.join(str(tmp_path), "peaks", "g2sbx", ACCT, TODAY + ".json")
     with open(path, "r", encoding="utf-8") as f:
         obj = json.load(f)
     assert obj["account_id"] == ACCT
@@ -284,7 +372,7 @@ def test_health_unaffected_by_peak_route(hub):
 
 
 def test_peak_route_unknown_key_still_serves(hub):
-    """/peak/<任意 key> 不依赖路由注册：峰值按 account 隔离，key 只是路径分组。"""
+    """/peak/<任意 key> 不依赖路由注册：峰值按 key + account 隔离。"""
     code, body = hub.post("/peak/nosuchkey", _body(TODAY, {"000863.SZ": 1.0}))
     assert code == 200
     assert body["stored"] == 1

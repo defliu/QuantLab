@@ -1,0 +1,22 @@
+{
+  "generated": "2026-12-15T04:12:00+08:00",
+  "status": "STOPPED",
+  "reason": "锚点二（A2/I1 逐笔 337）未复现；按预注册 §4.1/§七.3 停手，不跑判定臂",
+  "five_segment_anchor": {
+    "path": "anchor_g2.json",
+    "all_pass": true,
+    "note": "五段收益与笔数误差 0，仅说明 O1 组合层锚点通过；不能替代逐笔锚点"
+  },
+  "trade_level_anchor": {
+    "expected_path": "D:/QuantLab/projects/Project_16_LightGBM股票大师/results/stop_level_grid_20261113/grid_g2.json:counterfactual[A2/I1]",
+    "expected_count": 337,
+    "rebuilt_count": 302,
+    "counterfactual_count": 265,
+    "first_expected_ret": 0.02167276577181232,
+    "first_b0_open_ret": 0.15448503401360547,
+    "first_b0_intraday_ret": 0.02167276577181232,
+    "note": "当前分段重建的 B0 序列与旧基线首笔即不一致；旧 counterfactual 采用 337 笔全局同入场序列，分段重放无法复现。"
+  },
+  "decision": "停止后续 g2/ens/v1x 主网格与 analyze；不得调参凑数",
+  "remaining": ["需要 owner 决定是否修订预注册为分段重建基线", "或从既有 stop-grid 结果恢复 337 笔全局逐笔入场元数据后另起 v2"]
+}

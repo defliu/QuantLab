@@ -45,6 +45,79 @@ def fetch(url, timeout=2.0):
         return None, "fetch_error:%s" % str(exc)[:120]
 
 
+def _peak_get(url, account_id, date, timeout):
+    """GET /peak/<key>?account_id=..&date=..。返回 (body|None, err|None)。"""
+    try:
+        try:
+            from urllib.request import urlopen
+        except ImportError:                       # pragma: no cover - py2 兜底
+            from urllib2 import urlopen
+        u = "%s?account_id=%s&date=%s" % (url, account_id, date)
+        resp = urlopen(u, timeout=timeout)
+        body = resp.read()
+        code = getattr(resp, "getcode", lambda: 200)()
+        resp.close()
+        if code != 200:
+            return None, "http_%s" % code
+        env = json.loads(body.decode("utf-8"))
+        if not isinstance(env, dict):
+            return None, "not_object"
+        return env, None
+    except Exception as exc:
+        return None, "peak_get_error:%s" % str(exc)[:120]
+
+
+def peak_load(url, account_id, today, timeout=2.0):
+    """拉取追盈峰值快照。返回 (snap | None, err | None)。
+
+    snap = {"date": "YYYYMMDD", "peaks": {code: {"peak","asof"}},
+            "buy_dates": {code: "YYYYMMDD"}}。
+    流程：先 GET date=<today>（同日可能已上报）；no_data 时回退 date=latest
+    （客户端重启后恢复源 = 上一交易日快照，2026-12-15 / T-20261215-00X）。
+    任何异常收敛成 err 不抛出（与 fetch 同款 fail-safe，hub 未就绪不阻塞）。
+    """
+    for date in (today, "latest"):
+        env, err = _peak_get(url, account_id, date, timeout)
+        if err:
+            return None, err
+        if env.get("ok"):
+            return env, None
+        reason = str(env.get("reason") or "")
+        if reason == "no_data":
+            continue
+        if reason.startswith("bad"):
+            return None, "bad_request:%s" % reason
+        return None, "unknown_response:%s" % reason
+    return None, "no_data"
+
+
+def peak_save(url, account_id, strategy, date, peaks, buy_dates=None, timeout=2.0):
+    """上报追盈峰值快照（hub 幂等合并，只升不降）。成功返回 None，失败返回错误串。
+
+    peaks: {code: 峰值}（调用方保证正数）；buy_dates: {code: YYYYMMDD} 可选，
+    供恢复侧做「换仓重建/重新买入 => 峰值归零」（T-20261215-00X）。
+    """
+    try:
+        try:
+            from urllib.request import Request, urlopen
+        except ImportError:                       # pragma: no cover - py2 兜底
+            from urllib2 import Request, urlopen
+        payload = json.dumps({
+            "account_id": account_id,
+            "strategy": strategy,
+            "date": date,
+            "peaks": peaks,
+            "buy_dates": buy_dates or {},
+        }).encode("utf-8")
+        req = Request(url, data=payload, headers={"Content-Type": "application/json"})
+        resp = urlopen(req, timeout=timeout)
+        resp.read()
+        resp.close()
+        return None
+    except Exception as exc:
+        return str(exc)[:120]
+
+
 def validate(env, today, account_id, now_ts, max_age_s=600, applied_ids=None):
     """校验信封。返回 (ok, reasons, orders)。
 

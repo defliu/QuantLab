@@ -1,0 +1,616 @@
+{
+  "2024H2": {
+    "total_return": 0.3441002804682234,
+    "total_return_4dp": 0.3441,
+    "trades": 23,
+    "max_drawdown": -0.1282978322952788,
+    "details": [
+      {
+        "buy_i": 0,
+        "exit_i": 6,
+        "code": "300119.SZ",
+        "reason": "STOP",
+        "ret": -0.0715903
+      },
+      {
+        "buy_i": 6,
+        "exit_i": 14,
+        "code": "001223.SZ",
+        "reason": "STOP",
+        "ret": -0.07778100369633201
+      },
+      {
+        "buy_i": 0,
+        "exit_i": 16,
+        "code": "002390.SZ",
+        "reason": "MATURE",
+        "ret": -0.025408278931750794
+      },
+      {
+        "buy_i": 14,
+        "exit_i": 30,
+        "code": "002853.SZ",
+        "reason": "MATURE",
+        "ret": 0.08489963470319628
+      },
+      {
+        "buy_i": 16,
+        "exit_i": 32,
+        "code": "601702.SH",
+        "reason": "MATURE",
+        "ret": -0.03339225748502983
+      },
+      {
+        "buy_i": 30,
+        "exit_i": 37,
+        "code": "603590.SH",
+        "reason": "TRAIL",
+        "ret": -0.026883910706903658
+      },
+      {
+        "buy_i": 32,
+        "exit_i": 37,
+        "code": "300680.SZ",
+        "reason": "TRAIL",
+        "ret": -0.019702436046511562
+      },
+      {
+        "buy_i": 37,
+        "exit_i": 43,
+        "code": "301030.SZ",
+        "reason": "STOP",
+        "ret": -0.07432142656030016
+      },
+      {
+        "buy_i": 43,
+        "exit_i": 52,
+        "code": "301227.SZ",
+        "reason": "TRAIL",
+        "ret": 0.033176478494623574
+      },
+      {
+        "buy_i": 37,
+        "exit_i": 53,
+        "code": "603031.SH",
+        "reason": "MATURE",
+        "ret": 0.018784092153284693
+      },
+      {
+        "buy_i": 52,
+        "exit_i": 64,
+        "code": "301222.SZ",
+        "reason": "TP",
+        "ret": 0.3896732024892293
+      },
+      {
+        "buy_i": 53,
+        "exit_i": 64,
+        "code": "600116.SH",
+        "reason": "TP",
+        "ret": 0.28001601226993866
+      },
+      {
+        "buy_i": 64,
+        "exit_i": 80,
+        "code": "600548.SH",
+        "reason": "MATURE",
+        "ret": -0.05143325670498089
+      },
+      {
+        "buy_i": 64,
+        "exit_i": 80,
+        "code": "601006.SH",
+        "reason": "MATURE",
+        "ret": -0.052866881405563726
+      },
+      {
+        "buy_i": 80,
+        "exit_i": 93,
+        "code": "601702.SH",
+        "reason": "TRAIL",
+        "ret": -0.006031601731601666
+      },
+      {
+        "buy_i": 81,
+        "exit_i": 97,
+        "code": "605377.SH",
+        "reason": "MATURE",
+        "ret": 0.081071026272578
+      },
+      {
+        "buy_i": 98,
+        "exit_i": 101,
+        "code": "001209.SZ",
+        "reason": "TP",
+        "ret": 0.22066770344827602
+      },
+      {
+        "buy_i": 101,
+        "exit_i": 107,
+        "code": "605555.SH",
+        "reason": "TP",
+        "ret": 0.19730428801719513
+      },
+      {
+        "buy_i": 94,
+        "exit_i": 110,
+        "code": "000915.SZ",
+        "reason": "MATURE",
+        "ret": 0.021207941634241223
+      },
+      {
+        "buy_i": 110,
+        "exit_i": 116,
+        "code": "002033.SZ",
+        "reason": "TRAIL",
+        "ret": -0.008185394594594553
+      },
+      {
+        "buy_i": 107,
+        "exit_i": 119,
+        "code": "605098.SH",
+        "reason": "STOP",
+        "ret": -0.09044688888888897
+      },
+      {
+        "buy_i": 116,
+        "exit_i": 125,
+        "code": "603206.SH",
+        "reason": "EOS",
+        "ret": -0.014368432276657073
+      },
+      {
+        "buy_i": 119,
+        "exit_i": 125,
+        "code": "605339.SH",
+        "reason": "EOS",
+        "ret": -0.02818834650112867
+      }
+    ]
+  },
+  "2025H1": {
+    "total_return": 0.3826005623212092,
+    "total_return_4dp": 0.3826,
+    "trades": 18,
+    "max_drawdown": -0.1315005464887412,
+    "details": [
+      {
+        "buy_i": 2,
+        "exit_i": 6,
+        "code": "605058.SH",
+        "reason": "TP",
+        "ret": 0.20144310722100633
+      },
+      {
+        "buy_i": 8,
+        "exit_i": 17,
+        "code": "300233.SZ",
+        "reason": "TP",
+        "ret": 0.1568167381974246
+      },
+      {
+        "buy_i": 3,
+        "exit_i": 19,
+        "code": "301309.SZ",
+        "reason": "MATURE",
+        "ret": 0.044227503195568785
+      },
+      {
+        "buy_i": 17,
+        "exit_i": 33,
+        "code": "301282.SZ",
+        "reason": "MATURE",
+        "ret": 0.048114725719424545
+      },
+      {
+        "buy_i": 19,
+        "exit_i": 35,
+        "code": "300625.SZ",
+        "reason": "MATURE",
+        "ret": 0.005098456947996599
+      },
+      {
+        "buy_i": 35,
+        "exit_i": 43,
+        "code": "300907.SZ",
+        "reason": "TP",
+        "ret": 0.3558665778961385
+      },
+      {
+        "buy_i": 33,
+        "exit_i": 49,
+        "code": "301559.SZ",
+        "reason": "MATURE",
+        "ret": 0.07807536062378162
+      },
+      {
+        "buy_i": 43,
+        "exit_i": 59,
+        "code": "603587.SH",
+        "reason": "MATURE",
+        "ret": 0.008037339300244417
+      },
+      {
+        "buy_i": 49,
+        "exit_i": 60,
+        "code": "301345.SZ",
+        "reason": "STOP",
+        "ret": -0.10800127562975981
+      },
+      {
+        "buy_i": 59,
+        "exit_i": 61,
+        "code": "001228.SZ",
+        "reason": "STOP",
+        "ret": -0.09298222857142857
+      },
+      {
+        "buy_i": 60,
+        "exit_i": 76,
+        "code": "000060.SZ",
+        "reason": "MATURE",
+        "ret": 0.04169391304347814
+      },
+      {
+        "buy_i": 61,
+        "exit_i": 77,
+        "code": "603111.SH",
+        "reason": "MATURE",
+        "ret": 0.08119883050847454
+      },
+      {
+        "buy_i": 76,
+        "exit_i": 92,
+        "code": "000528.SZ",
+        "reason": "MATURE",
+        "ret": -0.012658344965104762
+      },
+      {
+        "buy_i": 77,
+        "exit_i": 93,
+        "code": "600469.SH",
+        "reason": "MATURE",
+        "ret": 0.0360325330812854
+      },
+      {
+        "buy_i": 92,
+        "exit_i": 108,
+        "code": "300833.SZ",
+        "reason": "MATURE",
+        "ret": -0.07086432308134505
+      },
+      {
+        "buy_i": 93,
+        "exit_i": 109,
+        "code": "300864.SZ",
+        "reason": "MATURE",
+        "ret": 0.008067067010309348
+      },
+      {
+        "buy_i": 108,
+        "exit_i": 117,
+        "code": "002311.SZ",
+        "reason": "EOS",
+        "ret": -0.009231363013698646
+      },
+      {
+        "buy_i": 110,
+        "exit_i": 117,
+        "code": "000582.SZ",
+        "reason": "EOS",
+        "ret": -0.0029171221281740767
+      }
+    ]
+  },
+  "2025H2": {
+    "total_return": 0.47627546006359456,
+    "total_return_4dp": 0.4763,
+    "trades": 19,
+    "max_drawdown": -0.11409442745482345,
+    "details": [
+      {
+        "buy_i": 0,
+        "exit_i": 2,
+        "code": "300160.SZ",
+        "reason": "TP",
+        "ret": 0.22073505434782614
+      },
+      {
+        "buy_i": 2,
+        "exit_i": 6,
+        "code": "601138.SH",
+        "reason": "TP",
+        "ret": 0.15632046332046312
+      },
+      {
+        "buy_i": 0,
+        "exit_i": 16,
+        "code": "002540.SZ",
+        "reason": "MATURE",
+        "ret": 0.03583252991453012
+      },
+      {
+        "buy_i": 6,
+        "exit_i": 16,
+        "code": "600853.SH",
+        "reason": "TP",
+        "ret": 0.16467166666666655
+      },
+      {
+        "buy_i": 16,
+        "exit_i": 32,
+        "code": "000028.SZ",
+        "reason": "MATURE",
+        "ret": 0.008058003913894218
+      },
+      {
+        "buy_i": 16,
+        "exit_i": 32,
+        "code": "603162.SH",
+        "reason": "MATURE",
+        "ret": 0.03973739027283507
+      },
+      {
+        "buy_i": 33,
+        "exit_i": 49,
+        "code": "603662.SH",
+        "reason": "MATURE",
+        "ret": -0.02430852857951349
+      },
+      {
+        "buy_i": 33,
+        "exit_i": 49,
+        "code": "301588.SZ",
+        "reason": "MATURE",
+        "ret": 0.12268750778816173
+      },
+      {
+        "buy_i": 49,
+        "exit_i": 63,
+        "code": "300733.SZ",
+        "reason": "TRAIL",
+        "ret": -0.003761983556012427
+      },
+      {
+        "buy_i": 49,
+        "exit_i": 65,
+        "code": "002911.SZ",
+        "reason": "MATURE",
+        "ret": 0.12029332738626208
+      },
+      {
+        "buy_i": 63,
+        "exit_i": 68,
+        "code": "601138.SH",
+        "reason": "TRAIL",
+        "ret": -0.0609762528912875
+      },
+      {
+        "buy_i": 65,
+        "exit_i": 81,
+        "code": "600007.SH",
+        "reason": "MATURE",
+        "ret": -0.011016923454367
+      },
+      {
+        "buy_i": 68,
+        "exit_i": 84,
+        "code": "600917.SH",
+        "reason": "MATURE",
+        "ret": -0.011759899328859014
+      },
+      {
+        "buy_i": 81,
+        "exit_i": 97,
+        "code": "300138.SZ",
+        "reason": "MATURE",
+        "ret": -0.060696469708302114
+      },
+      {
+        "buy_i": 84,
+        "exit_i": 100,
+        "code": "300371.SZ",
+        "reason": "MATURE",
+        "ret": -0.028341211890243745
+      },
+      {
+        "buy_i": 97,
+        "exit_i": 110,
+        "code": "600183.SH",
+        "reason": "TP",
+        "ret": 0.1840052975408295
+      },
+      {
+        "buy_i": 100,
+        "exit_i": 116,
+        "code": "605266.SH",
+        "reason": "MATURE",
+        "ret": -0.046387324714072475
+      },
+      {
+        "buy_i": 110,
+        "exit_i": 126,
+        "code": "002818.SZ",
+        "reason": "EOS",
+        "ret": -0.01241552278820357
+      },
+      {
+        "buy_i": 116,
+        "exit_i": 126,
+        "code": "000937.SZ",
+        "reason": "EOS",
+        "ret": 0.017090188323917177
+      }
+    ]
+  },
+  "2026H1": {
+    "total_return": 0.648163252047051,
+    "total_return_4dp": 0.6482,
+    "trades": 17,
+    "max_drawdown": -0.12344284360011293,
+    "details": [
+      {
+        "buy_i": 0,
+        "exit_i": 16,
+        "code": "300514.SZ",
+        "reason": "MATURE",
+        "ret": 0.061005927568366536
+      },
+      {
+        "buy_i": 0,
+        "exit_i": 20,
+        "code": "301362.SZ",
+        "reason": "MATURE",
+        "ret": 0.27093618396226415
+      },
+      {
+        "buy_i": 16,
+        "exit_i": 32,
+        "code": "002327.SZ",
+        "reason": "MATURE",
+        "ret": 0.015829502196193168
+      },
+      {
+        "buy_i": 20,
+        "exit_i": 36,
+        "code": "603223.SH",
+        "reason": "MATURE",
+        "ret": 0.050241826530612155
+      },
+      {
+        "buy_i": 32,
+        "exit_i": 46,
+        "code": "001223.SZ",
+        "reason": "STOP",
+        "ret": -0.0930125494868036
+      },
+      {
+        "buy_i": 36,
+        "exit_i": 52,
+        "code": "605499.SH",
+        "reason": "MATURE",
+        "ret": -0.015086483843170906
+      },
+      {
+        "buy_i": 46,
+        "exit_i": 53,
+        "code": "300662.SZ",
+        "reason": "STOP",
+        "ret": -0.08095200638213007
+      },
+      {
+        "buy_i": 53,
+        "exit_i": 69,
+        "code": "300694.SZ",
+        "reason": "MATURE",
+        "ret": 0.1471196338273757
+      },
+      {
+        "buy_i": 53,
+        "exit_i": 69,
+        "code": "002282.SZ",
+        "reason": "MATURE",
+        "ret": 0.015752798833819304
+      },
+      {
+        "buy_i": 69,
+        "exit_i": 72,
+        "code": "603060.SH",
+        "reason": "TP",
+        "ret": 0.1649466776859505
+      },
+      {
+        "buy_i": 72,
+        "exit_i": 79,
+        "code": "300488.SZ",
+        "reason": "TP",
+        "ret": 0.2539622065404472
+      },
+      {
+        "buy_i": 69,
+        "exit_i": 85,
+        "code": "002303.SZ",
+        "reason": "MATURE",
+        "ret": 0.033523764705882364
+      },
+      {
+        "buy_i": 79,
+        "exit_i": 95,
+        "code": "003013.SZ",
+        "reason": "MATURE",
+        "ret": 0.054430317231434655
+      },
+      {
+        "buy_i": 85,
+        "exit_i": 99,
+        "code": "601666.SH",
+        "reason": "TP",
+        "ret": 0.22396726063829786
+      },
+      {
+        "buy_i": 99,
+        "exit_i": 110,
+        "code": "001228.SZ",
+        "reason": "TRAIL",
+        "ret": -0.011519349962207048
+      },
+      {
+        "buy_i": 99,
+        "exit_i": 115,
+        "code": "002393.SZ",
+        "reason": "MATURE",
+        "ret": 0.012252097902097914
+      },
+      {
+        "buy_i": 115,
+        "exit_i": 116,
+        "code": "603889.SH",
+        "reason": "EOS",
+        "ret": -0.0017099999999999893
+      }
+    ]
+  },
+  "2026Q3+": {
+    "total_return": 0.2385185729796908,
+    "total_return_4dp": 0.2385,
+    "trades": 5,
+    "max_drawdown": -0.1094742223955989,
+    "details": [
+      {
+        "buy_i": 0,
+        "exit_i": 6,
+        "code": "001230.SZ",
+        "reason": "TP",
+        "ret": 0.16191278698979605
+      },
+      {
+        "buy_i": 7,
+        "exit_i": 15,
+        "code": "001367.SZ",
+        "reason": "STOP",
+        "ret": -0.07388833067517286
+      },
+      {
+        "buy_i": 0,
+        "exit_i": 16,
+        "code": "605266.SH",
+        "reason": "MATURE",
+        "ret": 0.01799309210526312
+      },
+      {
+        "buy_i": 15,
+        "exit_i": 25,
+        "code": "600768.SH",
+        "reason": "TP",
+        "ret": 0.16386398867313923
+      },
+      {
+        "buy_i": 16,
+        "exit_i": 26,
+        "code": "001378.SZ",
+        "reason": "TP",
+        "ret": 0.21514930461538473
+      }
+    ]
+  }
+}

@@ -140,6 +140,11 @@ _g_diag_printed = False
 _g_passive = False         # IO 预检失败后转被动（T-20261015-004，防沙箱下活跃实例盲跑）
 _g_whitelist = set()       # 自闭环白名单（G2_CODES 归一化，init 填充；空=被动）
 _g_peak_snap = {}          # L3 追盈峰值快照（PEAK_SNAPSHOT 归一化）
+_g_peak_buy_dates = {}     # 快照 buy_date {code: YYYYMMDD}（2026-12-15 起 hub /peak 恢复源，buy_date 匹配防隔代峰值）
+_g_peak_loaded = False     # 峰值快照是否已从 hub 恢复（重启后 False，闸前节流重试）
+_g_peak_load_ts = 0.0      # 上次恢复尝试时刻（节流重试，防 hub 未就绪时每轮刷一次）
+_g_peak_load_err = ""      # 上次恢复失败原因（变化才打日志）
+_g_peak_save_ts = 0.0      # 上次峰值上报时刻
 _g_last_heart_ts = 0.0      # print 心跳节流（60秒，tick 级 handlebar 全量打印会刷爆日志）
 _g_report_pending = []      # 成交回报队列（POST hub /report/g2sbx，失败下轮重试）
 _g_risk_attempts = {}       # 当日风控尝试计数 {code|rule: n}，防柜台持续拒绝时无限重打（W30）
@@ -205,6 +210,14 @@ SIGNAL_HS300_SYMS = ("000300.SH", "399300.SZ")   # 沪深300（QMT 内部行情�
 SIGNAL_REPORT_URL = "http://127.0.0.1:58610/report/g2sbx"
 SIGNAL_REPORT_TIMEOUT = 3.0
 SIGNAL_REPORT_MAX_PENDING = 200
+
+# 追盈峰值跨日持久化（2026-12-15 / T-20261215-00X）：峰值快照落 hub /peak/g2sbx。
+# 客户端每日重启后从 hub 恢复「持仓期累计峰值」（buy_date 匹配才恢复，防隔代峰值）；
+# hub 晚于客户端启动/网络抖动时降级重试，不阻塞、不转被动（本次修复目标）。
+SIGNAL_PEAK_URL = "http://127.0.0.1:58610/peak/g2sbx"
+SIGNAL_PEAK_TIMEOUT = 3.0
+PEAK_LOAD_RETRY_SEC = 60.0   # 峰值恢复失败重试节流（hub 晚启动/网络抖动，不阻塞不转被动）
+PEAK_SAVE_SEC = 60.0         # 峰值上报节流（只升不降，慢半分钟上报不丢高点）
 
 # 信号版全局状态
 _g_snap = None             # 解压后的快照字典（init 构建一次）
@@ -999,6 +1012,191 @@ def _retry_reports():
         return
     _g_report_pending[:] = []
     print("[P16G2I][REPORT-RETRY-OK] pending 清空")
+
+
+def _peak_http_get(url, account_id, date):
+    """GET /peak/g2sbx?account_id=..&date=..。返回 (body, err) 二元组（失败时 body 为 None）。
+
+    2026-12-16 合并改名：本地 W30 版已有 `_peak_get(date)`（解析 asof 后返回 {code: peak}），
+    两者语义不同不能同名——保留本地名给 `_peak_fetch`，本函数只服务 origin 的 buy_date 恢复链。
+    """
+    try:
+        import json as _json
+        try:
+            from urllib.request import urlopen
+        except ImportError:                       # py2 兜底（与 _post_fills 同款）
+            from urllib2 import urlopen
+        u = "%s?account_id=%s&date=%s" % (url, account_id, date)
+        resp = urlopen(u, timeout=SIGNAL_PEAK_TIMEOUT)
+        body = resp.read()
+        code = getattr(resp, "getcode", lambda: 200)()
+        resp.close()
+        if code != 200:
+            return None, "http_%s" % code
+        env = _json.loads(body.decode("utf-8"))
+        if not isinstance(env, dict):
+            return None, "not_object"
+        return env, None
+    except Exception as e:
+        return None, "peak_get_error:%s" % str(e)[:120]
+
+
+def _peak_fetch_snap(date):
+    """先 GET date=<today>（同日可能已上报），no_data 回退 date=latest。
+    返回 (snap, err) 二元组（失败时 snap 为 None）。err=="no_data" = hub 在线但确实无历史（首次建仓），
+    与 hub 未就绪（网络错误）区分：前者置 loaded，后者下轮节流重试。"""
+    for d in (date, "latest"):
+        env, err = _peak_http_get(SIGNAL_PEAK_URL, ACCOUNT_ID, d)
+        if err:
+            return None, err
+        if env.get("ok"):
+            return env, None
+        reason = str(env.get("reason") or "")
+        if reason == "no_data":
+            continue
+        if reason.startswith("bad"):
+            return None, "bad_request:%s" % reason
+        return None, "unknown_response:%s" % reason
+    return None, "no_data"
+
+
+def _peak_load_once(date):
+    """追盈峰值跨日恢复（T-20261215-00X）：GET hub /peak/g2sbx 灌 _g_peak_snap。
+    hub 未就绪/网络抖动时降级重试，不阻塞、不转被动（handlebar 每轮节流再试）。
+
+    恢复语义（与执行壳 _peak_load_once 对齐）：
+      * 快照 buy_date == 当前 _g_hold_dates[code] 才回填该 code 峰值（防隔代峰值）；
+      * 快照里的 code 不在账本/已卖出：峰值保留在 _g_peak_snap，POS-NEW 时按
+        buy_date 匹配决定是否启用（换仓重建/重新买入 = 新 buy_date = 峰值归零重锚）；
+      * no_data = 首次建仓/无历史：置 loaded，从当日起锚。
+    """
+    global _g_peak_loaded, _g_peak_load_ts, _g_peak_load_err, _g_peak_snap, _g_peak_buy_dates
+    if _g_peak_loaded:
+        return
+    now = time.time()
+    if now - _g_peak_load_ts < PEAK_LOAD_RETRY_SEC:
+        return
+    _g_peak_load_ts = now
+    snap, err = _peak_fetch_snap(date)
+    if snap is None:
+        if err == "no_data":
+            _g_peak_loaded = True
+            if err != _g_peak_load_err:
+                _g_peak_load_err = err
+                print("[P16G2I][PEAK-LOAD] no_data（无历史快照，峰值从当日起锚）")
+            return
+        if err != _g_peak_load_err:
+            _g_peak_load_err = err
+            print("[P16G2I][PEAK-LOAD-FAIL] %s（hub 未就绪/网络抖动，本轮不阻塞，下轮重试）" % err)
+        return
+    _g_peak_load_err = ""
+    peaks = snap.get("peaks") or {}
+    bds = snap.get("buy_dates") or {}
+    n = 0
+    for sc, item in peaks.items():
+        qc = _to_qmt_code_any(sc)
+        if not qc:
+            continue
+        try:
+            pv = float((item or {}).get("peak") or 0.0)
+        except Exception:
+            continue
+        if pv <= 0:
+            continue
+        old_snap = float(_g_peak_snap.get(qc) or 0.0)
+        _g_peak_snap[qc] = max(old_snap, pv)
+        _bd = str(bds.get(sc) or bds.get(qc) or "")
+        if _bd:
+            _g_peak_buy_dates[qc] = _bd
+        cur_bd = str(_g_hold_dates.get(qc) or "")
+        if cur_bd and _bd and cur_bd == _bd:
+            if qc in _g_positions and pv > float(_g_positions[qc].get("peak", 0.0) or 0.0):
+                _g_positions[qc]["peak"] = pv
+            n += 1
+    _g_peak_loaded = True
+    print("[P16G2I][PEAK-LOAD] date=%s snapshot=%d matched=%d（buy_date 匹配恢复）" % (
+        snap.get("date"), len(peaks), n))
+
+
+def _peak_restore_for(code, base_peak=0.0):
+    """返回当前持仓期可用的恢复峰值；buy_date 不匹配时只保留 base_peak。"""
+    base = float(base_peak or 0.0)
+    cur_bd = str(_g_hold_dates.get(code) or "")
+    snap_bd = str(_g_peak_buy_dates.get(code) or "")
+    if not (cur_bd and snap_bd and cur_bd == snap_bd):
+        return base
+    try:
+        return max(base, float(_g_peak_snap.get(code, 0) or 0))
+    except Exception:
+        return base
+
+
+def _peak_strategy():
+    """按 SIGNAL_PEAK_URL 路由段推导策略名（g2sbx -> Project_16_g2sbx，仅快照元数据）。"""
+    try:
+        r = SIGNAL_PEAK_URL.rstrip("/").rsplit("/", 1)[-1]
+    except Exception:
+        r = ""
+    return ("Project_16_%s" % r) if r else "Project_16_g2sbx"
+
+
+def _peak_http_post(url, account_id, strategy, date, peaks, buy_dates):
+    """POST /peak/g2sbx（hub 幂等合并，只升不降）。成功返回 None，失败返回错误串。
+
+    2026-12-16 合并改名：本地 W30 版 `_peak_post(date, peaks)` 返回 bool 并带同日告警去重，
+    两者返回契约不同不能同名——本函数只服务 origin 的节流上报链。
+    """
+    try:
+        import json as _json
+        try:
+            from urllib.request import Request, urlopen
+        except ImportError:                       # py2 兜底（与 _post_fills 同款）
+            from urllib2 import Request, urlopen
+        payload = _json.dumps({
+            "account_id": account_id,
+            "strategy": strategy,
+            "date": date,
+            "peaks": peaks,
+            "buy_dates": buy_dates,
+        }).encode("utf-8")
+        req = Request(url, data=payload, headers={"Content-Type": "application/json"})
+        resp = urlopen(req, timeout=SIGNAL_PEAK_TIMEOUT)
+        resp.read()
+        resp.close()
+        return None
+    except Exception as e:
+        return str(e)[:120]
+
+
+def _peak_save_once(date):
+    """风控评估后节流上报峰值（只升不降，hub 幂等合并；失败静默留痕下轮再报）。
+
+    峰值取 _g_positions 各持仓当前 peak（当日 tick high/last 已并入），
+    buy_dates 取 _g_hold_dates —— 恢复侧据此做「换仓重建/重新买入 => 峰值归零」。
+    """
+    global _g_peak_save_ts
+    peaks = {}
+    bds = {}
+    for code, info in _g_positions.items():
+        try:
+            pv = float(info.get("peak", 0.0) or 0.0)
+        except Exception:
+            continue
+        if pv <= 0:
+            continue
+        peaks[code] = pv
+        bd = str(_g_hold_dates.get(code) or "")
+        if bd:
+            bds[code] = bd
+    if not peaks:
+        return
+    now = time.time()
+    if now - _g_peak_save_ts < PEAK_SAVE_SEC:
+        return
+    _g_peak_save_ts = now
+    err = _peak_http_post(SIGNAL_PEAK_URL, ACCOUNT_ID, _peak_strategy(), date, peaks, bds)
+    if err:
+        print("[P16G2I][PEAK-SAVE-FAIL] %s（只升不降，下轮再报不丢高点）" % err)
 
 
 def _write_fill(C, date, sid, info, code, action, vol, status, sysid, reason,
@@ -1907,10 +2105,10 @@ def _check_risk_signals(C, date):
                     _g_positions[code]["cost"] = info["cost"]
             else:
                 # 白名单内新持仓（外部换仓买入等）：入账；峰值=快照或成本底，运行中 tick high 重锚
-                snap_peak = float(_g_peak_snap.get(code, 0) or 0)
+                # ★ 2026-12-15（T-20261215-00X）：快照 buy_date 必须匹配当前持仓期才启用
+                #   （换仓重建/重新买入 = 新 buy_date，旧持仓期高点不污染新持仓期，防隔代峰值）。
                 peak0 = info["cost"] if info["cost"] > 0 else 0.0
-                if snap_peak > peak0:
-                    peak0 = snap_peak
+                peak0 = _peak_restore_for(code, peak0)
                 _g_positions[code] = {"cost": info["cost"], "vol": info["vol"],
                                       "can_use": info["can_use"], "peak": peak0}
                 print("[P16G2I][POS-NEW] %s 入账 cost=%.4f vol=%d can_use=%d peak=%.4f（白名单内新持仓）" % (
@@ -2377,42 +2575,54 @@ def _rebuild_state(C):
               "（白名单内持仓出现即自动纳管）" % len(_g_whitelist))
     else:
         print("[P16G2I][INIT] 白名单∩position 纳管 %d/%d 只" % (managed, len(_g_whitelist)))
-    # 3) 追盈峰值：优先 hub 当日跨日峰值（W30），失败回退静态 PEAK_SNAPSHOT。
+    # 3) 追盈峰值跨日恢复（2026-12-16 合并两版实现）：
+    #    a. 权威路径 = hub /peak/g2sbx 按 buy_date 匹配恢复 + 失败节流重试（origin 8f1476d）；
+    #    b. hub 不可达时回退本地 asof 复核快照（当日→上一交易日）+ 静态 PEAK_SNAPSHOT（本地 W30）。
+    #    buy_date 匹配才是「隔代峰值」的判据；asof 只作为无 buy_date 时的兜底新鲜度代理。
     #    T-20260928-002：峰值只用于追盈 trailing，绝不用于止损跨日追认。
-    _hub_peaks = _peak_fetch(_g_today)
-    if _hub_peaks:
-        _n_peak = 0
-        for qc, pv in _hub_peaks.items():
-            if qc in _g_positions and pv > float(_g_positions[qc].get("peak", 0.0) or 0.0):
-                _g_positions[qc]["peak"] = pv
-            if pv > float(_g_peak_snap.get(qc, 0) or 0):
-                _g_peak_snap[qc] = pv
-            _n_peak += 1
-        print("[P16G2I][INIT] PEAK 跨日恢复 %d 只（只升不降，仅追盈 trailing）" % _n_peak)
-    else:
-        _pk_stale = False
-        try:
-            if PEAK_SNAPSHOT_DATE:
-                _snap_dt = datetime.strptime(str(PEAK_SNAPSHOT_DATE), "%Y%m%d")
-                _age_h = (datetime.now() - _snap_dt).total_seconds() / 3600.0
-                if _age_h > PEAK_STALE_HOURS:
-                    _pk_stale = True
-                    print("[P16G2I][INIT] PEAK_SNAPSHOT STALE %.1fh ago (>%gh), skip restore "
-                          "to avoid retroactive trailing (T-20260928-002)" % (_age_h, PEAK_STALE_HOURS))
-        except Exception:
-            _pk_stale = True
-        if not _pk_stale:
-            for sc, sp in PEAK_SNAPSHOT.items():
-                qc = _to_qmt_code_any(sc)
-                if not qc:
-                    continue
-                try:
-                    pv = float(sp or 0.0)
-                except Exception:
-                    continue
-                _g_peak_snap[qc] = pv
+    try:
+        _peak_load_once(_g_today)
+    except Exception as _e:
+        print("[P16G2I][PEAK-LOAD-EXC] init 峰值恢复异常（不转被动，handlebar 重试）: %s" % (_e,))
+    if not _g_peak_loaded:
+        _hub_peaks = _peak_fetch(_g_today)
+        if _hub_peaks:
+            _n_peak = 0
+            for qc, pv in _hub_peaks.items():
+                if pv > float(_g_peak_snap.get(qc, 0) or 0):
+                    _g_peak_snap[qc] = pv
+                _cur_bd = str(_g_hold_dates.get(qc) or "")
+                _snap_bd = str(_g_peak_buy_dates.get(qc) or "")
+                if _snap_bd and _cur_bd and _snap_bd != _cur_bd:
+                    continue   # 隔代峰值：只留在池里，不动当前持仓期锚点
                 if qc in _g_positions and pv > float(_g_positions[qc].get("peak", 0.0) or 0.0):
                     _g_positions[qc]["peak"] = pv
+                _n_peak += 1
+            print("[P16G2I][INIT] PEAK 跨日恢复 %d 只（asof 已复核，只升不降，仅追盈 trailing）" % _n_peak)
+        else:
+            _pk_stale = False
+            try:
+                if PEAK_SNAPSHOT_DATE:
+                    _snap_dt = datetime.strptime(str(PEAK_SNAPSHOT_DATE), "%Y%m%d")
+                    _age_h = (datetime.now() - _snap_dt).total_seconds() / 3600.0
+                    if _age_h > PEAK_STALE_HOURS:
+                        _pk_stale = True
+                        print("[P16G2I][INIT] PEAK_SNAPSHOT STALE %.1fh ago (>%gh), skip restore "
+                              "to avoid retroactive trailing (T-20260928-002)" % (_age_h, PEAK_STALE_HOURS))
+            except Exception:
+                _pk_stale = True
+            if not _pk_stale:
+                for sc, sp in PEAK_SNAPSHOT.items():
+                    qc = _to_qmt_code_any(sc)
+                    if not qc:
+                        continue
+                    try:
+                        pv = float(sp or 0.0)
+                    except Exception:
+                        continue
+                    _g_peak_snap[qc] = pv
+                    if qc in _g_positions and pv > float(_g_positions[qc].get("peak", 0.0) or 0.0):
+                        _g_positions[qc]["peak"] = pv
     # 4) 当日 order 反查 remark=ALL_REMARKS → 仅已成/部成重建 risk_sold；全部委托计入尝试数
     orders = f_get(ACCOUNT_ID, "stock", "order")
     risk_orders = 0
@@ -3168,6 +3378,14 @@ def handlebar(C):
     hour_min = qtime[:5]
     in_session = ("09:30" <= hour_min <= "11:30") or ("13:00" <= hour_min <= "15:00")
 
+    # ★ 2026-12-15（T-20261215-00X）：追盈峰值跨日恢复（hub 启动竞态修复）。
+    #   放在非交易时段早退**之前**：hub 晚于客户端启动/网络抖动时节流重试，
+    #   不阻塞、不转被动；恢复前峰值从当日 high/last 重锚（安全降级）。
+    try:
+        _peak_load_once(today)
+    except Exception:
+        print("[P16G2I][HANDLEBAR-ERR-PEAK-LOAD] %s" % traceback.format_exc())
+
     if not in_session:
         # 2026-09-01 教训：此分支必须 try/except 兜底——心跳写失败若不捕获会崩溃整个策略
         try:
@@ -3208,7 +3426,14 @@ def handlebar(C):
     except Exception:
         print("[P16G2I][HANDLEBAR-ERR-RISK] %s" % traceback.format_exc())
 
-    # 2.5) 收盘峰值上报（W30 跨日化）：14:57 后一次性 POST，当日去重；exit 兜底。
+    # 2.5) 追盈峰值上报（两版合并）：
+    #    a. 盘中节流增量上报（origin 8f1476d，PEAK_SAVE_SEC=60s）——崩溃/重启也不丢盘中高点；
+    #    b. 14:57 后收盘定版上报（本地 W30，同日去重 + 失败入 pending 做 T+1 补报）。
+    #    两者都走 hub 幂等合并（只升不降），重复上报不会改写峰值。
+    try:
+        _peak_save_once(_g_today)
+    except Exception:
+        print("[P16G2I][HANDLEBAR-ERR-PEAK-SAVE] %s" % traceback.format_exc())
     if hour_min >= PEAK_POST_HM:
         try:
             _peak_report(_g_today)
