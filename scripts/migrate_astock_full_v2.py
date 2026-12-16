@@ -69,6 +69,11 @@ INCR_ROOT = os.path.join(D_BASE, '_incremental')
 TXN_LOG = os.path.join(D_BASE, '_migration_txn_v2.json')
 REPORT_JSON = os.path.join(D_BASE, '_migration_plan_v2.json')
 
+# 备份轮转（2026-12-02）：每个数据集保留最近 N 份时间戳备份，防止同一份数据
+# 一路累积（此前 finance/board/basic/lhb 等目录的 .bak 堆到 5-7 版 / 13.7 GB）。
+# 与 scripts/refresh_daily_tushare.py 的 BAK_KEEP=3 同口径。
+BAK_KEEP_MIGRATE = 3
+
 PIT_FIELDS = ('ann_date', 'f_ann_date')
 
 # FULL KEY：物理去重口径（两文件是否存在完全相同的一条物理记录）
@@ -688,6 +693,37 @@ def make_backup(d_path, bak_path, run_tag):
                 src_sha256=src_sha)
 
 
+def rotate_baks(d_path, bak_path, keep=BAK_KEEP_MIGRATE):
+    """备份轮转（2026-12-02 P0）：每个数据集只保留最近 keep 份时间戳备份。
+
+    背景：make_backup 每次写盘都新建一份 `<file>.bak_<tag>`，但没有任何清理，
+    finance/board/basic/lhb 等目录的同一份数据一路累积到 5-7 版（合计 13.7 GB）。
+    与 refresh_daily_tushare.py 的 BAK_KEEP=3 同一套口径。
+
+    只删「本数据集自己命名的时间戳备份」，命名锚点（bak_online / bad_div /
+    bak_isst_* 等**非本脚本生成**的）一律不碰，与 daily 目录的口径保持一致。
+    清理失败只告警，绝不影响主流程。
+    """
+    import re
+    d = os.path.dirname(d_path)
+    base = os.path.basename(d_path)
+    kept = os.path.basename(bak_path)
+    # 只匹配本脚本生成的格式：<base>.bak_<tag>，tag 为任意非 '.' 字符序列
+    pat = re.compile("^" + re.escape(base) + r"\.bak_.+$")
+    try:
+        stamps = []
+        for n in os.listdir(d):
+            m = pat.match(n)
+            if m and n != kept:
+                stamps.append(n)
+        olds = stamps[:max(0, len(stamps) - max(0, keep - 1))]
+        for n in olds:
+            os.remove(os.path.join(d, n))
+            print("[MIG] 备份轮转: 删除 %s（保留最近 %d 份时间戳备份）" % (n, keep))
+    except Exception as e:
+        print("[MIG] WARN 备份轮转失败（不影响迁移）: %r" % (e,))
+
+
 def stage_and_replace(df, d_path, bak_path, run_tag, verify, txn_entry, txn):
     """staging -> 备份(SHA 校验) -> 登记事务 -> os.replace -> 写后复核。
 
@@ -717,6 +753,8 @@ def stage_and_replace(df, d_path, bak_path, run_tag, verify, txn_entry, txn):
     os.replace(staging, d_path)
 
     info = verify(d_path)
+    # ★ 写后复核通过才轮转旧备份：复核没过就保留全部历史，回滚时老备份一个不少。
+    rotate_baks(d_path, bak_path, keep=BAK_KEEP_MIGRATE)
     txn_entry['phase'] = 'VERIFIED'
     return info, bak
 
