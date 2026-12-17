@@ -105,6 +105,7 @@ _g = {
     "placed_sids": set(),
     "fills_seen": set(),
     "fill_no_remark_warned": False,
+    "fill_tradeid_warned": False,
     "legs_side": {},
     "n_legs": 0,
     "pos_ts": 0.0,        # 上次持仓自报时刻
@@ -525,8 +526,37 @@ def _obj_trade_time(o):
     return trade_date, trade_time
 
 
+def _norm_trade_id(v):
+    """把各版本 deal 的成交号归一成非空字符串；缺失/空白返回空串。"""
+    if v is None or v is False:
+        return ""
+    try:
+        if isinstance(v, float) and v.is_integer():
+            v = int(v)
+    except Exception:
+        pass
+    return str(v).strip()
+
+
+def _obj_trade_id(o):
+    """读取成交级唯一号（2026-12-17 主号宿主只读探针实测字段 m_strTradeID）。"""
+    try:
+        return _norm_trade_id(getattr(o, "m_strTradeID", ""))
+    except Exception:
+        return ""
+
+
+def _make_trade_fill_id(code, trade_day, trade_id):
+    """以成交级唯一号生成稳定 fill_id：账号 + 代码 + 成交日 + 成交号。"""
+    payload = repr((
+        "p16.fill.v3", str(ACCOUNT_ID), str(code),
+        str(trade_day), str(trade_id),
+    ))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def _make_fill_id(code, vol, px, remark, raw_side, trade_day, trade_time, ordinal):
-    """由累计成交快照生成稳定成交号；同键第 N 笔用序号区分。"""
+    """无成交号时的确定性回退：由累计成交快照同签名序号生成 fill_id。"""
     payload = repr((
         "p16.fill.v2", str(ACCOUNT_ID), str(code), int(vol),
         "%.6f" % float(px), str(remark), str(raw_side),
@@ -538,28 +568,39 @@ def _make_fill_id(code, vol, px, remark, raw_side, trade_day, trade_time, ordina
 def _deal_identities(deals, trade_day=""):
     """给每条 deal 绑定稳定 fill_id；兼容旧测试直接注入的五元组。
 
-    未确认各客户端都有可靠成交号，故用快照内同签名序号兜底；优先用 deal 自带成交日，
-    缺失时才用当前交易日，保证跨日重启不复用前一日成交号。同签名新增一笔只会新增
-    N+1 号，完整快照重扫保持原号。
+    2026-12-17 主号宿主只读探针实测 CDealDetail.m_strTradeID 是成交级唯一号
+    （50023584/50023585 与 client deal push biz 一一对应，两轮查询稳定）。
+    有 m_strTradeID 时以 (账号, code, 成交日, 成交号) 生成 v3 主键，成交日入场
+    防跨日复用同一成交号；成交号缺失/空白时才退回 v2 同签名序号兜底并告警一次。
     """
     counts = {}
     out = []
+    warned = bool(_g.get("fill_tradeid_warned"))
     for d in deals:
         code, vol, px, remark, raw_side = d[:5]
         trade_date = d[5] if len(d) > 5 else ""
         trade_time = d[6] if len(d) > 6 else ""
+        trade_id = _norm_trade_id(d[7]) if len(d) > 7 else ""
         effective_day = str(trade_date or trade_day or "")
-        base = (code, int(vol), "%.6f" % float(px), remark,
-                raw_side, effective_day, trade_time)
-        ordinal = counts.get(base, 0) + 1
-        counts[base] = ordinal
-        fid = _make_fill_id(code, vol, px, remark, raw_side,
-                            effective_day, trade_time, ordinal)
+        if trade_id:
+            fid = _make_trade_fill_id(code, effective_day, trade_id)
+        else:
+            base = (code, int(vol), "%.6f" % float(px), remark,
+                    raw_side, effective_day, trade_time)
+            ordinal = counts.get(base, 0) + 1
+            counts[base] = ordinal
+            fid = _make_fill_id(code, vol, px, remark, raw_side,
+                                effective_day, trade_time, ordinal)
+            if not warned:
+                warned = True
+                _g["fill_tradeid_warned"] = True
+                _log("WARN deal 缺 m_strTradeID，fill_id 降级为同签名序号兜底"
+                     "（同签名跨快照顺序变化时可能错位）")
         out.append((d, fid))
     return out
 
 def _extract_deals(objs):
-    """把 deal 对象转成 [(code, vol, price, remark, side, date, time)]。
+    """把 deal 对象转成 [(code, vol, price, remark, side, date, time, trade_id)]。
 
     remark 是判断「这笔成交属于哪个策略」的唯一依据：G2 与 V1.3 同账号 67014907、
     各自 capital_base 独立，只能靠 remark 里的 signal_id 前缀区分。
@@ -582,7 +623,7 @@ def _extract_deals(objs):
                     continue
             trade_date, trade_time = _obj_trade_time(o)
             out.append((code, vol, px, _obj_remark(o), _obj_side(o),
-                        trade_date, trade_time))
+                        trade_date, trade_time, _obj_trade_id(o)))
         except Exception:
             continue
     return out

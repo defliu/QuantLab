@@ -2,6 +2,7 @@
 """qmt_signal_hub 成交号去重与历史无号行认领回归。"""
 import csv
 import datetime
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -18,6 +19,14 @@ spec.loader.exec_module(HUB)
 FID_A = "a" * 64
 FID_B = "b" * 64
 TODAY = datetime.datetime.now().strftime("%Y-%m-%d")
+
+
+def _v3_fill_id(code, trade_day, trade_id, account_id="67014907"):
+    payload = repr((
+        "p16.fill.v3", str(account_id), str(code),
+        str(trade_day), str(trade_id),
+    ))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _fill(fill_id=None, code="605155.SH", side="BUY", vol=400, price=11.02):
@@ -205,3 +214,26 @@ def test_malformed_fill_id_aborts_before_any_write(tmp_path):
     assert HUB.append_ledger(
         str(ledger), "g2", "67014907", [_fill("not-a-fill-id")], "sid-1") == -1
     assert not ledger.exists()
+
+
+def test_v3_trade_id_fill_ids_share_signature_and_both_append(tmp_path):
+    ledger = tmp_path / "g2_trade_log.csv"
+    id_a = _v3_fill_id("605155.SH", "20261217", "50023584")
+    id_b = _v3_fill_id("605155.SH", "20261217", "50023585")
+    assert id_a != id_b
+    assert len(id_a) == 64
+    fills = [
+        _fill(id_a, vol=400, price=11.02),
+        _fill(id_b, vol=400, price=11.02),
+    ]
+
+    assert HUB.append_ledger(
+        str(ledger), "g2", "67014907", fills, "sid-1") == 2
+    rows = _rows(ledger)
+    assert [row["order_id"] for row in rows] == [
+        "fid=" + id_a, "fid=" + id_b]
+
+    before = ledger.read_bytes()
+    assert HUB.append_ledger(
+        str(ledger), "g2", "67014907", fills, "sid-1") == 0
+    assert ledger.read_bytes() == before

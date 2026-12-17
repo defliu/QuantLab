@@ -223,6 +223,7 @@ def append_ledger(ledger_path, style, account_id, fills, sid, reason="exec_shell
       * 一批要么全写要么全不写；任何失败删 tmp、原文件字节零变更、返回 -1（ABORT）。
       * 历史行**字节级保留**（含 BOM / CRLF），不重新格式化，避免污染旧链 FIFO 解析。
       * 新回报按显式 fid=<sha256> 去重，允许同价同量的多笔真实成交各落一行。
+        执行壳自 2026-12-17 起以 m_strTradeID 生成 v3 主键（仍是 64 位 sha256）。
       * 无 fid 的旧客户端仍按 (日期, code, side, vol, price) 去重。
       * 历史无 fid 行只通过旁路认领表与新 fid 一对一认领，绝不改写历史行。
         remark 归属仍由执行壳负责（hub 不复验）。
