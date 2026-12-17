@@ -130,6 +130,89 @@ def _sha8(text):
 _LEDGER_LOCK = threading.Lock()
 
 
+_FILL_ID_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _ledger_signature(rec):
+    return (str(rec.get("time", ""))[:10], str(rec.get("code", "")),
+            str(rec.get("side", "")), str(rec.get("vol", "")),
+            str(rec.get("price", "")))
+
+
+def _order_id_fill_id(order_id):
+    """只认显式 fid=<sha256>；历史数字/来源串永远不当成交号。"""
+    has_fid = False
+    for part in str(order_id or "").split("|"):
+        if not part.strip().startswith("fid="):
+            continue
+        has_fid = True
+        fid = part.strip()[4:].strip().lower()
+        if _FILL_ID_RE.match(fid):
+            return fid
+    if has_fid:
+        raise ValueError("malformed fid")
+    return ""
+
+
+def _fill_claims_path(ledger_path):
+    return ledger_path + ".fill_ids.json"
+
+
+def _load_fill_claims(path, legacy_counts, existing_ids):
+    """读取历史无 fid 行的一次性认领表；损坏或越界一律拒绝记账。"""
+    if not os.path.exists(path):
+        return {}
+    with open(path, "rb") as f:
+        doc = json.loads(f.read().decode("utf-8"))
+    if doc.get("version") != 1 or not isinstance(doc.get("claims"), list):
+        raise ValueError("bad claims schema")
+    claims = {}
+    all_ids = set()
+    for item in doc.get("claims"):
+        key_raw = item.get("key") if isinstance(item, dict) else None
+        ids_raw = item.get("fill_ids") if isinstance(item, dict) else None
+        if not isinstance(key_raw, list) or len(key_raw) != 5 or not isinstance(ids_raw, list):
+            raise ValueError("bad claim item")
+        key = tuple(str(v) for v in key_raw)
+        if key in claims:
+            raise ValueError("duplicate claim key")
+        ids = []
+        for raw in ids_raw:
+            fid = str(raw or "").lower()
+            if not _FILL_ID_RE.match(fid) or fid in all_ids or fid in existing_ids:
+                raise ValueError("bad or duplicate claimed fid")
+            all_ids.add(fid)
+            ids.append(fid)
+        if len(ids) > legacy_counts.get(key, 0):
+            raise ValueError("claim exceeds legacy rows")
+        claims[key] = ids
+    return claims
+
+
+def _save_fill_claims(path, claims):
+    items = []
+    for key in sorted(claims):
+        ids = sorted(claims[key])
+        if ids:
+            items.append({"key": list(key), "fill_ids": ids})
+    payload = json.dumps({"version": 1, "claims": items},
+                         ensure_ascii=False, sort_keys=True).encode("utf-8")
+    tmp = path + ".tmp_hub_ids"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(payload)
+        os.replace(tmp, path)
+        return True
+    except Exception as e:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+        log("成交号认领表原子写失败 %r -> ABORT" % (e,))
+        return False
+
+
 def append_ledger(ledger_path, style, account_id, fills, sid, reason="exec_shell"):
     """原子追加成交到账本（2026-11-05 改造）。
 
@@ -139,8 +222,11 @@ def append_ledger(ledger_path, style, account_id, fills, sid, reason="exec_shell
     新实现：读全量原始字节 → 内存拼新行 → tmp → os.replace。
       * 一批要么全写要么全不写；任何失败删 tmp、原文件字节零变更、返回 -1（ABORT）。
       * 历史行**字节级保留**（含 BOM / CRLF），不重新格式化，避免污染旧链 FIFO 解析。
-      * 去重键保持 (日期, code, side, vol, price) 不变；remark 归属由执行壳负责
-        （hub 不复验，见 build/strategy_p16_g2_exec.py:_log_new_fills），不得在此削弱。
+      * 新回报按显式 fid=<sha256> 去重，允许同价同量的多笔真实成交各落一行。
+        执行壳自 2026-12-17 起以 m_strTradeID 生成 v3 主键（仍是 64 位 sha256）。
+      * 无 fid 的旧客户端仍按 (日期, code, side, vol, price) 去重。
+      * 历史无 fid 行只通过旁路认领表与新 fid 一对一认领，绝不改写历史行。
+        remark 归属仍由执行壳负责（hub 不复验）。
 
     返回：>0 新写入行数 / 0 无新增（fills 空或全重复，正常）/ <0 ABORT。
     """
@@ -170,17 +256,39 @@ def append_ledger(ledger_path, style, account_id, fills, sid, reason="exec_shell
         log("[ABORT] 账本表头 %s 与预期 %s 不一致 → 不写任何字节" % (hdr, cols))
         return -1
 
-    existing = set()
+    existing_ids = set()
+    existing_sigs = set()
+    legacy_counts = {}
     for line in lines[1:]:
         if not line.strip():
             continue
         # 容忍历史行列数与表头不等（用 zip 能取到的字段建键，缺列不丢整行）
         rec = dict(zip(hdr, line.split(",")))
-        existing.add((rec.get("time", "")[:10], rec.get("code", ""),
-                      rec.get("side", ""), rec.get("vol", ""), rec.get("price", "")))
+        sig = _ledger_signature(rec)
+        existing_sigs.add(sig)
+        try:
+            fid = _order_id_fill_id(rec.get("order_id", ""))
+        except Exception as e:
+            log("账本成交号损坏 %r -> ABORT，不写任何字节" % (e,))
+            return -1
+        if fid:
+            existing_ids.add(fid)
+        else:
+            legacy_counts[sig] = legacy_counts.get(sig, 0) + 1
+
+    claims_path = _fill_claims_path(ledger_path)
+    try:
+        claims = _load_fill_claims(claims_path, legacy_counts, existing_ids)
+    except Exception as e:
+        log("成交号认领表校验失败 %r -> ABORT，不写任何字节" % (e,))
+        return -1
+    seen_ids = set(existing_ids)
+    for ids in claims.values():
+        seen_ids.update(ids)
 
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     new_lines = []
+    claims_changed = False
     for x in fills:
         try:
             code = str(x.get("code") or "")
@@ -192,9 +300,27 @@ def append_ledger(ledger_path, style, account_id, fills, sid, reason="exec_shell
         # price<=0 属历史缺口（AGENTS「如实留空、禁止猜测回填」），不得当成交记账
         if not code or vol <= 0 or px <= 0:
             continue
-        key = (now[:10], code, side, str(vol), str(px))
-        if key in existing:
-            continue
+        sig = (now[:10], code, side, str(vol), str(px))
+        fid = str(x.get("fill_id") or "").strip().lower()
+        if fid and not _FILL_ID_RE.match(fid):
+            log("成交号格式非法 code=%s fid=%r -> ABORT" % (code, fid))
+            return -1
+        if not fid:
+            # 旧客户端无 fid：完全保持原签名去重，不承诺找回其历史撞键成交。
+            if sig in existing_sigs:
+                continue
+        else:
+            if fid in seen_ids:
+                continue
+            claimed = claims.get(sig) or []
+            legacy_left = legacy_counts.get(sig, 0) - len(claimed)
+            if legacy_left > 0:
+                # 历史上无 fid 的同一笔：只认领一个槽位，不改写任何历史行。
+                claims.setdefault(sig, []).append(fid)
+                seen_ids.add(fid)
+                claims_changed = True
+                continue
+            seen_ids.add(fid)
         row = {
             "time": now, "account_id": str(account_id or ""), "code": code,
             "side": side, "vol": vol, "price": px, "order_id": "",
@@ -207,41 +333,53 @@ def append_ledger(ledger_path, style, account_id, fills, sid, reason="exec_shell
             #   固定 8 列 fixture、各 FIFO 解析器），新增 reason 列会破坏旧链。
             #   现链 hub 写的行 order_id 本就为空 ⇒ 复用该列承载来源戳，零结构变更：
             #   src=exec_shell（自动回写）/ src=backfill（人工补记）可区分。
-            row["order_id"] = "src=%s|sid=%s" % (str(reason or "exec_shell"), str(sid or "")[:16])
+            row["order_id"] = "src=%s|sid=%s" % (
+                str(reason or "exec_shell"), str(sid or "")[:16])
+            if fid:
+                row["order_id"] += "|fid=%s" % fid
+        elif fid:
+            row["order_id"] = "fid=%s" % fid
         new_lines.append(",".join(str(row.get(c, "")) for c in cols))
-        existing.add(key)
-    if not new_lines:
+        existing_sigs.add(sig)
+        if fid:
+            seen_ids.add(fid)
+    if not new_lines and not claims_changed:
         return 0
 
-    # 同日只留一份备份（存在则绝不覆盖）：后续多次 /report 也能回滚到当日首份原始档。
-    bak = "%s.bak_hub_%s" % (ledger_path, now[:10].replace("-", ""))
-    if raw and not os.path.exists(bak):
-        try:
-            shutil.copy2(ledger_path, bak)
-        except Exception as e:
-            log("账本备份失败 %r → ABORT，不在裸奔状态下重写账本" % (e,))
-            return -1
-
-    if not raw:
-        prefix = (",".join(cols) + nl).encode("utf-8")
-    elif raw.endswith(nl.encode("utf-8")):
-        prefix = raw
-    else:
-        prefix = raw + nl.encode("utf-8")
-    new_bytes = (nl.join(new_lines) + nl).encode("utf-8")
-    tmp = ledger_path + ".tmp_hub"
-    try:
-        with open(tmp, "wb") as f:
-            f.write(prefix + new_bytes)
-        os.replace(tmp, ledger_path)
-    except Exception as e:
-        try:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-        except Exception:
-            pass
-        log("账本原子写失败 %r → 原文件零变更（执行壳应重试）" % (e,))
+    # 历史槽位只对应账本里已经存在的行；先固化认领，再追加新行。这样认领写失败时
+    # 账本零变更；若后续账本写失败，已固化的认领仍有效，重试会幂等跳过旧槽位并补新行。
+    if claims_changed and not _save_fill_claims(claims_path, claims):
         return -1
+
+    # 同日只留一份备份（存在则绝不覆盖）：后续多次 /report 也能回滚到当日首份原始档。
+    if new_lines:
+        bak = "%s.bak_hub_%s" % (ledger_path, now[:10].replace("-", ""))
+        if raw and not os.path.exists(bak):
+            try:
+                shutil.copy2(ledger_path, bak)
+            except Exception as e:
+                log("账本备份失败 %r → ABORT，不在裸奔状态下重写账本" % (e,))
+                return -1
+        if not raw:
+            prefix = (",".join(cols) + nl).encode("utf-8")
+        elif raw.endswith(nl.encode("utf-8")):
+            prefix = raw
+        else:
+            prefix = raw + nl.encode("utf-8")
+        new_bytes = (nl.join(new_lines) + nl).encode("utf-8")
+        tmp = ledger_path + ".tmp_hub"
+        try:
+            with open(tmp, "wb") as f:
+                f.write(prefix + new_bytes)
+            os.replace(tmp, ledger_path)
+        except Exception as e:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except Exception:
+                pass
+            log("账本原子写失败 %r → 原文件零变更（执行壳应重试）" % (e,))
+            return -1
     return len(new_lines)
 
 

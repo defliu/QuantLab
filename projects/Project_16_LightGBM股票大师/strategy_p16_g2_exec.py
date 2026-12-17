@@ -30,6 +30,7 @@ r"""STRATEGY_P16_G2_EXEC —— 外部模型信号的 QMT 内执行壳（2026-10
 """
 BUILD_TAG = "00000000-000000"
 
+import hashlib
 import time
 
 SCHEMA = "p16.signal.v1"
@@ -107,6 +108,7 @@ _g = {
     "placed_sids": set(),
     "fills_seen": set(),
     "fill_no_remark_warned": False,
+    "fill_tradeid_warned": False,
     "legs_side": {},
     "n_legs": 0,
     "pos_ts": 0.0,        # 上次持仓自报时刻
@@ -485,8 +487,128 @@ def _obj_side(o):
     return ""
 
 
+def _norm_time_text(v):
+    """把各版本 deal 的时间字段归一成可比较字符串；缺失时返回空串。"""
+    if v is None or v is False:
+        return ""
+    try:
+        if isinstance(v, float) and v.is_integer():
+            v = int(v)
+    except Exception:
+        pass
+    s = str(v).strip()
+    if not s:
+        return ""
+    digits = "".join([ch for ch in s if "0" <= ch <= "9"])
+    if not digits:
+        return s.upper()
+    if len(digits) <= 6:
+        return digits.zfill(6)
+    return digits
+
+
+def _obj_trade_time(o):
+    """读取成交发生时间（不是成交号）；字段缺失由调用方用同键序号兜底。"""
+    trade_date = ""
+    trade_time = ""
+    for name in ("m_strTradeDate", "m_nTradeDate", "m_strDealDate",
+                 "m_nDealDate", "m_nTradingDay", "m_strTradingDay"):
+        try:
+            v = getattr(o, name, None)
+        except Exception:
+            continue
+        trade_date = _norm_time_text(v)
+        if trade_date:
+            break
+    for name in ("m_strTradeTime", "m_nTradeTime", "m_strDealTime",
+                 "m_nDealTime", "m_strTradeDateTime", "m_strOrderTime",
+                 "m_nOrderTime"):
+        try:
+            v = getattr(o, name, None)
+        except Exception:
+            continue
+        trade_time = _norm_time_text(v)
+        if trade_time:
+            break
+    return trade_date, trade_time
+
+
+def _norm_trade_id(v):
+    """把各版本 deal 的成交号归一成非空字符串；缺失/空白返回空串。"""
+    if v is None or v is False:
+        return ""
+    try:
+        if isinstance(v, float) and v.is_integer():
+            v = int(v)
+    except Exception:
+        pass
+    return str(v).strip()
+
+
+def _obj_trade_id(o):
+    """读取成交级唯一号（2026-12-17 主号宿主只读探针实测字段 m_strTradeID）。"""
+    try:
+        return _norm_trade_id(getattr(o, "m_strTradeID", ""))
+    except Exception:
+        return ""
+
+
+def _make_trade_fill_id(code, trade_day, trade_id):
+    """以成交级唯一号生成稳定 fill_id：账号 + 代码 + 成交日 + 成交号。"""
+    payload = repr((
+        "p16.fill.v3", str(ACCOUNT_ID), str(code),
+        str(trade_day), str(trade_id),
+    ))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _make_fill_id(code, vol, px, remark, raw_side, trade_day, trade_time, ordinal):
+    """无成交号时的确定性回退：由累计成交快照同签名序号生成 fill_id。"""
+    payload = repr((
+        "p16.fill.v2", str(ACCOUNT_ID), str(code), int(vol),
+        "%.6f" % float(px), str(remark), str(raw_side),
+        str(trade_day), str(trade_time), int(ordinal),
+    ))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _deal_identities(deals, trade_day=""):
+    """给每条 deal 绑定稳定 fill_id；兼容旧测试直接注入的五元组。
+
+    2026-12-17 主号宿主只读探针实测 CDealDetail.m_strTradeID 是成交级唯一号
+    （50023584/50023585 与 client deal push biz 一一对应，两轮查询稳定）。
+    有 m_strTradeID 时以 (账号, code, 成交日, 成交号) 生成 v3 主键，成交日入场
+    防跨日复用同一成交号；成交号缺失/空白时才退回 v2 同签名序号兜底并告警一次。
+    """
+    counts = {}
+    out = []
+    warned = bool(_g.get("fill_tradeid_warned"))
+    for d in deals:
+        code, vol, px, remark, raw_side = d[:5]
+        trade_date = d[5] if len(d) > 5 else ""
+        trade_time = d[6] if len(d) > 6 else ""
+        trade_id = _norm_trade_id(d[7]) if len(d) > 7 else ""
+        effective_day = str(trade_date or trade_day or "")
+        if trade_id:
+            fid = _make_trade_fill_id(code, effective_day, trade_id)
+        else:
+            base = (code, int(vol), "%.6f" % float(px), remark,
+                    raw_side, effective_day, trade_time)
+            ordinal = counts.get(base, 0) + 1
+            counts[base] = ordinal
+            fid = _make_fill_id(code, vol, px, remark, raw_side,
+                                effective_day, trade_time, ordinal)
+            if not warned:
+                warned = True
+                _g["fill_tradeid_warned"] = True
+                _log("WARN deal 缺 m_strTradeID，fill_id 降级为同签名序号兜底"
+                     "（同签名跨快照顺序变化时可能错位）")
+        out.append((d, fid))
+    return out
+
+
 def _extract_deals(objs):
-    """把 deal 对象转成 [(code, vol, price, remark, side)]，字段名多版本兜底。
+    """把 deal 对象转成 [(code, vol, price, remark, side, date, time, trade_id)]。
 
     remark 是判断「这笔成交属于哪个策略」的唯一依据：G2 与 V1.3 同账号 67014907、
     各自 capital_base 独立，只能靠 remark 里的 signal_id 前缀区分。
@@ -507,7 +629,9 @@ def _extract_deals(objs):
                         break
                 except Exception:
                     continue
-            out.append((code, vol, px, _obj_remark(o), _obj_side(o)))
+            trade_date, trade_time = _obj_trade_time(o)
+            out.append((code, vol, px, _obj_remark(o), _obj_side(o),
+                        trade_date, trade_time, _obj_trade_id(o)))
         except Exception:
             continue
     return out
@@ -545,7 +669,7 @@ def _report_fills(fills):
     → 重复建仓。上报失败只打日志，绝不影响下单主流程。
     ★ 2026-11-04 修（止损首日审计漏测#2/P2③）：失败不再只打 REPORT-FAIL 就丢——本次 fills
       进 _g["pending_reports"]，handlebar 每轮先重试（_retry_pending）。重发幂等由 hub
-      append_ledger 去重键（日期+code+side+vol+price）保证，同键回报只落一次账，可放心重发。
+      按 fill_id 保证；旧客户端无 fill_id 时仍按原签名去重，可放心重发。
       已知边界：pending 跨零点后重试，账本 time/建仓日按 hub 收到时刻落（与 stop_backfill
       同性质，SELL 无实害；BUY 建仓日会偏晚——hub 整晚不可达才触发，记录在案不特判）。
     """
@@ -563,7 +687,7 @@ def _report_fills(fills):
 def _retry_pending():
     """重试 pending_reports 里的成交回报（handlebar 每轮调用）。
 
-    全部成功才清空；失败保留整批下轮再试（整批重发安全：hub 去重键防双写）。
+    全部成功才清空；失败保留整批下轮再试（整批重发安全：hub 按 fill_id 防双写）。
     刷屏控制：失败每轮只打一行 REPORT-RETRY-FAIL。
     """
     pend = _g.get("pending_reports") or []
@@ -601,6 +725,10 @@ def _log_new_fills(C, sid_marker):
     deals = _extract_deals(_tdd(C, "deal"))
     if not deals:
         return
+    try:
+        trade_day = str(_qmt_now(C)[0] or "")
+    except Exception:
+        trade_day = ""
     any_remark = any(d[3] for d in deals)
     if not any_remark:
         # 无 remark 字段/全为空 = 无法判断归属。只打一次，避免每 tick 刷屏。（维持现状）
@@ -614,8 +742,8 @@ def _log_new_fills(C, sid_marker):
         _g["unattr_seen"] = set()
     fresh = []
     foreign = 0
-    for code, vol, px, remark, dside in deals:
-        key = (code, vol, px, remark)
+    for deal, key in _deal_identities(deals, trade_day):
+        code, vol, px, remark, dside = deal[:5]
         if key in _g["fills_seen"]:
             continue
         if not sid:
@@ -623,8 +751,8 @@ def _log_new_fills(C, sid_marker):
             if key in _g["unattr_seen"]:
                 continue
             _g["unattr_seen"].add(key)
-            _log("FILL? %s %d@%.3f remark=%s（sid未就位，待last_sid就位后重扫归属）" % (
-                code, vol, px, remark or "-"))
+            _log("FILL? %s %d@%.3f remark=%s fid=%s（sid未就位，待last_sid就位后重扫归属）" % (
+                code, vol, px, remark or "-", key[:12]))
             continue
         mine = bool(sid) and (sid in remark)
         if not mine and sid:
@@ -636,14 +764,17 @@ def _log_new_fills(C, sid_marker):
         if not mine:
             _g["fills_seen"].add(key)
             foreign += 1
-            _log("FILL? %s %d@%.3f remark=%s（非本策略，不回写）" % (code, vol, px, remark or "-"))
+            _log("FILL? %s %d@%.3f remark=%s fid=%s（非本策略，不回写）" % (
+                code, vol, px, remark or "-", key[:12]))
             continue
         # 归属成功才占 fills_seen（/report 失败由 pending 队列重试兜底，不靠重扫）
         _g["fills_seen"].add(key)
         # 方向：成交对象自带的操作名最可靠；取不到才退回本轮下过的腿方向（重启后为空则按 BUY）
         side = dside or _g["legs_side"].get(code) or "BUY"
-        fresh.append({"code": code, "side": side, "vol": vol, "price": px})
-        _log("FILL %s %s %d@%.3f remark=%s" % (code, side, vol, px, remark))
+        fresh.append({"code": code, "side": side, "vol": vol, "price": px,
+                      "fill_id": key})
+        _log("FILL %s %s %d@%.3f remark=%s fid=%s" % (
+            code, side, vol, px, remark, key[:12]))
     if fresh:
         _report_fills(fresh)
 
