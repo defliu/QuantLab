@@ -1137,9 +1137,9 @@
       "size": 33202
     },
     "zh/content/部署与运维/环境搭建与部署配置.md": {
-      "mtime": 1796066702,
-      "sha256": "2329419f97f7ba61902104b0cce27b3ab275455a1e848f6d465481867bd082ac",
-      "size": 88348
+      "mtime": 1797477840,
+      "sha256": "0e8e07573671744a3a0f5552fe1f189188e62bfce6b98c53dbefe01d74665d65",
+      "size": 91319
     },
     "zh/content/部署与运维/计划任务环境变量与渠道判定.md": {
       "mtime": 1796569804,
@@ -1233,9 +1233,9 @@
     }
   },
   "last_append": {
-    "at": "2026-12-16T18:40:21",
+    "at": "2026-12-17T11:24:00",
     "drift_forced": false,
-    "file": "knowledge/zh/QuantLab A股量化策略平台（根仓库）/A股量化策略项目集（projects_）/Project_16 LightGBM 股票大师（特征面板 + 双轨选股 + QMT执行）/架构设计.md"
+    "file": "zh/content/部署与运维/环境搭建与部署配置.md"
   },
   "root": "repowiki",
   "schema": 1,
