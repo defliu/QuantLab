@@ -1,0 +1,8 @@
+{
+  "signal_date": "20261231",
+  "exec_date": "20270104",
+  "n": 20,
+  "nav_ref": 96992.46,
+  "source": "paper/data snapshot",
+  "score": "close + 1.0*cb_over_rate"
+}
